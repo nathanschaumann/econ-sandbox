@@ -1176,16 +1176,14 @@ const TILES = [
   ["day", "Day", "Days simulated so far."],
   ["cc", "Citizens' cash", "All the money in citizens' pockets."],
   ["fc", "Industries' cash", "All the money industries are holding (mostly waiting for payday)."],
-  ["chk", "Money check", "Citizens' cash plus industries' cash. It never changes: no money is created or destroyed."],
   ["wb", "Avg wellbeing", "Average citizen wellbeing, 0 to 100."],
   ["gini", "Inequality", "Gini score of citizens' cash: 0 means everyone has the same, 1 means one person has it all."],
 ];
 document.getElementById("tiles").innerHTML = TILES.map(([k, l, t]) => `<div class="tile" data-tip="${esc(t)}"><div class="k">${l}</div><div class="v" id="tile-${k}"></div></div>`).join("");
 function renderTiles() {
-  const h = S.hist, i = h.citCash.length - 1, sum = h.citCash[i] + h.firmCash[i];
+  const h = S.hist, i = h.citCash.length - 1;
   const set = (k, v, cls) => { const el = document.getElementById("tile-" + k); el.textContent = v; el.className = "v" + (cls ? " " + cls : ""); };
   set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i])); set("fc", fmtC(h.firmCash[i]));
-  set("chk", (sum === S.total ? "✓ " : "✗ ") + fmtC(sum), sum === S.total ? "ok" : "bad");
   set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
 }
 
