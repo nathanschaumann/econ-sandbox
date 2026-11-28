@@ -13,3 +13,9 @@
   colors can't be told apart; "% of start" puts them on a shared scale.
 - **2026-11-28 · Slider value badges always show** (house style hides them until touched), because
   every slider already has a live value in a sandbox.
+
+## 2026-11-28 — Business owners
+- Each industry has 100 shares owned by random citizens ("Industry owners" slider, default 3, applies on reset; random stakes, at least 1 share each).
+- On payday the payout (cash minus "Kept back") is split: "Owners' cut" (default 20%) to owners by shares, the rest to workers by skill. A business with no workers pays nothing.
+- Cash a business keeps is not given to owners; it shows in their net worth as "Shares value" (business cash × their stake). Why: Nathan's rule — kept cash still belongs to the owners, as shares, not as cash.
+- Inequality and the "Citizens by net worth" chart use net worth (cash + shares value).
