@@ -1,0 +1,1296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Econ Sandbox</title>
+<style>
+  /* Econ Sandbox — single-file market simulation. Built from ~/.claude/vibecoding/starter-kit.
+     Spec: SPEC.md. Decisions: DECISIONS.md. */
+  :root {
+    --bg: #eef1f6; --card: #fff; --text: #1a2030; --muted: #6b7a99;
+    --border: #dde3ef; --accent: #4f7ef8; --bad: #d03b3b; --good: #0a8a0a;
+    --s1: #2a78d6; --s2: #eb6834; --grid: #edf0f5; --axis: #8a96b0;
+    color-scheme: light;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    font-size: 13px; color: var(--text); background: var(--bg);
+    height: 100dvh; overflow: hidden;
+    scrollbar-width: thin; scrollbar-color: #c9d1e2 transparent;
+  }
+  * { scrollbar-width: thin; scrollbar-color: #c9d1e2 transparent; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #c9d1e2; border-radius: 6px; }
+  ::-webkit-scrollbar-thumb:hover { background: #a9b4cc; }
+  button, input, select { font: inherit; color: inherit; }
+
+  .page-wrap { height: 100%; display: flex; flex-direction: column; padding: 12px; gap: 10px; }
+  header { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
+  h1 { font-size: 1.25rem; letter-spacing: -0.4px; white-space: nowrap; }
+  .tiles { display: flex; gap: 8px; flex: 1; min-width: 0; }
+  .tile { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 5px 10px; flex: 1 1 0; min-width: 0; }
+  .tile .k { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .v { font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tile .v.ok { color: var(--good); } .tile .v.bad { color: var(--bad); }
+
+  .grid { flex: 1 1 auto; min-height: 0; display: grid;
+    grid-template-columns: 252px minmax(0, 1fr) minmax(0, 1.05fr); gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 12px 14px; min-height: 0; min-width: 0; display: flex; flex-direction: column;
+    overflow: clip; overflow-clip-margin: 12px; position: relative; }
+  @media (max-width: 1023px) {
+    body { overflow: auto; height: auto; }
+    .grid { display: flex; flex-direction: column; }
+    .card { min-height: 600px; }
+    header { flex-wrap: wrap; }
+  }
+  .card-h { font-weight: 700; font-size: 13px; margin-bottom: 8px; white-space: nowrap; }
+
+  /* ---- Left: controls ---- */
+  .btn { border: 1px solid var(--border); background: #f6f8fc; border-radius: 9px; padding: 5px 10px;
+    cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #eaf0ff; border-color: #c5d3f5; }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  .btn.primary:hover { background: #3f6de6; }
+  .btn:disabled { opacity: .45; cursor: default; background: #f6f8fc; }
+  .btn.sm { padding: 3px 8px; font-size: 12px; border-radius: 7px; }
+  .run-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+  .run-row .btn { padding: 5px 4px; }
+  .seed-row { display: flex; align-items: center; gap: 6px; margin: 4px 0 12px; }
+  .seed-row input { width: 74px; border: 1px solid var(--border); border-radius: 7px; padding: 3px 6px; }
+  .seed-row label { color: var(--muted); }
+  .controls { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+
+  .control-row { margin-bottom: 13px; }
+  .control-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; }
+  .control-label span:first-child { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .value-badge { font-weight: 700; color: var(--accent); background: #eaf0ff; padding: 1px 8px;
+    border-radius: 999px; font-size: 12px; white-space: nowrap; }
+  .slider-track { position: relative; }
+  .slider-track input[type="range"] { position: relative; z-index: 2; width: 100%; margin: 0; }
+  .tick-notches { position: absolute; left: 0; right: 0; top: 50%; height: 10px;
+    transform: translateY(-50%); z-index: 1; pointer-events: none; }
+  .tick-notches span { position: absolute; top: 0; width: 2px; height: 10px; border-radius: 1px;
+    background: #b8c2d8; transform: translateX(-50%); }
+  .slider-ticks { position: relative; height: 1em; margin-top: 4px; }
+  .slider-ticks span { position: absolute; top: 0; font-size: 10.5px; color: var(--muted);
+    white-space: nowrap; transform: translateX(-50%); }
+  .slider-ticks span:first-child { transform: none; }
+  .slider-ticks span:last-child { transform: translateX(-100%); }
+
+  /* ---- Middle: charts ---- */
+  .sec { display: flex; flex-direction: column; min-height: 0; }
+  .sec-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; white-space: nowrap; }
+  .sec-h b { font-size: 13px; }
+  .legend { display: flex; gap: 10px; color: var(--muted); font-size: 11.5px; }
+  .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg button { border: 0; background: #f6f8fc; padding: 1px 8px; font-size: 11.5px; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .spacer { flex: 1; }
+  .cv-wrap { position: relative; flex: 1 1 auto; min-height: 0; }
+  .cv-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
+  .chart-tip { position: fixed; z-index: 60; pointer-events: none; background: #3b3f47; color: #fff;
+    font-size: 12px; line-height: 1.4; padding: 5px 8px; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.22);
+    display: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chart-tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+  /* ---- Right: tables ---- */
+  .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+  .tab { border: 0; background: transparent; padding: 4px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--muted); }
+  .tab.on { background: #eaf0ff; color: var(--accent); }
+  .toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: nowrap; }
+  .count { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .table-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .table-host[hidden] { display: none; }
+  .dt-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table.dt { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+  .dt th, .dt td { border-bottom: 1px solid var(--grid); padding: 4px 6px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; text-align: left; background: #fff; }
+  .dt th { position: sticky; top: 0; z-index: 3; background: #f6f8fc; font-weight: 600; font-size: 11.5px;
+    vertical-align: bottom; cursor: pointer; user-select: none; border-bottom: 1px solid var(--border); white-space: normal; }
+  .dt th.num, .dt td.num { text-align: right; }
+  .dt th .th-in { display: flex; align-items: flex-end; gap: 2px; }
+  .dt th.num .th-in { justify-content: flex-end; }
+  .dt th .lbl { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; overflow-wrap: normal; word-break: normal; }
+  .dt th .arrow { font-size: 9px; color: var(--accent); flex: 0 0 auto; }
+  .dt th .fbtn { border: 0; background: transparent; color: #a3adc4; cursor: pointer; font-size: 10px; padding: 0 2px; flex: 0 0 auto; border-radius: 4px; }
+  .dt th .fbtn:hover { background: #e3e9f6; color: var(--text); }
+  .dt th.filtered { background: #e7efff; }
+  .dt th.filtered .fbtn { color: var(--accent); }
+  .dt th .rz { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 4; }
+  .dt th .rz:hover { background: #c5d3f5; }
+  .dt th.drop-l { box-shadow: inset 3px 0 0 var(--accent); }
+  .dt th.drop-r { box-shadow: inset -3px 0 0 var(--accent); }
+  .dt th.ck, .dt td.ck { text-align: center; padding: 4px 0; }
+  .dt .frz { position: sticky; z-index: 2; }
+  .dt th.frz { z-index: 5; }
+  .dt td.frz-last, .dt th.frz-last { box-shadow: 1px 0 0 var(--border); }
+  .dt tbody tr { cursor: pointer; }
+  .dt tbody tr:hover td { background: #f5f8ff; }
+  .dt tbody tr.sel td { background: #eaf0ff; }
+  .dt td.drill { color: var(--accent); }
+  .dt td.drill:hover { text-decoration: underline; }
+  .dt td.neg { color: var(--bad); }
+
+  .pop { position: fixed; z-index: 80; background: #fff; border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(20,30,60,.18); padding: 10px; min-width: 200px; max-width: 300px; font-size: 12.5px; }
+  .pop h4 { font-size: 12.5px; margin-bottom: 6px; }
+  .pop input[type="search"], .pop input[type="number"] { width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 3px 7px; }
+  .pop .list { max-height: 220px; overflow-y: auto; margin: 6px 0; }
+  .pop .list label { display: flex; gap: 6px; align-items: center; padding: 2px 0; white-space: nowrap; cursor: pointer; }
+  .pop .links { display: flex; gap: 10px; margin: 4px 0; }
+  .pop .links a { color: var(--accent); cursor: pointer; font-size: 12px; }
+  .pop .rangebox { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+  .pop .rangebox span { font-size: 11px; color: var(--muted); }
+  .pop .blanks { display: flex; gap: 8px; margin-top: 6px; color: var(--muted); flex-wrap: wrap; }
+  .pop .blanks label { display: flex; gap: 3px; align-items: center; cursor: pointer; }
+  .pop .menu-item { padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+  .pop .menu-item:hover { background: #eaf0ff; }
+  .pop .explain { color: var(--muted); padding: 6px 8px 2px; border-top: 1px solid var(--grid); margin-top: 4px; line-height: 1.4; white-space: normal; }
+  .pop .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; }
+
+  /* Citizen detail panel */
+  .detail { position: absolute; inset: 12px; background: #fff; z-index: 20; display: flex; flex-direction: column;
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(20,30,60,.14); }
+  .detail[hidden] { display: none; }
+  .detail-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .detail-h b { font-size: 15px; white-space: nowrap; }
+  .detail-h .sub { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .detail-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+  .detail-stats div { background: #f6f8fc; border-radius: 8px; padding: 4px 8px; min-width: 0; }
+  .detail-stats .k { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .detail-stats .v { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .detail-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1 1 auto; min-height: 0; }
+  .detail-body > div { display: flex; flex-direction: column; min-height: 0; }
+  .wants { display: flex; flex-direction: column; gap: 3px; }
+  .want-row { display: grid; grid-template-columns: 96px 1fr 30px; gap: 6px; align-items: center; font-size: 11.5px; }
+  .want-row .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .want-row .bar { height: 7px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+  .want-row .bar i { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
+  .want-row .n { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .buys { overflow-y: auto; min-height: 0; flex: 1 1 auto; font-size: 12px; }
+  .buys div { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid var(--grid); gap: 8px; white-space: nowrap; }
+  .buys .d { color: var(--muted); }
+  .sub-h { font-weight: 600; font-size: 12px; margin: 2px 0 4px; white-space: nowrap; }
+
+  /* ---- Instant tooltip ---- */
+  .app-tip { position: fixed; z-index: 90; max-width: 260px; padding: 5px 9px; border-radius: 6px;
+    background: #3b3f47; color: #fff; font-size: 12px; line-height: 1.35;
+    box-shadow: 0 3px 12px rgba(0,0,0,.22); pointer-events: none; opacity: 0; white-space: normal; }
+  .app-tip.show { opacity: 1; }
+  [data-tip] { cursor: help; }
+  .dt th[data-tip] { cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="page-wrap">
+  <header>
+    <h1>Econ Sandbox</h1>
+    <div class="tiles" id="tiles"></div>
+  </header>
+  <div class="grid">
+
+    <!-- LEFT: run controls + settings -->
+    <div class="card" id="left-card">
+      <div class="run-row">
+        <button class="btn primary" id="bPlay" data-tip="Start or pause the clock (Space).">▶ Play</button>
+        <button class="btn" id="bStep" data-tip="Advance exactly one day.">+1 day</button>
+        <button class="btn" id="bWeek" data-tip="Advance seven days at once.">+1 week</button>
+      </div>
+      <div class="run-row">
+        <button class="btn" id="b100" data-tip="Jump ahead 100 days instantly.">+100 days</button>
+        <button class="btn" id="b1000" data-tip="Jump ahead 1,000 days instantly.">+1,000</button>
+        <button class="btn" id="bReset" data-tip="Start over from day 0 with this seed and the current settings.">Reset</button>
+      </div>
+      <div class="seed-row">
+        <label for="seed" data-tip="The seed fixes all the randomness. The same seed and settings replay exactly the same run.">Seed</label>
+        <input id="seed" type="number" min="1" step="1">
+        <button class="btn sm" id="bNewSeed" data-tip="Pick a random seed and reset.">New seed</button>
+      </div>
+      <div class="card-h">Settings</div>
+      <div class="controls" id="controls"></div>
+    </div>
+
+    <!-- MIDDLE: charts -->
+    <div class="card" id="mid-card">
+      <div class="sec" style="flex: 3.1 1 0">
+        <div class="sec-h">
+          <b>Prices</b>
+          <span class="spacer"></span>
+          <span class="seg" id="segPriceMode"><button data-v="usd" class="on">$</button><button data-v="pct">% of start</button></span>
+          <span class="seg" id="segRange"><button data-v="all" class="on">All days</button><button data-v="100">Last 100</button></span>
+        </div>
+        <div class="cv-wrap"><canvas id="cvPrices"></canvas></div>
+      </div>
+      <div class="row2" style="flex: 1.7 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Averaged over each pay period, so the weekly payday swing doesn't hide the trend.">Where the money is</b><span class="spacer"></span>
+            <span class="legend"><span><i style="background:var(--s1)"></i>Citizens</span><span><i style="background:var(--s2)"></i>Industries</span></span></div>
+          <div class="cv-wrap"><canvas id="cvMoney"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b>Citizens by cash</b></div>
+          <div class="cv-wrap"><canvas id="cvHist"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.9 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b>Workers per industry</b></div>
+          <div class="cv-wrap"><canvas id="cvWorkers"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b>Weekly wage per worker</b></div>
+          <div class="cv-wrap"><canvas id="cvWages"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: tables -->
+    <div class="card" id="right-card">
+      <div class="tabs">
+        <button class="tab" data-tab="ind">Industries</button>
+        <button class="tab" data-tab="cit">Citizens</button>
+      </div>
+      <div class="toolbar">
+        <button class="btn sm" id="bCols">Columns</button>
+        <button class="btn sm" id="bClear">Clear filters</button>
+        <button class="btn sm" id="bCsv">Export CSV</button>
+        <button class="btn sm" id="bCsvChecked">Export checked</button>
+        <span class="spacer"></span>
+        <span class="count" id="count"></span>
+      </div>
+      <div class="table-host" id="hostInd"></div>
+      <div class="table-host" id="hostCit" hidden></div>
+
+      <div class="detail" id="detail" hidden>
+        <div class="detail-h">
+          <b id="dName"></b><span class="sub" id="dSub"></span><span class="spacer"></span>
+          <button class="btn sm" id="dClose">Close</button>
+        </div>
+        <div class="detail-stats" id="dStats"></div>
+        <div class="sub-h">Cash over time</div>
+        <div class="cv-wrap" style="flex: 0 0 150px; margin-bottom: 10px"><canvas id="cvCit"></canvas></div>
+        <div class="detail-body">
+          <div><div class="sub-h" data-tip="0 = fully satisfied. They shop for anything at 40 or more.">Wants right now</div><div class="wants" id="dWants"></div></div>
+          <div><div class="sub-h">Recent purchases</div><div class="buys" id="dBuys"></div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+<div class="chart-tip" id="chartTip"></div>
+<pre id="selftest" hidden></pre>
+
+<script>
+if (location.hash.includes("selftest")) addEventListener("error", e => { document.getElementById("selftest").textContent += "ERROR " + e.message + " @" + e.lineno + "\n"; });
+</script>
+<script>
+"use strict";
+/* =============================================================================
+   MODEL
+   ========================================================================== */
+const IND = [
+  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 50, price: 3,   per: 11  },
+  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 45, price: 2,   per: 10  },
+  { id: "build",   ind: "Construction",  good: "Housing",         kind: "Essential",  w: 3,   rate: 50, price: 5,   per: 11  },
+  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0,  price: 15,  per: 0.8 },
+  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 4,  price: 12,  per: 1   },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 12, price: 1.5, per: 2.6 },
+  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 10, price: 6,   per: 2.2 },
+  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 3,  price: 15,  per: 0.7 },
+  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2,  price: 20,  per: 0.5 },
+  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 10, price: 4,   per: 2.2 },
+];
+const NG = IND.length, H = 3, EDU = 8, N_CIT = 100;
+const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, SPOIL = 0.3, RICH_CAP = 5, RELIEF = 50, SWITCH_GAP = 1.2, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
+const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
+
+const PARAM_DEFS = [
+  { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
+  { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when more than 3 days of stock sit unsold.", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "switchRate", label: "Job-switch chance",       tip: "Each day, this share of workers looks at one other industry and moves there if it pays 20% or more above their own.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday instead of paying it out as wages.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "payday",     label: "Payday every",            tip: "How many days between paychecks.", stops: [1,3,7,14,30], def: 7, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
+  { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
+  { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick, which makes them want doctor visits.", stops: [0,1,3,5,10], def: 3, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "startCash",  label: "Starting cash",           tip: "What each citizen starts with. Takes effect when you press Reset.", stops: [25,50,100,200,500], def: 100, badge: v => `$${v} on reset`, tick: v => `$${v}` },
+];
+
+function lsGet(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+
+const params = {};
+const savedParams = lsGet("econ.params") || {};
+for (const d of PARAM_DEFS) params[d.id] = d.stops.includes(savedParams[d.id]) ? savedParams[d.id] : d.def;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+let S = null;                    // the whole simulation state
+const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
+
+function newSim(seed) {
+  const rng = mulberry32(seed);
+  const startCents = params.startCash * 100;
+  const names = new Set(); const cit = [];
+  const jobs = []; for (let i = 0; i < N_CIT; i++) jobs.push(i % NG);
+  for (let i = jobs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [jobs[i], jobs[j]] = [jobs[j], jobs[i]]; }
+  for (let i = 0; i < N_CIT; i++) {
+    let name;
+    do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name));
+    names.add(name);
+    cit.push({
+      id: i + 1, name, job: jobs[i], cash: startCents, skill: 1,
+      taste: IND.map(() => 0.5 + rng()),
+      want: IND.map((g, k) => k === H ? 0 : rng() * 50),
+      wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0,
+      cashHist: [startCents], log: [],
+    });
+  }
+  const firms = IND.map(g => ({ cash: 0, price: g.price, stock: 0, made: 0, sold: 0, short: 0,
+    totalSales: 0, payPerWorker: null, weeklyWage: null }));
+  S = { seed, rng, day: 0, cit, firms, total: startCents * N_CIT,
+    hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
+            citCash: [], firmCash: [], gini: [], wb: [] } };
+  recordHistory();
+}
+
+const cents = d => Math.max(1, Math.round(d * 100));
+
+function shuffledOrder(n, rng) {
+  const a = []; for (let i = 0; i < n; i++) a.push(i);
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function tick() {
+  const rng = S.rng, P = params; S.day++;
+  // 1. Wants grow; some people fall sick.
+  //    Extras (anything not essential) grow faster for people with more cash than they
+  //    need, so savings get spent instead of piling up forever.
+  const essWeek = (cents(S.firms[0].price) + cents(S.firms[1].price) + cents(S.firms[2].price)) * P.payday;
+  for (const c of S.cit) {
+    const rich = Math.min(RICH_CAP, Math.max(0.5, c.cash / Math.max(1, 2 * essWeek)));
+    for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich));
+    if (rng() < P.sick / 100) c.want[H] = Math.min(200, c.want[H] + 80);
+  }
+  // 2. Production. Unsold stock spoils a little each day (most goods here are services).
+  const skillSum = new Array(NG).fill(0);
+  for (const c of S.cit) skillSum[c.job] += c.skill;
+  S.firms.forEach((f, g) => { f.made = skillSum[g] * IND[g].per; f.stock = f.stock * (1 - SPOIL) + f.made; f.sold = 0; f.short = 0; });
+  // 3. Shopping, in a random order each day. Each citizen spreads their cash over the
+  //    days until payday (a daily budget). Essentials come first and may go over budget;
+  //    everything else must fit the budget. Later passes buy past the basic threshold,
+  //    so cheap goods sell more (demand responds to price).
+  const daysLeft = P.payday - ((S.day - 1) % P.payday) - 1;
+  const gIdx = IND.map((_, g) => g);
+  for (const i of shuffledOrder(N_CIT, rng)) {
+    const c = S.cit[i];
+    let budget = Math.floor(c.cash / (daysLeft + 1));
+    for (let pass = 0; pass < PASS_AT.length; pass++) {
+      const order = gIdx.slice().sort((a, b) => c.want[b] * IND[b].w - c.want[a] * IND[a].w);
+      for (const g of order) {
+        if (c.want[g] < PASS_AT[pass]) continue;
+        const f = S.firms[g];
+        if (f.stock < 1) { if (pass === 0) f.short++; continue; }
+        const p = cents(f.price);
+        if (p > c.cash) continue;
+        const essential = pass === 0 && IND[g].kind === "Essential";
+        if (!essential && p > budget) continue;
+        c.cash -= p; budget -= p; c.spent += p; f.cash += p; f.totalSales += p; f.stock -= 1; f.sold++;
+        c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF);
+        if (g === EDU) { c.skill = Math.min(SKILL_CAP, c.skill + SKILL_PER_CLASS); c.classes++; }
+        c.log.unshift({ day: S.day, g, p }); if (c.log.length > 40) c.log.pop();
+      }
+    }
+    // Wellbeing: 100 minus the weighted average of want levels (0-100), smoothed.
+    let num = 0, den = 0;
+    for (let g = 0; g < NG; g++) { num += IND[g].w * Math.min(100, Math.max(0, c.want[g])); den += IND[g].w; }
+    c.wb = 0.85 * c.wb + 0.15 * (100 - num / den);
+  }
+  // 4. Prices react to today's market.
+  const k = P.priceStep / 100;
+  for (const f of S.firms) {
+    if (f.short > 0) f.price *= 1 + k;
+    else if (f.stock >= 1 && f.stock > f.made) f.price *= 1 - k;
+    f.price = Math.min(10000, Math.max(0.01, f.price));
+  }
+  // 5. Payday: each industry keeps its buffer and splits the rest by skill.
+  if (S.day % P.payday === 0) {
+    S.firms.forEach((f, g) => {
+      const staff = S.cit.filter(c => c.job === g);
+      if (!staff.length) { f.payPerWorker = null; f.weeklyWage = null; return; }
+      const payout = Math.floor(f.cash * (1 - P.buffer / 100));
+      const totSkill = staff.reduce((s, c) => s + c.skill, 0);
+      let paid = 0;
+      for (const c of staff) { const amt = Math.floor(payout * c.skill / totSkill); c.cash += amt; c.earned += amt; c.lastPay = amt; paid += amt; }
+      for (let r = 0; paid < payout; r++, paid++) { const c = staff[r % staff.length]; c.cash++; c.earned++; c.lastPay++; }
+      f.cash -= payout;
+      f.payPerWorker = payout / staff.length;
+      f.weeklyWage = f.payPerWorker * 7 / P.payday;
+    });
+  }
+  // 6. Job switching: compare with one random other industry.
+  const counts = new Array(NG).fill(0); for (const c of S.cit) counts[c.job]++;
+  const expected = g => {
+    const f = S.firms[g];
+    // Nobody works here: a joiner would get the cash on hand plus a week of their own
+    // output at today's price if people are being turned away.
+    if (counts[g] === 0) return (f.cash + (f.short > 0 ? IND[g].per * cents(f.price) * 7 : 0)) * (1 - P.buffer / 100) * 7 / P.payday;
+    return f.weeklyWage;
+  };
+  for (const c of S.cit) {
+    if (rng() >= P.switchRate / 100) continue;
+    let j = Math.floor(rng() * (NG - 1)); if (j >= c.job) j++;
+    const mine = expected(c.job), theirs = expected(j);
+    if (theirs != null && theirs > 0 && (mine == null || theirs > mine * SWITCH_GAP)) {
+      counts[c.job]--; counts[j]++; c.job = j; c.switches++;
+    }
+  }
+  for (const c of S.cit) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
+  recordHistory();
+}
+
+function gini(vals) {
+  const x = vals.slice().sort((a, b) => a - b), n = x.length, sum = x.reduce((a, b) => a + b, 0);
+  if (!sum) return 0;
+  let acc = 0; for (let i = 0; i < n; i++) acc += (2 * (i + 1) - n - 1) * x[i];
+  return acc / (n * sum);
+}
+
+function recordHistory() {
+  const h = S.hist, counts = new Array(NG).fill(0);
+  for (const c of S.cit) counts[c.job]++;
+  S.firms.forEach((f, g) => { h.price[g].push(f.price); h.workers[g].push(counts[g]); h.wage[g].push(f.weeklyWage); });
+  const cc = S.cit.reduce((s, c) => s + c.cash, 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);
+  h.citCash.push(cc); h.firmCash.push(fc);
+  h.gini.push(gini(S.cit.map(c => c.cash)));
+  h.wb.push(S.cit.reduce((s, c) => s + c.wb, 0) / N_CIT);
+}
+
+function workerCounts() { const a = new Array(NG).fill(0); for (const c of S.cit) a[c.job]++; return a; }
+function topWant(c) {
+  let best = -1, bv = 0;
+  for (let g = 0; g < NG; g++) { const v = c.want[g] * IND[g].w; if (c.want[g] >= BUY_AT && v > bv) { bv = v; best = g; } }
+  return best < 0 ? null : IND[best].good;
+}
+
+/* =============================================================================
+   FORMATTING
+   ========================================================================== */
+const DASH = "–";
+const fmtUSD = (dollars, dp = 2) => dollars == null || !isFinite(dollars) ? DASH :
+  (dollars < 0 ? "-$" : "$") + Math.abs(dollars).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+const fmtC = (c, dp = 2) => c == null ? DASH : fmtUSD(c / 100, dp);
+const fmtNum = (v, dp = 0) => v == null || !isFinite(v) ? DASH : v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+const fmtPct = (v, dp = 0) => v == null || !isFinite(v) ? DASH : (v > 0 ? "+" : "") + v.toFixed(dp) + "%";
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+function shortUSD(d) {
+  const a = Math.abs(d);
+  if (a >= 1e6) return "$" + (d / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+  if (a >= 1e4) return "$" + (d / 1e3).toFixed(0) + "k";
+  if (a >= 1000) return "$" + (d / 1e3).toFixed(1).replace(/\.0$/, "") + "k";
+  if (a >= 10 || d === Math.round(d)) return "$" + Math.round(d);
+  return "$" + d.toFixed(2);
+}
+
+/* =============================================================================
+   TOOLTIPS
+   ========================================================================== */
+const tip = document.createElement("div"); tip.className = "app-tip"; document.body.appendChild(tip);
+function showTip(el) {
+  tip.textContent = el.dataset.tip;
+  const r = el.getBoundingClientRect(); tip.classList.add("show");
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  const left = Math.max(6, Math.min(r.left + r.width / 2 - tw / 2, innerWidth - tw - 6));
+  let top = r.top - th - 8; if (top < 6) top = r.bottom + 8;
+  tip.style.left = `${left | 0}px`; tip.style.top = `${top | 0}px`;
+}
+document.addEventListener("mouseover", e => { const el = e.target.closest("[data-tip]"); if (el) showTip(el); });
+document.addEventListener("mouseout", e => { if (e.target.closest("[data-tip]")) tip.classList.remove("show"); });
+addEventListener("scroll", () => tip.classList.remove("show"), true);
+
+const chartTip = document.getElementById("chartTip");
+function showChartTip(html, x, y) {
+  chartTip.innerHTML = html; chartTip.style.display = "block";
+  const w = chartTip.offsetWidth, h = chartTip.offsetHeight;
+  let l = x + 14, t = y - h - 10;
+  if (l + w > innerWidth - 6) l = x - w - 14;
+  if (t < 6) t = y + 16;
+  chartTip.style.left = l + "px"; chartTip.style.top = t + "px";
+}
+function hideChartTip() { chartTip.style.display = "none"; }
+
+/* =============================================================================
+   CONTROLS
+   ========================================================================== */
+function renderTicks(stops, notches, ticks, labelFn) {
+  notches.innerHTML = ""; ticks.innerHTML = "";
+  const n = stops.length;
+  stops.forEach((stop, i) => {
+    const left = `calc(8px + (100% - 16px) * ${i} / ${n - 1})`;
+    const notch = document.createElement("span"); notch.style.left = left; notches.appendChild(notch);
+    const label = document.createElement("span"); label.style.left = left; label.textContent = labelFn(stop); ticks.appendChild(label);
+  });
+}
+const controlsEl = document.getElementById("controls");
+for (const d of PARAM_DEFS) {
+  const row = document.createElement("div"); row.className = "control-row";
+  row.innerHTML = `<div class="control-label"><span data-tip="${esc(d.tip)}">${esc(d.label)}</span><span class="value-badge"></span></div>
+    <div class="slider-track"><div class="tick-notches"></div><input type="range" min="0" max="${d.stops.length - 1}" step="1"></div>
+    <div class="slider-ticks"></div>`;
+  controlsEl.appendChild(row);
+  const input = row.querySelector("input"), badge = row.querySelector(".value-badge");
+  renderTicks(d.stops, row.querySelector(".tick-notches"), row.querySelector(".slider-ticks"), d.tick);
+  input.value = d.stops.indexOf(params[d.id]);
+  const refresh = () => { badge.textContent = d.badge(params[d.id]); };
+  input.addEventListener("input", () => { params[d.id] = d.stops[+input.value]; lsSet("econ.params", params); refresh(); });
+  refresh();
+}
+
+/* =============================================================================
+   CANVAS CHART HELPERS
+   ========================================================================== */
+const CSSV = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COL = { s1: CSSV("--s1"), s2: CSSV("--s2"), grid: CSSV("--grid"), axis: CSSV("--axis"), text: CSSV("--text"), muted: CSSV("--muted") };
+const FONT = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+const FONT_B = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+
+function prep(cv) {
+  const r = cv.parentElement.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  const W = Math.max(1, Math.round(r.width * dpr)), Hh = Math.max(1, Math.round(r.height * dpr));
+  if (cv.width !== W || cv.height !== Hh) { cv.width = W; cv.height = Hh; }
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+  ctx.font = FONT; ctx.textBaseline = "middle";
+  return { ctx, w: r.width, h: r.height };
+}
+function fitText(ctx, s, maxW) {
+  if (ctx.measureText(s).width <= maxW) return s;
+  while (s.length > 1 && ctx.measureText(s + "…").width > maxW) s = s.slice(0, -1);
+  return s + "…";
+}
+function niceTicks(min, max, n) {
+  if (!(max > min)) { max = min + (Math.abs(min) || 1); }
+  const raw = (max - min) / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw * 0.999);
+  const lo = Math.floor(min / step + 1e-9) * step, hi = Math.ceil(max / step - 1e-9) * step;
+  const ticks = []; for (let t = lo; t <= hi + step * 1e-6; t += step) ticks.push(+t.toFixed(10));
+  return { lo, hi, ticks };
+}
+// y-axis with recessive gridlines; returns a value->pixel mapper.
+function yAxis(ctx, area, min, max, fmt, n = 4) {
+  const { lo, hi, ticks } = niceTicks(min, max, n);
+  const py = v => area.y1 - (v - lo) / (hi - lo) * (area.y1 - area.y0);
+  ctx.textAlign = "right"; ctx.fillStyle = COL.muted; ctx.lineWidth = 1;
+  for (const t of ticks) {
+    const y = Math.round(py(t)) + 0.5;
+    ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke();
+    ctx.fillText(fmt(t), area.x0 - 4, y);
+  }
+  return py;
+}
+function rangeIdx(len) {
+  const i1 = len - 1;
+  return [ui.range === "100" ? Math.max(0, i1 - 100) : 0, i1];
+}
+function line(ctx, data, i0, i1, px, py, color, width = 2) {
+  const n = i1 - i0 + 1, pxW = px(i1) - px(i0), step = Math.max(1, Math.floor(n / Math.max(1, pxW)));
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.beginPath();
+  let started = false;
+  for (let i = i0; i <= i1; i += step) { const v = data[i]; if (v == null) { started = false; continue; } const x = px(i), y = py(v); started ? ctx.lineTo(x, y) : ctx.moveTo(x, y); started = true; }
+  if (data[i1] != null) ctx.lineTo(px(i1), py(data[i1]));
+  ctx.stroke();
+}
+const ui = { priceMode: lsGet("econ.priceMode") || "usd", range: lsGet("econ.range") || "all", hoverDay: null, hist: null, bars: {} };
+
+/* ---- Prices: small multiples, one panel per industry ---- */
+const cvPrices = document.getElementById("cvPrices");
+let pricePanels = [];
+function drawPrices() {
+  const { ctx, w, h } = prep(cvPrices);
+  const cols = 5, rows = 2, gx = 12, gy = 10;
+  const pw = (w - gx * (cols - 1)) / cols, ph = (h - gy) / rows;
+  const len = S.hist.citCash.length, [i0, i1] = rangeIdx(len);
+  const pct = ui.priceMode === "pct";
+  const val = (g, i) => pct ? S.hist.price[g][i] / IND[g].price * 100 : S.hist.price[g][i];
+  let sharedMin = Infinity, sharedMax = -Infinity;
+  if (pct) for (let g = 0; g < NG; g++) for (let i = i0; i <= i1; i++) { const v = val(g, i); if (v < sharedMin) sharedMin = v; if (v > sharedMax) sharedMax = v; }
+  pricePanels = [];
+  for (let g = 0; g < NG; g++) {
+    const x = (g % cols) * (pw + gx), y = Math.floor(g / cols) * (ph + gy);
+    const bottomRow = g >= cols * (rows - 1);
+    const area = { x0: x + 30, x1: x + pw - 4, y0: y + 38, y1: y + ph - (bottomRow ? 16 : 4) };
+    let mn = sharedMin, mx = sharedMax;
+    if (!pct) { mn = Infinity; mx = -Infinity; for (let i = i0; i <= i1; i++) { const v = val(g, i); if (v < mn) mn = v; if (v > mx) mx = v; } mn = Math.min(mn, 0); }
+    if (mx - mn < 1e-9) { mx = mn + (pct ? 10 : Math.max(0.5, mx * 0.2)); }
+    const vTxt = pct ? Math.round(val(g, i1)) + "%" : fmtUSD(S.hist.price[g][i1]);
+    ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.font = FONT;
+    ctx.fillText(fitText(ctx, IND[g].good, pw - 2), x, y + 6);
+    ctx.font = FONT_B; ctx.fillStyle = COL.text; ctx.fillText(vTxt, x, y + 20); ctx.font = FONT;
+    const py = yAxis(ctx, area, mn, mx, pct ? (t => t + "%") : (t => shortUSD(t)), 3);
+    const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
+    if (pct) { ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); const y100 = Math.round(py(100)) + .5; ctx.beginPath(); ctx.moveTo(area.x0, y100); ctx.lineTo(area.x1, y100); ctx.stroke(); ctx.setLineDash([]); }
+    if (bottomRow) {
+      const endTxt = `day ${i1}`, startTxt = `${i0}`;
+      ctx.fillStyle = COL.muted; ctx.textAlign = "right"; ctx.fillText(endTxt, area.x1, area.y1 + 9);
+      if (ctx.measureText(startTxt + endTxt).width + 12 < area.x1 - area.x0) { ctx.textAlign = "left"; ctx.fillText(startTxt, area.x0, area.y1 + 9); }
+    }
+    line(ctx, S.hist.price[g].map((_, i) => val(g, i)), i0, i1, px, py, COL.s1);
+    if (ui.hoverDay != null && ui.hoverDay >= i0 && ui.hoverDay <= i1) {
+      const hx = Math.round(px(ui.hoverDay)) + .5;
+      ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+      const vy = py(val(g, ui.hoverDay));
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, vy, 5, 0, 7); ctx.fill();
+      ctx.fillStyle = COL.s1; ctx.beginPath(); ctx.arc(hx, vy, 4, 0, 7); ctx.fill();
+    }
+    pricePanels.push({ g, x, y, pw, ph, area, i0, i1 });
+  }
+}
+cvPrices.addEventListener("mousemove", e => {
+  const r = cvPrices.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const p = pricePanels.find(p => mx >= p.x && mx <= p.x + p.pw && my >= p.y && my <= p.y + p.ph);
+  if (!p) { ui.hoverDay = null; hideChartTip(); drawPrices(); return; }
+  const f = Math.min(1, Math.max(0, (mx - p.area.x0) / (p.area.x1 - p.area.x0)));
+  const day = Math.round(p.i0 + f * (p.i1 - p.i0)); ui.hoverDay = day;
+  const v = S.hist.price[p.g][day], ch = (v / IND[p.g].price - 1) * 100;
+  showChartTip(`<b>${esc(IND[p.g].good)}</b> · day ${day}<br>${fmtUSD(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>`, e.clientX, e.clientY);
+  drawPrices();
+});
+cvPrices.addEventListener("mouseleave", () => { ui.hoverDay = null; hideChartTip(); drawPrices(); });
+
+/* ---- Money: citizens vs industries ---- */
+// Trailing average over one pay period, so the payday sawtooth doesn't hide the trend.
+function smooth(a, n) {
+  const out = new Array(a.length); let s = 0;
+  for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; out[i] = s / Math.min(i + 1, n); }
+  return out;
+}
+const cvMoney = document.getElementById("cvMoney");
+let moneyGeom = null;
+function drawMoney() {
+  const { ctx, w, h } = prep(cvMoney);
+  const len = S.hist.citCash.length, [i0, i1] = rangeIdx(len);
+  const area = { x0: 44, x1: w - 62, y0: 6, y1: h - 16 };
+  const py = yAxis(ctx, area, 0, S.total / 100, shortUSD, 4);
+  const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
+  ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  const cc = smooth(S.hist.citCash, params.payday).map(v => v / 100), fc = smooth(S.hist.firmCash, params.payday).map(v => v / 100);
+  line(ctx, fc, i0, i1, px, py, COL.s2); line(ctx, cc, i0, i1, px, py, COL.s1);
+  // direct labels at line ends (nudged apart if they collide)
+  let yc = py(cc[i1]), yf = py(fc[i1]);
+  if (Math.abs(yc - yf) < 13) { const mid = (yc + yf) / 2, s = yc < yf ? -1 : 1; yc = mid + s * 7; yf = mid - s * 7; }
+  ctx.textAlign = "left"; ctx.fillStyle = COL.text;
+  ctx.fillText(shortUSD(cc[i1]), area.x1 + 6, yc); ctx.fillText(shortUSD(fc[i1]), area.x1 + 6, yf);
+  if (ui.hoverMoney != null) {
+    const d = ui.hoverMoney, hx = Math.round(px(d)) + .5;
+    ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+    for (const [arr, col] of [[cc, COL.s1], [fc, COL.s2]]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
+  }
+  moneyGeom = { area, i0, i1, cc, fc };
+}
+cvMoney.addEventListener("mousemove", e => {
+  if (!moneyGeom) return;
+  const r = cvMoney.getBoundingClientRect(), mx = e.clientX - r.left, a = moneyGeom.area;
+  const f = Math.min(1, Math.max(0, (mx - a.x0) / (a.x1 - a.x0)));
+  const d = Math.round(moneyGeom.i0 + f * (moneyGeom.i1 - moneyGeom.i0)); ui.hoverMoney = d;
+  showChartTip(`Day ${d} <span style="opacity:.7">(pay-period average)</span><br><span class="sw" style="background:${COL.s1}"></span>Citizens ${fmtUSD(moneyGeom.cc[d])}<br><span class="sw" style="background:${COL.s2}"></span>Industries ${fmtUSD(moneyGeom.fc[d])}`, e.clientX, e.clientY);
+  drawMoney();
+});
+cvMoney.addEventListener("mouseleave", () => { ui.hoverMoney = null; hideChartTip(); drawMoney(); });
+
+/* ---- Histogram: citizens by cash ---- */
+const cvHist = document.getElementById("cvHist");
+let histBars = [];
+function drawHist() {
+  const { ctx, w, h } = prep(cvHist);
+  const cash = S.cit.map(c => c.cash / 100), maxC = Math.max(...cash, 1);
+  const NB = 10, bin = niceTicks(0, maxC, NB).ticks[1] || 1;
+  const nb = Math.max(1, Math.ceil((maxC + 1e-9) / bin));
+  const counts = new Array(nb).fill(0); for (const v of cash) counts[Math.min(nb - 1, Math.floor(v / bin))]++;
+  const area = { x0: 30, x1: w - 4, y0: 14, y1: h - 16 };
+  const py = yAxis(ctx, area, 0, Math.max(...counts), t => String(t), 3);
+  const bw = (area.x1 - area.x0) / nb, peak = counts.indexOf(Math.max(...counts));
+  histBars = [];
+  counts.forEach((n, i) => {
+    const x = area.x0 + i * bw + 1, bwi = Math.max(1, bw - 2), top = py(n), ht = area.y1 - top;
+    ctx.fillStyle = ui.hoverHist === i ? "#5598e7" : COL.s1;
+    if (ht > 0) { ctx.beginPath(); ctx.roundRect(x, top, bwi, ht, [Math.min(4, bwi / 2), Math.min(4, bwi / 2), 0, 0]); ctx.fill(); }
+    histBars.push({ x, w: bwi, lo: i * bin, hi: (i + 1) * bin, n });
+    if (i === peak && n > 0) { ctx.fillStyle = COL.text; ctx.textAlign = "center"; ctx.fillText(String(n), x + bwi / 2, top - 7); }
+  });
+  ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.fillText("$0", area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(shortUSD(nb * bin), area.x1, area.y1 + 9);
+  ctx.textAlign = "center"; ctx.fillText(`${shortUSD(bin)} per bar`, (area.x0 + area.x1) / 2, area.y1 + 9);
+}
+cvHist.addEventListener("mousemove", e => {
+  const r = cvHist.getBoundingClientRect(), mx = e.clientX - r.left;
+  const i = histBars.findIndex(b => mx >= b.x - 1 && mx <= b.x + b.w + 1);
+  ui.hoverHist = i < 0 ? null : i;
+  if (i < 0) hideChartTip(); else { const b = histBars[i]; showChartTip(`${shortUSD(b.lo)} to ${shortUSD(b.hi)}<br><b>${b.n}</b> citizen${b.n === 1 ? "" : "s"}`, e.clientX, e.clientY); }
+  drawHist();
+});
+cvHist.addEventListener("mouseleave", () => { ui.hoverHist = null; hideChartTip(); drawHist(); });
+
+/* ---- Horizontal bars per industry (workers, wages) ---- */
+function drawBars(cv, key, values, fmt, axisFmt, color) {
+  const { ctx, w, h } = prep(cv);
+  const area = { x0: 86, x1: w - 8, y0: 2, y1: h - 16 };
+  const max = Math.max(1e-9, ...values.map(v => v ?? 0));
+  const { hi, ticks } = niceTicks(0, max, 3);
+  const px = v => area.x0 + v / hi * (area.x1 - area.x0);
+  ctx.lineWidth = 1; ctx.fillStyle = COL.muted;
+  for (const t of ticks) { const x = Math.round(px(t)) + .5; ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(x, area.y0); ctx.lineTo(x, area.y1); ctx.stroke(); ctx.textAlign = t === 0 ? "left" : "center"; ctx.fillText(axisFmt(t), Math.min(x, area.x1 - 10), area.y1 + 9); }
+  const rh = (area.y1 - area.y0) / NG, bh = Math.max(3, Math.min(14, rh - 4));
+  const maxI = values.indexOf(Math.max(...values.map(v => v ?? -1)));
+  const hov = ui.bars[key];
+  const geom = [];
+  values.forEach((v, g) => {
+    const cy = area.y0 + g * rh + rh / 2;
+    ctx.fillStyle = hov === g ? COL.text : COL.muted; ctx.textAlign = "right"; ctx.fillText(IND[g].ind, area.x0 - 6, cy);
+    if (v != null && v > 0) {
+      ctx.fillStyle = hov === g ? "#5598e7" : color;
+      const bw = Math.max(2, px(v) - area.x0);
+      ctx.beginPath(); ctx.roundRect(area.x0, cy - bh / 2, bw, bh, [0, Math.min(4, bh / 2), Math.min(4, bh / 2), 0]); ctx.fill();
+      if (g === maxI) { ctx.fillStyle = COL.text; const lx = area.x0 + bw + 5, txt = fmt(v); ctx.textAlign = "left"; if (lx + ctx.measureText(txt).width > w) { ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.fillText(txt, area.x0 + bw - 5, cy); } else ctx.fillText(txt, lx, cy); }
+    }
+    geom.push({ g, y0: cy - rh / 2, y1: cy + rh / 2 });
+  });
+  cv._geom = geom; cv._vals = values; cv._fmt = fmt;
+}
+const cvWorkers = document.getElementById("cvWorkers"), cvWages = document.getElementById("cvWages");
+function drawWorkers() { drawBars(cvWorkers, "w", workerCounts(), v => String(v), t => String(t), COL.s1); }
+function drawWages() { drawBars(cvWages, "p", S.firms.map(f => f.weeklyWage == null ? null : f.weeklyWage / 100), v => fmtUSD(v), shortUSD, COL.s1); }
+for (const [cv, key, redraw, label] of [[cvWorkers, "w", () => drawWorkers(), "workers"], [cvWages, "p", () => drawWages(), "a week"]]) {
+  cv.addEventListener("mousemove", e => {
+    const r = cv.getBoundingClientRect(), my = e.clientY - r.top;
+    const hit = (cv._geom || []).find(b => my >= b.y0 && my < b.y1);
+    ui.bars[key] = hit ? hit.g : null;
+    if (hit) { const v = cv._vals[hit.g]; showChartTip(`<b>${esc(IND[hit.g].ind)}</b><br>${v == null ? "No payday yet" : cv._fmt(v) + " " + label}`, e.clientX, e.clientY); } else hideChartTip();
+    redraw();
+  });
+  cv.addEventListener("mouseleave", () => { ui.bars[key] = null; hideChartTip(); redraw(); });
+}
+
+/* ---- Citizen cash sparkline (detail panel) ---- */
+const cvCit = document.getElementById("cvCit");
+function drawCitizen(c) {
+  const { ctx, w, h } = prep(cvCit);
+  const data = c.cashHist.map(v => v / 100), n = data.length;
+  const firstDay = S.day - n + 1;
+  const area = { x0: 46, x1: w - 6, y0: 6, y1: h - 16 };
+  const py = yAxis(ctx, area, 0, Math.max(...data, 1), shortUSD, 4);
+  const px = i => area.x0 + (n <= 1 ? 0 : i / (n - 1) * (area.x1 - area.x0));
+  ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.fillText(`day ${Math.max(0, firstDay)}`, area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(`${S.day}`, area.x1, area.y1 + 9);
+  line(ctx, data, 0, n - 1, px, py, COL.s1);
+  cvCit._geom = { area, n, firstDay, data };
+  if (ui.hoverCit != null && ui.hoverCit < n) {
+    const hx = Math.round(px(ui.hoverCit)) + .5;
+    ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(data[ui.hoverCit]), 5, 0, 7); ctx.fill();
+    ctx.fillStyle = COL.s1; ctx.beginPath(); ctx.arc(hx, py(data[ui.hoverCit]), 4, 0, 7); ctx.fill();
+  }
+}
+cvCit.addEventListener("mousemove", e => {
+  const g = cvCit._geom; if (!g) return;
+  const r = cvCit.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left - g.area.x0) / (g.area.x1 - g.area.x0)));
+  const i = Math.round(f * (g.n - 1)); ui.hoverCit = i;
+  showChartTip(`Day ${g.firstDay + i}<br>${fmtUSD(g.data[i])}`, e.clientX, e.clientY);
+  renderDetail();
+});
+cvCit.addEventListener("mouseleave", () => { ui.hoverCit = null; hideChartTip(); renderDetail(); });
+
+/* =============================================================================
+   DATA TABLE (shared component — house-style section 3a)
+   ========================================================================== */
+let openPopEl = null;
+function closePop() { if (openPopEl) { openPopEl.remove(); openPopEl = null; } }
+function openPop(content, x, y) {
+  closePop();
+  const p = document.createElement("div"); p.className = "pop"; p.appendChild(content);
+  document.body.appendChild(p); openPopEl = p;
+  const w = p.offsetWidth, h = p.offsetHeight;
+  p.style.left = Math.max(6, Math.min(x, innerWidth - w - 6)) + "px";
+  p.style.top = Math.max(6, Math.min(y, innerHeight - h - 6)) + "px";
+  return p;
+}
+document.addEventListener("mousedown", e => { if (openPopEl && !openPopEl.contains(e.target) && !e.target.closest(".fbtn,#bCols")) closePop(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
+
+class DataTable {
+  constructor(o) {
+    this.o = o; this.lsKey = "econ.table." + o.key;
+    this.colMap = Object.fromEntries(o.columns.map(c => [c.id, c]));
+    const st = lsGet(this.lsKey) || {};
+    this.st = Object.assign({ order: [], hidden: [], widths: {}, sort: o.defaultSort || null, filters: {}, freeze: 0 }, st);
+    this.st.order = this.st.order.filter(id => this.colMap[id]);
+    for (const c of o.columns) if (!this.st.order.includes(c.id)) this.st.order.push(c.id);
+    if (this.st.sort && !this.colMap[this.st.sort.id]) this.st.sort = o.defaultSort || null;
+    for (const id of Object.keys(this.st.filters)) if (!this.colMap[id]) delete this.st.filters[id];
+    this.checked = new Set();
+    this.build();
+  }
+  save() { lsSet(this.lsKey, this.st); }
+  visCols() { return this.st.order.filter(id => !this.st.hidden.includes(id)).map(id => this.colMap[id]); }
+  width(c) { return this.st.widths[c.id] || c.w || 90; }
+  text(c, r) { const v = c.get(r); return c.fmt ? c.fmt(v, r) : (v == null || v === "" ? DASH : String(v)); }
+  isBlank(v) { return v == null || v === "" || (typeof v === "number" && !isFinite(v)); }
+  passes(r) {
+    for (const [id, f] of Object.entries(this.st.filters)) {
+      const c = this.colMap[id]; if (!c) continue;
+      const v = c.get(r);
+      if (f.blank === "blank" && !this.isBlank(v)) return false;
+      if (f.blank === "value" && this.isBlank(v)) return false;
+      if (f.values && !f.values.includes(this.isBlank(v) ? DASH : this.text(c, r))) return false;
+      if (f.min != null && (this.isBlank(v) || v < f.min)) return false;
+      if (f.max != null && (this.isBlank(v) || v > f.max)) return false;
+    }
+    return true;
+  }
+  filterActive(id) { const f = this.st.filters[id]; return !!f && (f.blank || f.values || f.min != null || f.max != null); }
+  anyFilter() { return Object.keys(this.st.filters).some(id => this.filterActive(id)); }
+  rows() {
+    const all = this.o.getRows(), rows = all.filter(r => this.passes(r));
+    const s = this.st.sort;
+    if (s && this.colMap[s.id]) {
+      const c = this.colMap[s.id], dir = s.dir === "asc" ? 1 : -1;
+      rows.sort((a, b) => {
+        const va = c.get(a), vb = c.get(b), ba = this.isBlank(va), bb = this.isBlank(vb);
+        if (ba || bb) return ba === bb ? 0 : ba ? 1 : -1;   // blanks always last
+        if (c.type === "num") return (va - vb) * dir;
+        return String(va).localeCompare(String(vb)) * dir;
+      });
+    }
+    return { rows, total: all.length };
+  }
+  build() {
+    const host = this.o.el; host.innerHTML = "";
+    this.wrap = document.createElement("div"); this.wrap.className = "dt-wrap";
+    this.table = document.createElement("table"); this.table.className = "dt";
+    this.wrap.appendChild(this.table); host.appendChild(this.wrap);
+    this.renderHead(); this.renderBody(); this.bind();
+  }
+  frozenOffsets(cols) {
+    const off = {}; let x = 28;
+    cols.forEach((c, i) => { if (i < this.st.freeze) { off[c.id] = x; x += this.width(c); } });
+    return off;
+  }
+  renderHead() {
+    const cols = this.visCols(), off = this.frozenOffsets(cols), nF = Math.min(this.st.freeze, cols.length);
+    const total = 28 + cols.reduce((s, c) => s + this.width(c), 0);
+    this.table.style.width = total + "px";
+    let cg = `<colgroup><col style="width:28px">`; for (const c of cols) cg += `<col data-id="${c.id}" style="width:${this.width(c)}px">`; cg += `</colgroup>`;
+    const s = this.st.sort;
+    let hd = `<thead><tr><th class="ck frz${nF === 0 ? " frz-last" : ""}" style="left:0"><input type="checkbox" class="ck-all" title=""></th>`;
+    cols.forEach((c, i) => {
+      const cls = [c.type === "num" ? "num" : "", this.filterActive(c.id) ? "filtered" : "", i < nF ? "frz" : "", i === nF - 1 ? "frz-last" : ""].join(" ");
+      const arrow = s && s.id === c.id ? `<span class="arrow">${s.dir === "asc" ? "▲" : "▼"}</span>` : "";
+      const fb = c.filter === false ? "" : `<button class="fbtn" data-f="${c.id}" aria-label="Filter">▾</button>`;
+      hd += `<th class="${cls}" data-id="${c.id}" draggable="true" data-tip="${esc(c.tip)}" style="${i < nF ? `left:${off[c.id]}px` : ""}"><div class="th-in">${c.type === "num" ? fb + arrow : ""}<span class="lbl">${esc(c.label)}</span>${c.type === "num" ? "" : arrow + fb}</div><div class="rz"></div></th>`;
+    });
+    hd += `</tr></thead><tbody></tbody>`;
+    this.table.innerHTML = cg + hd;
+    this.tbody = this.table.querySelector("tbody");
+  }
+  renderBody() {
+    if (!S) return;
+    const cols = this.visCols(), off = this.frozenOffsets(cols), nF = Math.min(this.st.freeze, cols.length);
+    const { rows, total } = this.rows(); this.lastRows = rows;
+    const sel = this.o.selectedId ? this.o.selectedId() : null;
+    let html = "";
+    for (const r of rows) {
+      const id = this.o.rowKey(r);
+      html += `<tr data-k="${id}"${sel === id ? ' class="sel"' : ""}><td class="ck frz${nF === 0 ? " frz-last" : ""}" style="left:0"><input type="checkbox" class="ck-row"${this.checked.has(id) ? " checked" : ""}></td>`;
+      cols.forEach((c, i) => {
+        const v = c.get(r), t = this.text(c, r);
+        const cls = [c.type === "num" ? "num" : "", c.drill ? "drill" : "", i === 0 ? "c0" : "", c.neg && c.neg(v) ? "neg" : "", i < nF ? "frz" : "", i === nF - 1 ? "frz-last" : ""].join(" ");
+        html += `<td class="${cls}" data-c="${c.id}" style="${i < nF ? `left:${off[c.id]}px` : ""}">${esc(t)}</td>`;
+      });
+      html += `</tr>`;
+    }
+    this.tbody.innerHTML = html;
+    const all = this.table.querySelector(".ck-all");
+    if (all) { const n = rows.filter(r => this.checked.has(this.o.rowKey(r))).length; all.checked = n > 0 && n === rows.length; all.indeterminate = n > 0 && n < rows.length; }
+    this.shown = rows.length; this.total = total;
+    if (this.o.onRender) this.o.onRender(this);
+  }
+  refresh() { this.renderHead(); this.renderBody(); }
+  rowByKey(k) { return this.o.getRows().find(r => String(this.o.rowKey(r)) === String(k)); }
+  setFilter(id, f) { if (f) this.st.filters[id] = f; else delete this.st.filters[id]; this.save(); this.refresh(); }
+  clearFilters() { this.st.filters = {}; this.save(); this.refresh(); }
+  sortBy(id) {
+    const c = this.colMap[id], s = this.st.sort;
+    this.st.sort = s && s.id === id ? { id, dir: s.dir === "asc" ? "desc" : "asc" } : { id, dir: c.type === "num" ? "desc" : "asc" };
+    this.save(); this.refresh();
+  }
+  bind() {
+    const T = this, tb = this.table;
+    tb.addEventListener("click", e => {
+      if (e.target.closest(".rz")) return;
+      const fb = e.target.closest(".fbtn");
+      if (fb) { e.stopPropagation(); const r = fb.getBoundingClientRect(); T.openFilter(fb.dataset.f, r.left, r.bottom + 4); return; }
+      const th = e.target.closest("th[data-id]");
+      if (th) { if (T.justResized || T.justDragged) return; T.sortBy(th.dataset.id); return; }
+      if (e.target.classList.contains("ck-all")) {
+        const on = e.target.checked; for (const r of T.lastRows) { const k = T.o.rowKey(r); on ? T.checked.add(k) : T.checked.delete(k); }
+        T.renderBody(); return;
+      }
+      if (e.target.classList.contains("ck-row")) {
+        const k = +e.target.closest("tr").dataset.k; e.target.checked ? T.checked.add(k) : T.checked.delete(k);
+        T.renderBody(); return;
+      }
+      const td = e.target.closest("td"); if (!td || td.classList.contains("ck")) return;
+      const row = T.rowByKey(td.parentElement.dataset.k); if (!row) return;
+      const col = T.colMap[td.dataset.c];
+      if (col && col.drill) { col.drill(row); return; }
+      if (T.o.onRowClick) T.o.onRowClick(row);
+    });
+    tb.addEventListener("contextmenu", e => {
+      const th = e.target.closest("th[data-id]");
+      if (th) {
+        e.preventDefault(); const c = T.colMap[th.dataset.id];
+        const box = document.createElement("div");
+        box.innerHTML = `<div class="menu-item" data-a="hide">Hide “${esc(c.label)}”</div><div class="explain">${esc(c.tip)}</div>`;
+        box.querySelector('[data-a="hide"]').onclick = () => { T.st.hidden.push(c.id); T.save(); T.refresh(); closePop(); };
+        openPop(box, e.clientX, e.clientY); return;
+      }
+      const td = e.target.closest("td.c0");
+      if (td && T.o.rowMenu) {
+        e.preventDefault(); const row = T.rowByKey(td.parentElement.dataset.k); if (!row) return;
+        const box = document.createElement("div");
+        for (const item of T.o.rowMenu(row)) { const d = document.createElement("div"); d.className = "menu-item"; d.textContent = item.label; d.onclick = () => { closePop(); item.run(); }; box.appendChild(d); }
+        openPop(box, e.clientX, e.clientY);
+      }
+    });
+    // Resize: drag a header's right edge. Only that column changes; table width follows.
+    tb.addEventListener("pointerdown", e => {
+      const rz = e.target.closest(".rz"); if (!rz) return;
+      e.preventDefault(); e.stopPropagation();
+      const th = rz.parentElement, id = th.dataset.id, c = T.colMap[id];
+      th.draggable = false;
+      const startX = e.clientX, startW = T.width(c), colEl = tb.querySelector(`col[data-id="${id}"]`), startTable = tb.offsetWidth;
+      const move = ev => { const nw = Math.max(34, Math.round(startW + ev.clientX - startX)); T.st.widths[id] = nw; colEl.style.width = nw + "px"; tb.style.width = (startTable - startW + nw) + "px"; };
+      const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); th.draggable = true; T.save(); T.justResized = true; setTimeout(() => T.justResized = false, 50); if (T.st.freeze) T.refresh(); };
+      addEventListener("pointermove", move); addEventListener("pointerup", up);
+    });
+    // Reorder: drag a header onto another.
+    let dragId = null;
+    tb.addEventListener("dragstart", e => { const th = e.target.closest("th[data-id]"); if (!th) return; dragId = th.dataset.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); });
+    tb.addEventListener("dragover", e => {
+      const th = e.target.closest("th[data-id]"); if (!th || !dragId) return; e.preventDefault();
+      tb.querySelectorAll("th").forEach(t => t.classList.remove("drop-l", "drop-r"));
+      const r = th.getBoundingClientRect(); th.classList.add(e.clientX < r.left + r.width / 2 ? "drop-l" : "drop-r");
+    });
+    tb.addEventListener("dragleave", e => { const th = e.target.closest("th"); if (th) th.classList.remove("drop-l", "drop-r"); });
+    tb.addEventListener("drop", e => {
+      const th = e.target.closest("th[data-id]"); if (!th || !dragId) return; e.preventDefault();
+      const r = th.getBoundingClientRect(), after = e.clientX >= r.left + r.width / 2, target = th.dataset.id;
+      if (target !== dragId) {
+        const o = T.st.order.filter(id => id !== dragId); let at = o.indexOf(target) + (after ? 1 : 0);
+        o.splice(at, 0, dragId); T.st.order = o; T.save();
+      }
+      dragId = null; T.justDragged = true; setTimeout(() => T.justDragged = false, 50); T.refresh();
+    });
+    tb.addEventListener("dragend", () => { dragId = null; tb.querySelectorAll("th").forEach(t => t.classList.remove("drop-l", "drop-r")); });
+  }
+  openFilter(id, x, y) {
+    const T = this, c = this.colMap[id], cur = Object.assign({}, this.st.filters[id] || {});
+    const box = document.createElement("div");
+    const apply = () => { const f = {}; if (cur.blank) f.blank = cur.blank; if (cur.values) f.values = cur.values; if (cur.min != null) f.min = cur.min; if (cur.max != null) f.max = cur.max; T.setFilter(id, Object.keys(f).length ? f : null); };
+    let inner = `<h4>Filter: ${esc(c.label)}</h4>`;
+    if (c.type === "num") {
+      inner += `<div class="rangebox"><div><span>At least</span><input type="number" step="any" data-r="min" value="${cur.min ?? ""}"></div><div><span>At most</span><input type="number" step="any" data-r="max" value="${cur.max ?? ""}"></div></div>`;
+    } else {
+      inner += `<input type="search" placeholder="Search values"><div class="links"><a data-l="all">Select all</a><a data-l="none">Select none</a></div><div class="list"></div>`;
+    }
+    inner += `<div class="blanks"><label><input type="radio" name="bl" value=""${!cur.blank ? " checked" : ""}>Any</label><label><input type="radio" name="bl" value="value"${cur.blank === "value" ? " checked" : ""}>Has a value</label><label><input type="radio" name="bl" value="blank"${cur.blank === "blank" ? " checked" : ""}>Blank only</label></div>
+      <div class="foot"><a class="clr" style="color:var(--accent);cursor:pointer">Clear this filter</a><button class="btn sm done">Done</button></div>`;
+    box.innerHTML = inner;
+    if (c.type === "num") {
+      box.querySelectorAll("[data-r]").forEach(inp => inp.addEventListener("input", () => { const v = inp.value.trim(); cur[inp.dataset.r] = v === "" ? null : +v; apply(); }));
+    } else {
+      const all = [...new Set(this.o.getRows().map(r => this.isBlank(c.get(r)) ? DASH : this.text(c, r)))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      const list = box.querySelector(".list"), search = box.querySelector("input[type=search]");
+      const selected = () => cur.values || all;
+      const draw = () => {
+        const q = search.value.toLowerCase();
+        list.innerHTML = all.filter(v => v.toLowerCase().includes(q)).map(v => `<label><input type="checkbox" value="${esc(v)}"${selected().includes(v) ? " checked" : ""}>${esc(v)}</label>`).join("");
+      };
+      list.addEventListener("change", e => {
+        const v = e.target.value, s = new Set(selected()); e.target.checked ? s.add(v) : s.delete(v);
+        cur.values = s.size === all.length ? undefined : [...s]; apply();
+      });
+      search.addEventListener("input", draw);
+      box.querySelector('[data-l="all"]').onclick = () => { cur.values = undefined; apply(); draw(); };
+      box.querySelector('[data-l="none"]').onclick = () => { cur.values = []; apply(); draw(); };
+      draw();
+    }
+    box.querySelectorAll('input[name="bl"]').forEach(r => r.addEventListener("change", () => { cur.blank = r.value || undefined; apply(); }));
+    box.querySelector(".clr").onclick = () => { T.setFilter(id, null); closePop(); };
+    box.querySelector(".done").onclick = closePop;
+    openPop(box, x, y);
+    const first = box.querySelector("input[type=search],input[type=number]"); if (first) first.focus();
+  }
+  openColumns(x, y) {
+    const T = this, box = document.createElement("div");
+    box.innerHTML = `<h4>Columns</h4><input type="search" placeholder="Search columns"><div class="list"></div>
+      <div class="foot"><label style="display:flex;gap:6px;align-items:center;white-space:nowrap">Freeze first <select class="frz-sel">${[0,1,2,3,4].map(n => `<option${n === T.st.freeze ? " selected" : ""}>${n}</option>`).join("")}</select> columns</label></div>`;
+    const list = box.querySelector(".list"), search = box.querySelector("input");
+    const draw = () => {
+      const q = search.value.toLowerCase();
+      list.innerHTML = T.st.order.map(id => T.colMap[id]).filter(c => c.label.toLowerCase().includes(q))
+        .map(c => `<label><input type="checkbox" value="${c.id}"${T.st.hidden.includes(c.id) ? "" : " checked"}>${esc(c.label)}</label>`).join("");
+    };
+    list.addEventListener("change", e => {
+      const id = e.target.value; T.st.hidden = T.st.hidden.filter(h => h !== id); if (!e.target.checked) T.st.hidden.push(id);
+      T.save(); T.refresh();
+    });
+    search.addEventListener("input", draw);
+    box.querySelector(".frz-sel").addEventListener("change", e => { T.st.freeze = +e.target.value; T.save(); T.refresh(); });
+    draw(); openPop(box, x, y); search.focus();
+  }
+  csv(onlyChecked) {
+    const cols = this.visCols();
+    const rows = this.lastRows.filter(r => !onlyChecked || this.checked.has(this.o.rowKey(r)));
+    const q = s => /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const lines = [cols.map(c => q(c.label)).join(",")].concat(rows.map(r => cols.map(c => q(this.text(c, r))).join(",")));
+    return { text: lines.join("\n"), count: rows.length };
+  }
+}
+
+/* ---- Industries table ---- */
+const indRows = () => IND.map((g, i) => ({ i, g, f: S.firms[i] }));
+const tInd = new DataTable({
+  key: "ind", el: document.getElementById("hostInd"), rowKey: r => r.i,
+  defaultSort: null, getRows: indRows,
+  columns: [
+    { id: "ind",     label: "Industry",            type: "text", w: 104, get: r => r.g.ind, tip: "The part of the economy. Each industry is one company with its own workers and cash." },
+    { id: "good",    label: "Makes",               type: "text", w: 108, get: r => r.g.good, tip: "The one good this industry produces and sells to citizens." },
+    { id: "kind",    label: "Kind",                type: "text", w: 82,  get: r => r.g.kind, tip: "How much citizens prioritize it. Essentials come first; extras are bought only if cash is left for essentials until payday." },
+    { id: "price",   label: "Price",               type: "num",  w: 70,  get: r => r.f.price, fmt: v => fmtUSD(v), tip: "Today's price for one unit." },
+    { id: "pchg",    label: "Price vs start",      type: "num",  w: 70,  get: r => (r.f.price / r.g.price - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far today's price has moved from where it started on day 0." },
+    { id: "workers", label: "Workers",             type: "num",  w: 76,  get: r => workerCounts()[r.i], drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
+    { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's payout divided by the workers, scaled to a 7-day week. Blank until the first payday." },
+    { id: "stock",   label: "Stock",               type: "num",  w: 60,  get: r => Math.floor(r.f.stock), fmt: v => fmtNum(v), tip: "Units made but not yet sold." },
+    { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: workers × output per worker × their skill." },
+    { id: "sold",    label: "Sold today",          type: "num",  w: 60,  get: r => r.f.sold, tip: "Units bought today." },
+    { id: "short",   label: "Turned away today",   type: "num",  w: 72,  get: r => r.f.short, tip: "Shoppers who wanted one today but found it sold out. Any at all pushes the price up tomorrow." },
+    { id: "cash",    label: "Industry cash",       type: "num",  w: 86,  get: r => r.f.cash / 100, fmt: v => fmtUSD(v), tip: "Money the industry is holding. Most of it goes out as wages on payday." },
+    { id: "sales",   label: "Total sales",         type: "num",  w: 92,  get: r => r.f.totalSales / 100, fmt: v => fmtUSD(v), tip: "Everything this industry has ever sold, in dollars." },
+  ],
+  rowMenu: r => [{ label: "Show its workers", run: () => showWorkersOf(r.i) }, { label: "Copy industry name", run: () => navigator.clipboard?.writeText(r.g.ind) }],
+  onRowClick: r => showWorkersOf(r.i),
+  onRender: () => updateToolbar(),
+});
+
+/* ---- Citizens table ---- */
+const tCit = new DataTable({
+  key: "cit", el: document.getElementById("hostCit"), rowKey: r => r.id,
+  defaultSort: { id: "id", dir: "asc" }, getRows: () => S.cit,
+  selectedId: () => ui.detailId,
+  columns: [
+    { id: "id",       label: "#",              type: "num",  w: 40,  get: c => c.id, tip: "Citizen number." },
+    { id: "name",     label: "Name",           type: "text", w: 82,  get: c => c.name, tip: "Made-up name, fixed by the seed." },
+    { id: "job",      label: "Job",            type: "text", w: 100, get: c => IND[c.job].ind, tip: "The industry they work in today." },
+    { id: "cash",     label: "Cash",           type: "num",  w: 78,  get: c => c.cash / 100, fmt: v => fmtUSD(v), tip: "Money in their pocket right now." },
+    { id: "pay",      label: "Last paycheck",  type: "num",  w: 76,  get: c => c.lastPay == null ? null : c.lastPay / 100, fmt: v => fmtUSD(v), tip: "What they got on the most recent payday. Blank before their first one." },
+    { id: "skill",    label: "Skill",          type: "num",  w: 52,  get: c => c.skill, fmt: v => v.toFixed(2) + "×", tip: "How productive they are. Starts at 1×; each class adds 0.02×, up to 2×. Pay is split by skill." },
+    { id: "wb",       label: "Wellbeing",      type: "num",  w: 70,  get: c => c.wb, fmt: v => fmtNum(v), tip: "0 to 100. High when their wants are met, especially essentials." },
+    { id: "top",      label: "Wants most",     type: "text", w: 104, get: c => topWant(c), tip: "Their most urgent unmet want right now. A dash means nothing is at the buying threshold." },
+    { id: "classes",  label: "Classes taken",  type: "num",  w: 62,  get: c => c.classes, tip: "Education purchases so far." },
+    { id: "switches", label: "Job changes",    type: "num",  w: 60,  get: c => c.switches, tip: "How many times they've moved to a better-paying industry." },
+    { id: "earned",   label: "Earned total",   type: "num",  w: 86,  get: c => c.earned / 100, fmt: v => fmtUSD(v), tip: "All wages received since day 0." },
+    { id: "spent",    label: "Spent total",    type: "num",  w: 86,  get: c => c.spent / 100, fmt: v => fmtUSD(v), tip: "Everything they've bought since day 0." },
+  ],
+  rowMenu: c => [{ label: "Open details", run: () => openDetail(c.id) }, { label: "Copy citizen #", run: () => navigator.clipboard?.writeText(String(c.id)) }],
+  onRowClick: c => openDetail(c.id),
+  onRender: () => updateToolbar(),
+});
+
+let tab = lsGet("econ.tab") || "ind";
+const activeTable = () => tab === "ind" ? tInd : tCit;
+function setTab(t) {
+  tab = t; lsSet("econ.tab", t);
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  document.getElementById("hostInd").hidden = t !== "ind";
+  document.getElementById("hostCit").hidden = t !== "cit";
+  if (t !== "cit") closeDetail();
+  activeTable().renderBody(); updateToolbar();
+}
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+function updateToolbar() {
+  const T = activeTable(); if (!T || T.shown == null) return;
+  const noun = tab === "ind" ? "industries" : "citizens";
+  document.getElementById("count").textContent = T.shown === T.total ? `${T.total} ${noun}` : `Showing ${T.shown} of ${T.total} ${noun}`;
+  document.getElementById("bClear").disabled = !T.anyFilter();
+  const nChecked = T.lastRows ? T.lastRows.filter(r => T.checked.has(T.o.rowKey(r))).length : 0;
+  const bc = document.getElementById("bCsvChecked"); bc.disabled = nChecked === 0; bc.textContent = nChecked ? `Export checked (${nChecked})` : "Export checked";
+}
+document.getElementById("bCols").onclick = e => { const r = e.target.getBoundingClientRect(); if (openPopEl) { closePop(); return; } activeTable().openColumns(r.left, r.bottom + 4); };
+document.getElementById("bClear").onclick = () => activeTable().clearFilters();
+function download(name, text) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+document.getElementById("bCsv").onclick = () => download(`econ-${tab === "ind" ? "industries" : "citizens"}-seed${S.seed}-day${S.day}.csv`, activeTable().csv(false).text);
+document.getElementById("bCsvChecked").onclick = () => download(`econ-${tab === "ind" ? "industries" : "citizens"}-checked-seed${S.seed}-day${S.day}.csv`, activeTable().csv(true).text);
+function showWorkersOf(g) { tCit.setFilter("job", { values: [IND[g].ind] }); setTab("cit"); }
+
+/* ---- Citizen detail ---- */
+const detailEl = document.getElementById("detail");
+function openDetail(id) { ui.detailId = id; detailEl.hidden = false; renderDetail(); tCit.renderBody(); }
+function closeDetail() { ui.detailId = null; detailEl.hidden = true; hideChartTip(); if (tCit.tbody) tCit.renderBody(); }
+document.getElementById("dClose").onclick = closeDetail;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !detailEl.hidden && !openPopEl) closeDetail(); });
+function renderDetail() {
+  if (ui.detailId == null) return;
+  const c = S.cit.find(x => x.id === ui.detailId); if (!c) { closeDetail(); return; }
+  document.getElementById("dName").textContent = c.name;
+  document.getElementById("dSub").textContent = `Citizen #${c.id} · works in ${IND[c.job].ind}`;
+  const stats = [["Cash", fmtC(c.cash)], ["Last paycheck", fmtC(c.lastPay)], ["Skill", c.skill.toFixed(2) + "×"], ["Wellbeing", fmtNum(c.wb)]];
+  document.getElementById("dStats").innerHTML = stats.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  document.getElementById("dWants").innerHTML = IND.map((g, i) => `<div class="want-row"><span class="nm">${esc(g.good)}</span><span class="bar"><i style="width:${Math.min(100, c.want[i]).toFixed(1)}%"></i></span><span class="n">${Math.round(c.want[i])}</span></div>`).join("");
+  document.getElementById("dBuys").innerHTML = c.log.length ? c.log.map(b => `<div><span class="d">Day ${b.day}</span><span>${esc(IND[b.g].good)}</span><span>${fmtC(b.p)}</span></div>`).join("") : `<div><span class="d">${DASH}</span></div>`;
+  drawCitizen(c);
+}
+
+/* =============================================================================
+   TILES, RENDER LOOP, RUN CONTROLS
+   ========================================================================== */
+const TILES = [
+  ["day", "Day", "Days simulated so far."],
+  ["cc", "Citizens' cash", "All the money in citizens' pockets."],
+  ["fc", "Industries' cash", "All the money industries are holding (mostly waiting for payday)."],
+  ["chk", "Money check", "Citizens' cash plus industries' cash. It never changes: no money is created or destroyed."],
+  ["wb", "Avg wellbeing", "Average citizen wellbeing, 0 to 100."],
+  ["gini", "Inequality", "Gini score of citizens' cash: 0 means everyone has the same, 1 means one person has it all."],
+];
+document.getElementById("tiles").innerHTML = TILES.map(([k, l, t]) => `<div class="tile" data-tip="${esc(t)}"><div class="k">${l}</div><div class="v" id="tile-${k}"></div></div>`).join("");
+function renderTiles() {
+  const h = S.hist, i = h.citCash.length - 1, sum = h.citCash[i] + h.firmCash[i];
+  const set = (k, v, cls) => { const el = document.getElementById("tile-" + k); el.textContent = v; el.className = "v" + (cls ? " " + cls : ""); };
+  set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i])); set("fc", fmtC(h.firmCash[i]));
+  set("chk", (sum === S.total ? "✓ " : "✗ ") + fmtC(sum), sum === S.total ? "ok" : "bad");
+  set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
+}
+
+let dirty = true, lastTable = 0;
+function renderAll(forceTables) {
+  renderTiles(); drawPrices(); drawMoney(); drawHist(); drawWorkers(); drawWages();
+  const now = performance.now();
+  if (forceTables || now - lastTable > 250) { activeTable().renderBody(); renderDetail(); lastTable = now; }
+}
+
+let playing = false, acc = 0, lastT = 0;
+const bPlay = document.getElementById("bPlay");
+function setPlaying(p) { playing = p; bPlay.textContent = p ? "❚❚ Pause" : "▶ Play"; acc = 0; }
+function frame(t) {
+  const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0; lastT = t;
+  if (playing) {
+    acc += dt * params.speed;
+    let n = Math.floor(acc); acc -= n; n = Math.min(n, 500);
+    for (let i = 0; i < n; i++) tick();
+    if (n) dirty = true;
+  }
+  if (dirty) { renderAll(false); dirty = false; }
+  requestAnimationFrame(frame);
+}
+function advance(n) { for (let i = 0; i < n; i++) tick(); renderAll(true); }
+
+const seedInput = document.getElementById("seed");
+function reset(seed) {
+  seed = Math.max(1, Math.floor(+seed || 1)); seedInput.value = seed; lsSet("econ.seed", seed);
+  newSim(seed); closePop(); renderAll(true);
+}
+bPlay.onclick = () => setPlaying(!playing);
+document.getElementById("bStep").onclick = () => advance(1);
+document.getElementById("bWeek").onclick = () => advance(7);
+document.getElementById("b100").onclick = () => advance(100);
+document.getElementById("b1000").onclick = () => advance(1000);
+document.getElementById("bReset").onclick = () => { setPlaying(false); reset(seedInput.value); };
+document.getElementById("bNewSeed").onclick = () => { setPlaying(false); reset(1 + Math.floor(Math.random() * 99999)); };
+seedInput.addEventListener("change", () => { setPlaying(false); reset(seedInput.value); });
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && !e.target.closest("input,select,textarea,button")) { e.preventDefault(); setPlaying(!playing); }
+});
+for (const [id, key] of [["segPriceMode", "priceMode"], ["segRange", "range"]]) {
+  const seg = document.getElementById(id);
+  const sync = () => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === ui[key]));
+  seg.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; ui[key] = b.dataset.v; lsSet("econ." + key, ui[key]); sync(); renderAll(false); });
+  sync();
+}
+new ResizeObserver(() => { dirty = true; }).observe(document.querySelector(".grid"));
+
+/* =============================================================================
+   BOOT (+ optional headless self-test via #selftest, or #run=N to pre-advance)
+   ========================================================================== */
+reset(lsGet("econ.seed") || 1);
+setTab(tab);
+const runN = /run=(\d+)/.exec(location.hash); if (runN) advance(+runN[1]);
+requestAnimationFrame(frame);
+
+if (location.hash.includes("selftest")) setTimeout(() => { try {
+  const out = {};
+  const fits = () => document.documentElement.scrollHeight <= document.documentElement.clientHeight && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
+  // Money is conserved every day, prices stay valid.
+  reset(7); let conserved = true, valid = true;
+  for (let d = 0; d < 1500; d++) {
+    tick();
+    const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0);
+    if (sum !== S.total) conserved = false;
+    if (S.firms.some(f => !isFinite(f.price) || f.price <= 0 || !isFinite(f.stock))) valid = false;
+    if (S.cit.some(c => !Number.isInteger(c.cash) || c.cash < 0 || !isFinite(c.wb))) valid = false;
+  }
+  out.moneyConserved = conserved; out.valuesValid = valid;
+  out.day1500 = { prices: S.firms.map(f => +f.price.toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
+  // Determinism.
+  const snap = () => S.cit.map(c => c.cash + ":" + c.job).join(",");
+  reset(42); for (let i = 0; i < 300; i++) tick(); const a = snap();
+  reset(42); for (let i = 0; i < 300; i++) tick(); out.deterministic = a === snap();
+  advance(0);
+  // Layout, both tabs + detail.
+  out.fitsInd = (setTab("ind"), fits());
+  setTab("cit"); out.fitsCit = fits();
+  openDetail(5); out.fitsDetail = fits(); closeDetail();
+  // Single-line text not clipped.
+  const clipped = [...document.querySelectorAll(".tile .k, .tile .v, h1, .btn, .tab, .card-h, .control-label span, .value-badge, .sec-h b, .detail-stats .k")]
+    .filter(el => el.offsetParent && el.scrollWidth > el.clientWidth + 1).map(el => el.textContent.trim());
+  out.clippedText = clipped;
+  out.headerWraps = [...document.querySelectorAll(".tile .v, .btn, .value-badge")].filter(el => el.offsetParent && el.getClientRects().length > 1 || el.offsetHeight > 28).map(el => el.textContent);
+  // Table: every column sorts both ways.
+  const sortOk = {};
+  for (const T of [tInd, tCit]) for (const c of T.o.columns) {
+    for (const dir of ["asc", "desc"]) {
+      T.st.sort = { id: c.id, dir }; T.refresh();
+      const vals = T.lastRows.map(r => c.get(r)).filter(v => !T.isBlank(v));
+      let ok = true;
+      for (let i = 1; i < vals.length; i++) { const cmp = c.type === "num" ? vals[i] - vals[i - 1] : String(vals[i]).localeCompare(String(vals[i - 1])); if (dir === "asc" ? cmp < 0 : cmp > 0) ok = false; }
+      if (!ok) sortOk[T.o.key + "." + c.id + "." + dir] = false;
+    }
+  }
+  out.sortFailures = Object.keys(sortOk);
+  tCit.st.sort = { id: "id", dir: "asc" }; tCit.setFilter("cash", { min: 100 });
+  out.filterNarrows = tCit.shown < tCit.total && tCit.lastRows.every(c => c.cash >= 10000);
+  out.csvRowsMatch = tCit.csv(false).count === tCit.shown;
+  tCit.clearFilters(); tInd.st.sort = null; tInd.save(); tCit.save(); setTab("ind");
+  document.getElementById("selftest").textContent = JSON.stringify(out);
+  } catch (err) { document.getElementById("selftest").textContent = "ERROR " + err.message + " " + err.stack; }
+}, 300);
+</script>
+</body>
+</html>
