@@ -63,5 +63,5 @@
 
 ## 2026-11-29 — Every worker knows every open job
 - Wages were never fixed: each payday a business splits its sales (after its buffer and the owners' cut) among its workers, so a short-handed one already pays each worker more. The problem was that nobody noticed: job seekers looked at one random industry a day, so with Job-switch chance at 0.5% the only clinic sat empty for ~100 days and Doctor visits hit ~60x ($10,200).
-- Nathan's rule: assume every worker always knows every available job. Each day every worker compares every business with openings (turning shoppers away, or nobody working) and applies to the best-paying one if it pays 20%+ more. The Job-switch chance setting is gone. (A job-ads version was tried first and rejected.)
+- Nathan's rule: assume every worker always knows every available job. Each day every worker compares every business with openings (turning shoppers away, or nobody working) and applies to the best-paying one if it pays 20%+ more. Job-switch chance (default 2%/day) is now the daily chance a worker will switch for any raise at all, even $1. (A job-ads version was tried first and rejected.)
 - Result over 4 runs x ~5.5 years: worst single-good price spike ~6x (was 60x); no $0.01 prices; wages ~$330-370/week; inequality ~0.58; about 4-5 job changes per person a year (high vs real life).
