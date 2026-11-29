@@ -65,3 +65,10 @@
 - Wages were never fixed: each payday a business splits its sales (after its buffer and the owners' cut) among its workers, so a short-handed one already pays each worker more. The problem was that nobody noticed: job seekers looked at one random industry a day, so with Job-switch chance at 0.5% the only clinic sat empty for ~100 days and Doctor visits hit ~60x ($10,200).
 - Nathan's rule: assume every worker always knows every available job. Each day every worker compares every business with openings (turning shoppers away, or nobody working) and applies to the best-paying one if it pays 20%+ more. Job-switch chance (default 2%/day) is now the daily chance a worker will switch for any raise at all, even $1. (A job-ads version was tried first and rejected.)
 - Result over 4 runs x ~5.5 years: worst single-good price spike ~6x (was 60x); no $0.01 prices; wages ~$330-370/week; inequality ~0.58; about 4-5 job changes per person a year (high vs real life).
+
+## 2026-11-29 — Businesses seek profit when pricing
+- Owners and workers are both paid out of sales, so a business's profit = its sales revenue.
+- Rules: turning shoppers away -> raise 3%/day; lots left over -> cut 3%/day (as before). New: a little left over (the old "no change" zone where Groceries sat at $14.76) -> test cuts 3%/day, compare each week's sales with the week before, undo the week and hold 4 weeks once a cut loses money.
+- Tried and rejected: full two-way price testing (also testing higher prices with leftovers). Essentials get bought from savings at any price, so every business kept raising, drained everyone's savings, and 70-85% ended up unemployed with prices in the thousands.
+- Startups now also enter industries paying 50%+ above the average wage, priced 5% under the cheapest business there.
+- Result over 4 seeds x 3,000 days: prices ~0.8x start, wages ~$340-410/week, inequality ~0.57, unemployment ~0.2%.

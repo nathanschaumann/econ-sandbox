@@ -314,17 +314,17 @@ const IND = [
   { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2,  price: 100,  per: 0.66, spoil: 1 },
   { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 10, price: 15,   per: 4.4, spoil: 1 },
 ];
-const NG = IND.length, H = 3, EDU = 8, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5;
-const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
+const NG = IND.length, H = 3, EDU = 8, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
+const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, PROBE_DAYS = 7, HOLD_WEEKS = 4, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
   { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
-  { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when stock piles up (for services, when 20% or more of the day's capacity goes unused).", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day. Each business is after the most sales revenue: up when it turns shoppers away, down when stock piles up (services: 20%+ of capacity unused). With a little left over it tests lower prices week by week, and backs off if a cut lost money.", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "switchRate", label: "Job-switch chance",       tip: "Everyone knows every open job, and normally switches only for 20% more pay. Each day, this share of workers will switch for any raise at all, even $1.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "expBonus",   label: "Experience bonus",        tip: "Extra output (and pay) a worker gets after a year in the same industry, built up day by day. It counts per industry, so a worker who switches starts fresh there.", stops: [0,25,50,100,200], def: 100, badge: v => `up to +${v}%`, tick: v => `${v}%` },
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
-  { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
+  { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away or paying 50%+ above the average wage, priced 5% under the cheapest there. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startCost",  label: "Startup cost",            tip: "Cash a founder must put in to open a business. It becomes the business's starting cash, so they still own it, but they need the savings first.", stops: [0,1000,2500,5000,10000,20000], def: 5000, badge: v => fmtUSD(v, 0), tick: v => shortUSD(v) },
   { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "ownerCut",   label: "Owners' cut of payday", tip: "Share of each payday's payout that goes to the industry's owners as dividends. Workers split the rest as wages.", stops: [0,10,20,30,50,80], def: 30, badge: v => `${v}%`, tick: v => `${v}` },
@@ -359,7 +359,7 @@ const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 
 function newFirm(g, name, price, founder, foundedDay) {
   return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
-    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0 };
+    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0, dir: 0, hold: 0, weekStart: price, weekRev: 0, lastWeekRev: null, probeDays: 0 };
 }
 function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
 
@@ -500,10 +500,26 @@ function tick() {
     // Services can't stock up, so a price drops when 20%+ of today's capacity went unused;
     // goods that keep drop when more than a day's output sits unsold.
     const slow = f.stock >= 1 && f.stock > f.made * (IND[f.g].spoil >= 1 ? 0.2 : 1);
-    if (f.short > 0) { f.price *= 1 + k; f.slowDays = 0; }
-    else if (slow) { f.price *= 1 - k; f.slowDays++; }
+    // Profit-seeking. Owners and workers are both paid out of sales, so more sales revenue
+    // is more profit. Turning shoppers away: a higher price would still sell out, so raise
+    // it. Lots left over (see "slow"): unsold stock earns nothing, so cut. A little left
+    // over: test a lower price, keep cutting while each week's sales beat the week before,
+    // and once a cut loses money, undo that week's cuts and hold for HOLD_WEEKS.
+    const reset = () => { f.dir = 0; f.weekRev = 0; f.lastWeekRev = null; f.probeDays = 0; f.weekStart = f.price; };
+    if (f.short > 0) { f.price *= 1 + k; f.slowDays = 0; f.hold = 0; reset(); }
+    else if (slow) { f.price *= 1 - k; f.slowDays++; reset(); }
     else if (f.made === 0) f.price *= 1 - k;   // idle and nobody could pay its price: cut it until someone can
-    else f.slowDays = 0;
+    else {
+      f.slowDays = 0;
+      f.weekRev += f.sold * cents(f.price); f.probeDays++;
+      if (f.probeDays >= PROBE_DAYS) {
+        if (f.dir < 0 && f.lastWeekRev != null && f.weekRev < f.lastWeekRev) { f.price = f.weekStart; f.dir = 0; f.hold = HOLD_WEEKS; }
+        else if (f.hold > 0) f.hold--;
+        else f.dir = f.stock >= 1 ? -1 : 0;   // leftovers: test a lower price
+        f.lastWeekRev = f.weekRev; f.weekRev = 0; f.probeDays = 0; f.weekStart = f.price;
+      }
+      if (f.dir < 0) f.price *= 1 - k;
+    }
     f.price = Math.min(1e6, Math.max(0.01, f.price));
     // Layoffs: after enough slow days in a row, let the least productive worker go (keep at least one).
     if (P.layoffDays && f.slowDays >= P.layoffDays) {
@@ -587,14 +603,18 @@ function tick() {
     if (c.job < 0 || (mine != null && mine < avgWage * LOW_PAY)) c.lowDays++; else c.lowDays = 0;
   }
   if (P.startupDays) {
+    // An industry draws newcomers when it's turning shoppers away or its workers earn
+    // ENTRY_PAY× the average wage (high prices = high profits). Pick the best-paying one.
     const turned = IND.map((_, g) => openFirms(g).reduce((a, f) => a + f.short, 0));
+    const topPay = IND.map((_, g) => Math.max(0, ...openFirms(g).map(f => f.weeklyWage || 0)));
     const candidates = S.cit.filter(c => c.lowDays >= P.startupDays && c.cash >= P.startCost * 100).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
     const c = candidates[0];
     if (c) {
       let g = -1;
-      for (let x = 0; x < NG; x++) if (turned[x] > 0 && openFirms(x).length < MAX_FIRMS && (g < 0 || turned[x] > turned[g])) g = x;
+      for (let x = 0; x < NG; x++) if ((turned[x] > 0 || topPay[x] > avgWage * ENTRY_PAY) && openFirms(x).length < MAX_FIRMS && (g < 0 || topPay[x] > topPay[g])) g = x;
       if (g >= 0) {
-        const fi = addFirm(newFirm(g, `${c.name}'s ${IND[g].ind}`, indPrice(g), c.id, S.day));
+        const cheapest = Math.min(...openFirms(g).map(f => f.price));   // undercut the cheapest to win customers
+        const fi = addFirm(newFirm(g, `${c.name}'s ${IND[g].ind}`, cheapest * UNDERCUT, c.id, S.day));
         const f = S.firms[fi];
         f.owners = [{ ci: c.id - 1, shares: SHARES }]; c.hold.push({ f: fi, shares: SHARES });
         c.cash -= P.startCost * 100; f.cash += P.startCost * 100;   // their savings become its starting cash
