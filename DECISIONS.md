@@ -26,3 +26,8 @@
 - Hiring: an industry takes applicants only when it turned shoppers away (openings = shoppers turned away ÷ output per worker) or has nobody, at most 3 a day, most productive first. Rejected applicants are counted.
 - RICH_CAP raised 5 → 20. Why: with owners collecting dividends, cash piled up with a few owners and prices sank to the floor; letting the very rich want more extras keeps that money moving. Healthcare can still sit near $0.01 for a while when it's overstaffed and other industries aren't hiring.
 - Sliders live behind a Settings menu (top right); its button shows how many are changed from default.
+
+## 2026-11-29 — Realistic healthcare demand
+- Checkups: doctor-visit want now grows on its own (rate 0.14), about 1 checkup a person a year.
+- Sickness default 3%/day → 0.5%/day (about 2 sick visits a year). Why: Nathan asked for realism; checkups + sickness ≈ 3 visits/person/year, roughly the US average. Slider stops now 0–5%.
+- A visit now takes much more work (0.12 per worker-day, was 0.8) and starts at $40, so Healthcare needs ~8 workers in steady demand instead of 1–2. Why: with so few workers, one extra worker meant a big glut and the price sat at $0.01.

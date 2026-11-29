@@ -305,7 +305,7 @@ const IND = [
   { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 50, price: 3,   per: 11  },
   { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 45, price: 2,   per: 10  },
   { id: "build",   ind: "Construction",  good: "Housing",         kind: "Essential",  w: 3,   rate: 50, price: 5,   per: 11  },
-  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0,  price: 15,  per: 0.8 },
+  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 40, per: 0.12 },
   { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 4,  price: 12,  per: 1   },
   { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 12, price: 1.5, per: 2.6 },
   { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 10, price: 6,   per: 2.2 },
@@ -326,7 +326,7 @@ const PARAM_DEFS = [
   { id: "ownerCut",   label: "Owners' cut of payday", tip: "Share of each payday's payout that goes to the industry's owners as dividends. Workers split the rest as wages.", stops: [0,10,20,30,50,80], def: 20, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks.", stops: [1,3,7,14,30], def: 7, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
-  { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick, which makes them want doctor visits.", stops: [0,1,3,5,10], def: 3, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "startCash",  label: "Starting cash",           tip: "What each citizen starts with. Takes effect when you press Reset.", stops: [25,50,100,200,500], def: 100, badge: v => `$${v} on reset`, tick: v => `$${v}` },
   { id: "owners",     label: "Industry owners",     tip: "How many citizens own each industry, picked at random with random stakes. At 100 everyone owns 1% of everything. Takes effect when you press Reset.", stops: [1,2,3,5,10,100], def: 3, badge: v => `${v} on reset`, tick: v => `${v}` },
 ];
@@ -337,6 +337,7 @@ function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch
 const params = {};
 const savedParams = lsGet("econ.params") || {};
 for (const d of PARAM_DEFS) params[d.id] = d.stops.includes(savedParams[d.id]) ? savedParams[d.id] : d.def;
+if (!lsGet("econ.migr2")) { params.sick = 0.5; lsSet("econ.params", params); lsSet("econ.migr2", 1); }   // one-time: realistic sickness default
 if (!lsGet("econ.migr1")) { params.priceStep = 3; lsSet("econ.params", params); lsSet("econ.migr1", 1); }   // one-time: Nathan asked for 3%
 
 function mulberry32(a) {
@@ -364,7 +365,7 @@ function newSim(seed) {
     cit.push({
       id: i + 1, name, job: jobs[i], cash: startCents, skill: 1,
       taste: IND.map(() => 0.5 + rng()),
-      want: IND.map((g, k) => k === H ? 0 : rng() * 50),
+      want: IND.map((g, k) => k === H ? rng() * 40 : rng() * 50),
       wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0,
       exp: IND.map((_, g) => g === jobs[i] ? Math.floor(rng() * EXP_DAYS) : 0),
       cashHist: [startCents], log: [],
