@@ -135,7 +135,6 @@
   .dt th .rz:hover::after, .dt th .rz.on::after { top: 0; bottom: 0; width: 3px; background: var(--accent); }
   .dt th.drop-l { box-shadow: inset 3px 0 0 var(--accent); }
   .dt th.drop-r { box-shadow: inset -3px 0 0 var(--accent); }
-  .dt th.ck, .dt td.ck { text-align: center; padding: 4px 0; }
   .dt .frz { position: sticky; z-index: 2; }
   .dt th.frz { z-index: 5; }
   .dt td.frz-last, .dt th.frz-last { box-shadow: 1px 0 0 var(--border); }
@@ -267,7 +266,6 @@
         <button class="btn sm" id="bCols">Columns</button>
         <button class="btn sm" id="bClear">Clear filters</button>
         <button class="btn sm" id="bCsv">Export CSV</button>
-        <button class="btn sm" id="bCsvChecked">Export checked</button>
         <span class="spacer"></span>
         <span class="count" id="count"></span>
       </div>
@@ -1035,7 +1033,6 @@ class DataTable {
     for (const c of o.columns) if (!this.st.order.includes(c.id)) this.st.order.push(c.id);
     if (this.st.sort && !this.colMap[this.st.sort.id]) this.st.sort = o.defaultSort || null;
     for (const id of Object.keys(this.st.filters)) if (!this.colMap[id]) delete this.st.filters[id];
-    this.checked = new Set();
     this.build();
   }
   save() { lsSet(this.lsKey, this.st); }
@@ -1081,17 +1078,17 @@ class DataTable {
     this.renderHead(); this.renderBody(); this.bind();
   }
   frozenOffsets(cols) {
-    const off = {}; let x = 28;
+    const off = {}; let x = 0;
     cols.forEach((c, i) => { if (i < this.st.freeze) { off[c.id] = x; x += this.width(c); } });
     return off;
   }
   renderHead() {
     const cols = this.visCols(), off = this.frozenOffsets(cols), nF = Math.min(this.st.freeze, cols.length);
-    const total = 28 + cols.reduce((s, c) => s + this.width(c), 0);
+    const total = cols.reduce((s, c) => s + this.width(c), 0);
     this.table.style.width = total + "px";
-    let cg = `<colgroup><col style="width:28px">`; for (const c of cols) cg += `<col data-id="${c.id}" style="width:${this.width(c)}px">`; cg += `</colgroup>`;
+    let cg = `<colgroup>`; for (const c of cols) cg += `<col data-id="${c.id}" style="width:${this.width(c)}px">`; cg += `</colgroup>`;
     const s = this.st.sort;
-    let hd = `<thead><tr><th class="ck frz${nF === 0 ? " frz-last" : ""}" style="left:0"><input type="checkbox" class="ck-all" title=""></th>`;
+    let hd = `<thead><tr>`;
     cols.forEach((c, i) => {
       const cls = [c.type === "num" ? "num" : "", this.filterActive(c.id) ? "filtered" : "", i < nF ? "frz" : "", i === nF - 1 ? "frz-last" : ""].join(" ");
       const arrow = s && s.id === c.id ? `<span class="arrow">${s.dir === "asc" ? "▲" : "▼"}</span>` : "";
@@ -1110,7 +1107,7 @@ class DataTable {
     let html = "";
     for (const r of rows) {
       const id = this.o.rowKey(r);
-      html += `<tr data-k="${id}"${sel === id ? ' class="sel"' : ""}><td class="ck frz${nF === 0 ? " frz-last" : ""}" style="left:0"><input type="checkbox" class="ck-row"${this.checked.has(id) ? " checked" : ""}></td>`;
+      html += `<tr data-k="${id}"${sel === id ? ' class="sel"' : ""}>`;
       cols.forEach((c, i) => {
         const v = c.get(r), t = this.text(c, r);
         const cls = [c.type === "num" ? "num" : "", c.drill ? "drill" : "", i === 0 ? "c0" : "", c.neg && c.neg(v) ? "neg" : "", i < nF ? "frz" : "", i === nF - 1 ? "frz-last" : ""].join(" ");
@@ -1119,8 +1116,6 @@ class DataTable {
       html += `</tr>`;
     }
     this.tbody.innerHTML = html;
-    const all = this.table.querySelector(".ck-all");
-    if (all) { const n = rows.filter(r => this.checked.has(this.o.rowKey(r))).length; all.checked = n > 0 && n === rows.length; all.indeterminate = n > 0 && n < rows.length; }
     this.shown = rows.length; this.total = total;
     if (this.o.onRender) this.o.onRender(this);
   }
@@ -1141,15 +1136,7 @@ class DataTable {
       if (fb) { e.stopPropagation(); const r = fb.getBoundingClientRect(); T.openFilter(fb.dataset.f, r.left, r.bottom + 4); return; }
       const th = e.target.closest("th[data-id]");
       if (th) { if (T.justResized || T.justDragged) return; T.sortBy(th.dataset.id); return; }
-      if (e.target.classList.contains("ck-all")) {
-        const on = e.target.checked; for (const r of T.lastRows) { const k = T.o.rowKey(r); on ? T.checked.add(k) : T.checked.delete(k); }
-        T.renderBody(); return;
-      }
-      if (e.target.classList.contains("ck-row")) {
-        const k = +e.target.closest("tr").dataset.k; e.target.checked ? T.checked.add(k) : T.checked.delete(k);
-        T.renderBody(); return;
-      }
-      const td = e.target.closest("td"); if (!td || td.classList.contains("ck")) return;
+      const td = e.target.closest("td"); if (!td) return;
       const row = T.rowByKey(td.parentElement.dataset.k); if (!row) return;
       const col = T.colMap[td.dataset.c];
       if (col && col.drill) { col.drill(row); return; }
@@ -1260,9 +1247,9 @@ class DataTable {
     box.querySelector(".frz-sel").addEventListener("change", e => { T.st.freeze = +e.target.value; T.save(); T.refresh(); });
     draw(); openPop(box, x, y); search.focus();
   }
-  csv(onlyChecked) {
+  csv() {
     const cols = this.visCols();
-    const rows = this.lastRows.filter(r => !onlyChecked || this.checked.has(this.o.rowKey(r)));
+    const rows = this.lastRows;
     const q = s => /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     const lines = [cols.map(c => q(c.label)).join(",")].concat(rows.map(r => cols.map(c => q(this.text(c, r))).join(",")));
     return { text: lines.join("\n"), count: rows.length };
@@ -1356,8 +1343,6 @@ function updateToolbar() {
   const noun = tab === "ind" ? "businesses" : "citizens";
   document.getElementById("count").textContent = T.shown === T.total ? `${T.total} ${noun}` : `Showing ${T.shown} of ${T.total} ${noun}`;
   document.getElementById("bClear").disabled = !T.anyFilter();
-  const nChecked = T.lastRows ? T.lastRows.filter(r => T.checked.has(T.o.rowKey(r))).length : 0;
-  const bc = document.getElementById("bCsvChecked"); bc.disabled = nChecked === 0; bc.textContent = nChecked ? `Export checked (${nChecked})` : "Export checked";
 }
 document.getElementById("bCols").onclick = e => { const r = e.target.getBoundingClientRect(); if (openPopEl) { closePop(); return; } activeTable().openColumns(r.left, r.bottom + 4); };
 document.getElementById("bClear").onclick = () => activeTable().clearFilters();
@@ -1365,8 +1350,7 @@ function download(name, text) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-document.getElementById("bCsv").onclick = () => download(`econ-${tab === "ind" ? "businesses" : "citizens"}-seed${S.seed}-day${S.day}.csv`, activeTable().csv(false).text);
-document.getElementById("bCsvChecked").onclick = () => download(`econ-${tab === "ind" ? "businesses" : "citizens"}-checked-seed${S.seed}-day${S.day}.csv`, activeTable().csv(true).text);
+document.getElementById("bCsv").onclick = () => download(`econ-${tab === "ind" ? "businesses" : "citizens"}-seed${S.seed}-day${S.day}.csv`, activeTable().csv().text);
 function showWorkersOf(fi) { tCit.clearFilters(); tCit.setFilter("biz", { values: [S.firms[fi].name] }); setTab("cit"); }
 function showOwnersOf(g) { tCit.clearFilters(); tCit.setFilter("owns", { values: [...new Set(S.firms[g].owners.map(o => ownsText(S.cit[o.ci])))] }); setTab("cit"); }
 
