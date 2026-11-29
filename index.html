@@ -1020,7 +1020,7 @@ class DataTable {
   // Default width is at least wide enough for the label's longest word plus the sort arrow
   // and filter button, so a header wraps between words instead of clipping one.
   width(c) { return this.st.widths[c.id] || Math.max(c.w || 90, labelFit(c.label)); }
-  text(c, r) { const v = c.get(r); return c.fmt ? c.fmt(v, r) : (v == null || v === "" ? DASH : String(v)); }
+  text(c, r) { const v = c.get(r); return v == null || v === "" ? DASH : c.fmt ? c.fmt(v, r) : String(v); }
   isBlank(v) { return v == null || v === "" || (typeof v === "number" && !isFinite(v)); }
   passes(r) {
     for (const [id, f] of Object.entries(this.st.filters)) {
