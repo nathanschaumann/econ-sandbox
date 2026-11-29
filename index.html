@@ -321,6 +321,7 @@ const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","
 const PARAM_DEFS = [
   { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
   { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when stock piles up (for services, when 20% or more of the day's capacity goes unused).", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "switchRate", label: "Job-switch chance",       tip: "Everyone knows every open job, and normally switches only for 20% more pay. Each day, this share of workers will switch for any raise at all, even $1.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "expBonus",   label: "Experience bonus",        tip: "Extra output (and pay) a worker gets after a year in the same industry, built up day by day. It counts per industry, so a worker who switches starts fresh there.", stops: [0,25,50,100,200], def: 100, badge: v => `up to +${v}%`, tick: v => `${v}%` },
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
@@ -550,14 +551,16 @@ function tick() {
   // Everyone knows every open job. A business has openings when it's short-handed
   // (turning shoppers away, or nobody working). Each day every worker compares those
   // openings with their own job and applies to the best-paying one if it would pay
-  // 20%+ more; the unemployed apply to the best one there is.
+  // 20%+ more, or any amount more on a day they're restless (Job-switch chance).
+  // The unemployed apply to the best one there is.
   const hiring = S.firms.filter(f => !f.closed && (f.short > 0 || counts[f.id] === 0));
   const apps = S.firms.map(() => []);
   if (hiring.length) for (const c of S.cit) {
     const mine = c.job < 0 ? 0 : expected(c, S.firms[c.job]);
     let best = null, bestPay = 0;
     for (const f of hiring) { if (f.id === c.job) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
-    if (best && (mine == null || bestPay > mine * SWITCH_GAP)) apps[best.id].push(c);
+    const gap = rng() < P.switchRate / 100 ? 1 : SWITCH_GAP;
+    if (best && (mine == null || bestPay > mine * gap)) apps[best.id].push(c);
   }
   for (const f of S.firms) {
     if (f.closed) continue;
