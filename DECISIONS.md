@@ -19,3 +19,10 @@
 - On payday the payout (cash minus "Kept back") is split: "Owners' cut" (default 20%) to owners by shares, the rest to workers by skill. A business with no workers pays nothing.
 - Cash a business keeps is not given to owners; it shows in their net worth as "Shares value" (business cash × their stake). Why: Nathan's rule — kept cash still belongs to the owners, as shares, not as cash.
 - Inequality and the "Citizens by net worth" chart use net worth (cash + shares value).
+
+## 2026-11-29 — Experience, hiring, settings menu
+- Experience counts per industry (days worked there, kept if you leave and come back). Productivity = skill × (1 + bonus × min(1, days/365)) / (1 + bonus): a full year is 1×, a newcomer 1/(1+bonus). Scaled this way because letting veterans go above 1× doubled total output and sent every price to $0.01.
+- Pay is split by productivity; workers compare what they'd earn as a newcomer elsewhere.
+- Hiring: an industry takes applicants only when it turned shoppers away (openings = shoppers turned away ÷ output per worker) or has nobody, at most 3 a day, most productive first. Rejected applicants are counted.
+- RICH_CAP raised 5 → 20. Why: with owners collecting dividends, cash piled up with a few owners and prices sank to the floor; letting the very rich want more extras keeps that money moving. Healthcare can still sit near $0.01 for a while when it's overstaffed and other industries aren't hiring.
+- Sliders live behind a Settings menu (top right); its button shows how many are changed from default.
