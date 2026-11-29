@@ -52,3 +52,11 @@
 ## 2026-11-29 — Startup cost
 - Opening a business costs "Startup cost" (default $100; $0–$500) from the founder's cash, which becomes the business's starting cash (they still own it via shares). Founders must have the savings.
 - Result over 6 seeds × 5,000 days: ~22–26 businesses open (was ~44), ~90 startups per run (was ~650). One seed had a stretch of $0.01 days (384 of 4,700).
+
+## 2026-11-29 — Realistic 2026 US starting numbers (Nathan approved the suggestion list)
+- Prices: Groceries $12/day, Power & water $5, Housing $30/day, Doctor visit $170, Clothing $40, Rides $10, Meals out $15, Household goods $25, Classes $100, Shows & games $15. Starting cash $10,000. Startup cost $5,000 (slider $0-$20k).
+- Defaults: payday 14 days, owners' cut 30%, 10 owners per founding business.
+- Output per worker set so every industry brings in about $66 per worker-day at those prices; starting jobs split by how much work each industry needs (Construction gets the most, because rent is the biggest expense). Everyone starts with a full year in their job.
+- Spending rule replaced: daily budget = average income over the last 28 days + 0.5%/day of savings above a cushion of 120 days of essentials (was: spread all cash until payday). Why: with $10,000 each, spending savings down sent prices up ~3x in the first months; people now live on income and keep a rainy-day fund.
+- "Rich" for extras is now cash vs 180 days of essentials (was 2 pay periods).
+- Result over 4 seeds x 3,000 days: prices settle at ~0.5-1x the starting prices, wages ~$260-270/week, spending ~$380/person/week, inequality ~0.68, unemployment ~0.
