@@ -240,7 +240,7 @@
           <div class="cv-wrap"><canvas id="cvMoney"></canvas></div>
         </div>
         <div class="sec">
-          <div class="sec-h"><b data-tip="Net worth is cash plus the value of any shares they own.">Citizens by net worth</b></div>
+          <div class="sec-h"><b data-tip="Net worth is cash plus the value of any shares they own. Click a bar to open that citizen.">Richest 5 citizens</b></div>
           <div class="cv-wrap"><canvas id="cvHist"></canvas></div>
         </div>
       </div>
@@ -878,40 +878,29 @@ cvMoney.addEventListener("mousemove", e => {
 cvMoney.addEventListener("mouseleave", () => { ui.hoverMoney = null; hideChartTip(); drawMoney(); });
 
 /* ---- Histogram: citizens by cash ---- */
+/* ---- Richest 5 citizens by net worth ---- */
 const cvHist = document.getElementById("cvHist");
-let histBars = [];
+let richest = [];
 function drawHist() {
-  const { ctx, w, h } = prep(cvHist);
-  const cash = S.cit.map(c => netWorth(c) / 100), maxC = Math.max(...cash, 1);
-  const NB = 10, bin = niceTicks(0, maxC, NB).ticks[1] || 1;
-  const nb = Math.max(1, Math.ceil((maxC + 1e-9) / bin));
-  const counts = new Array(nb).fill(0); for (const v of cash) counts[Math.min(nb - 1, Math.floor(v / bin))]++;
-  const area = { x0: 30, x1: w - 4, y0: 14, y1: h - 16 };
-  const py = yAxis(ctx, area, 0, Math.max(...counts), t => String(t), 3);
-  const bw = (area.x1 - area.x0) / nb, peak = counts.indexOf(Math.max(...counts));
-  histBars = [];
-  counts.forEach((n, i) => {
-    const x = area.x0 + i * bw + 1, bwi = Math.max(1, bw - 2), top = py(n), ht = area.y1 - top;
-    ctx.fillStyle = ui.hoverHist === i ? "#5598e7" : COL.s1;
-    if (ht > 0) { ctx.beginPath(); ctx.roundRect(x, top, bwi, ht, [Math.min(4, bwi / 2), Math.min(4, bwi / 2), 0, 0]); ctx.fill(); }
-    histBars.push({ x, w: bwi, lo: i * bin, hi: (i + 1) * bin, n });
-    if (i === peak && n > 0) { ctx.fillStyle = COL.text; ctx.textAlign = "center"; ctx.fillText(String(n), x + bwi / 2, top - 7); }
-  });
-  ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.fillText("$0", area.x0, area.y1 + 9);
-  ctx.textAlign = "right"; ctx.fillText(shortUSD(nb * bin), area.x1, area.y1 + 9);
-  ctx.textAlign = "center"; ctx.fillText(`${shortUSD(bin)} per bar`, (area.x0 + area.x1) / 2, area.y1 + 9);
+  richest = S.cit.slice().sort((x, y) => netWorth(y) - netWorth(x) || x.id - y.id).slice(0, 5);
+  drawBars(cvHist, "rich", richest.map(c => netWorth(c) / 100), v => fmtUSD(v), shortUSD, COL.s1, richest.map(c => c.name));
 }
 cvHist.addEventListener("mousemove", e => {
-  const r = cvHist.getBoundingClientRect(), mx = e.clientX - r.left;
-  const i = histBars.findIndex(b => mx >= b.x - 1 && mx <= b.x + b.w + 1);
-  ui.hoverHist = i < 0 ? null : i;
-  if (i < 0) hideChartTip(); else { const b = histBars[i]; showChartTip(`${shortUSD(b.lo)} to ${shortUSD(b.hi)}<br><b>${b.n}</b> citizen${b.n === 1 ? "" : "s"}`, e.clientX, e.clientY); }
+  const r = cvHist.getBoundingClientRect(), my = e.clientY - r.top;
+  const hit = (cvHist._geom || []).find(b => my >= b.y0 && my < b.y1 && richest[b.g]);
+  ui.bars.rich = hit ? hit.g : null;
+  if (hit) {
+    const c = richest[hit.g];
+    showChartTip(`<b>${esc(c.name)}</b> · ${esc(IND[c.job].ind)}<br>Net worth ${fmtC(netWorth(c))}<br>Cash ${fmtC(c.cash)} · shares ${fmtC(shareValue(c))}${c.hold.length ? "<br>Owns " + esc(ownsText(c)) : ""}<br>Click for details`, e.clientX, e.clientY);
+    cvHist.style.cursor = "pointer";
+  } else { hideChartTip(); cvHist.style.cursor = ""; }
   drawHist();
 });
-cvHist.addEventListener("mouseleave", () => { ui.hoverHist = null; hideChartTip(); drawHist(); });
+cvHist.addEventListener("mouseleave", () => { ui.bars.rich = null; hideChartTip(); drawHist(); });
+cvHist.addEventListener("click", () => { const g = ui.bars.rich; if (g == null || !richest[g]) return; setTab("cit"); openDetail(richest[g].id); });
 
 /* ---- Horizontal bars per industry (workers, wages) ---- */
-function drawBars(cv, key, values, fmt, axisFmt, color) {
+function drawBars(cv, key, values, fmt, axisFmt, color, labels = IND.map(g => g.ind)) {
   const { ctx, w, h } = prep(cv);
   const area = { x0: 86, x1: w - 8, y0: 2, y1: h - 16 };
   const max = Math.max(1e-9, ...values.map(v => v ?? 0));
@@ -919,13 +908,13 @@ function drawBars(cv, key, values, fmt, axisFmt, color) {
   const px = v => area.x0 + v / hi * (area.x1 - area.x0);
   ctx.lineWidth = 1; ctx.fillStyle = COL.muted;
   for (const t of ticks) { const x = Math.round(px(t)) + .5; ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(x, area.y0); ctx.lineTo(x, area.y1); ctx.stroke(); ctx.textAlign = t === 0 ? "left" : "center"; ctx.fillText(axisFmt(t), Math.min(x, area.x1 - 10), area.y1 + 9); }
-  const rh = (area.y1 - area.y0) / NG, bh = Math.max(3, Math.min(14, rh - 4));
+  const rh = (area.y1 - area.y0) / values.length, bh = Math.max(3, Math.min(14, rh - 4));
   const maxI = values.indexOf(Math.max(...values.map(v => v ?? -1)));
   const hov = ui.bars[key];
   const geom = [];
   values.forEach((v, g) => {
     const cy = area.y0 + g * rh + rh / 2;
-    ctx.fillStyle = hov === g ? COL.text : COL.muted; ctx.textAlign = "right"; ctx.fillText(IND[g].ind, area.x0 - 6, cy);
+    ctx.fillStyle = hov === g ? COL.text : COL.muted; ctx.textAlign = "right"; ctx.fillText(fitText(ctx, labels[g], area.x0 - 10), area.x0 - 6, cy);
     if (v != null && v > 0) {
       ctx.fillStyle = hov === g ? "#5598e7" : color;
       const bw = Math.max(2, px(v) - area.x0);
