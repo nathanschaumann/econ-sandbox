@@ -459,7 +459,7 @@ function newSim(seed) {
 /* ---- Houses, rent, sales, mortgages and savings ---- */
 function newHouse(lot, cond, day) {
   return { id: S.houses.length, lot, x: lot % MAP_W, y: Math.floor(lot / MAP_W), cond, built: day, ownerC: -1, ownerF: -1, occ: -1,
-    rent: 0, due: 0, rentAsk: 0, vacantSince: day, sale: null, loan: null, lastSale: null, lastSaleDay: null, gone: false };
+    rent: 0, owed: 0, due: 0, rentAsk: 0, vacantSince: day, sale: null, loan: null, lastSale: null, lastSaleDay: null, gone: false };
 }
 const condF = h => 0.5 + 0.5 * h.cond / 100;
 const rentFloor = () => Math.round(indPrice(REP) * 100 * 1.5);         // landlords won't rent below about 1.5 repair visits a month                           // condition 100 = full value, 0 = half
@@ -489,7 +489,7 @@ function payOut(c, amt) {                                              // spend 
   if (c.cash < amt) return false;
   c.cash -= amt; return true;
 }
-function evict(h, counted) { if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * condF(h)); }
+function evict(h, counted) { if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * condF(h)); }
 function list(h, discount = 1) { if (!h.sale) h.sale = { ask: Math.round(houseValue(h) * ASK_START * discount), since: S.day }; }
 // The bank absorbs a loss from its own earnings; past that, savers take a proportional haircut.
 function bankLoss(amt) {
@@ -548,7 +548,10 @@ function housingDay(essDay) {
     f.stock -= 1; if (lot < 0) break;
     used.add(lot); const h = newHouse(lot, 100, S.day); h.ownerF = f.id; S.houses.push(h); list(h); S.built++;
   }
-  // 3. Rent day. Tenants pay a month ahead; a tenant who can't is evicted. At renewal the
+  // 3. Rent day. Tenants pay a month ahead. One who can't pay in full falls behind: the lease still
+  //    rolls on, and the unpaid part is owed to the landlord. Next rent day they owe this month plus
+  //    the arrears, paying arrears first; if they're still a full month or more behind, they're evicted
+  //    and the debt is lost. While behind they can't move to a cheaper home. At renewal the
   //    landlord raises the rent a third of the daily price step when under 5% of homes sit
   //    empty, and cuts it as much when more do. The tenant moves if an empty home rents for much less.
   const vacant = () => liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore);   // empty homes a citizen owns (listed ones too)
@@ -558,10 +561,12 @@ function housingDay(essDay) {
     const t = S.cit[h.occ];
     const vr = (vacant().length - seekers()) / liveHouses().length;
     h.rent = Math.max(rentFloor(), Math.round(h.rent * (vr < VACANCY ? 1 + k / 3 : 1 - k / 3)));
-    const cheaper = vacant().filter(v => v.rentAsk <= h.rent * MOVE_CHEAPER && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0];
-    if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * condF(h)); continue; }
-    if (!payOut(t, h.rent)) { evict(h, true); continue; }
-    const ll = S.cit[h.ownerC]; ll.cash += h.rent; addInc(ll, h.rent); ll.rentIn += h.rent; t.rentPaid += h.rent;
+    const cheaper = h.owed > 0 ? null : vacant().filter(v => v.rentAsk <= h.rent * MOVE_CHEAPER && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * condF(h)); continue; }
+    const wasBehind = h.owed > 0, bill = h.owed + h.rent, pay = Math.min(bill, t.cash + Math.min(t.dep, S.firms[S.bank].res));
+    if (pay > 0) { payOut(t, pay); const ll = S.cit[h.ownerC]; ll.cash += pay; addInc(ll, pay); ll.rentIn += pay; t.rentPaid += pay; }
+    h.owed = bill - pay;
+    if (wasBehind && h.owed >= h.rent) { evict(h, true); continue; }
     h.due = S.day + LEASE_DAYS;
   }
   // 4. Mortgage payments: interest is the bank's income, principal goes back to its reserves.
@@ -1662,6 +1667,7 @@ const tHome = new DataTable({
     { id: "value",  label: "Value",          type: "num",  w: 84,  get: h => houseValue(h) / 100, fmt: v => fmtUSD(v, 0), tip: "Market value: recent sale prices, scaled by its condition." },
     { id: "ask",    label: "Asking price",   type: "num",  w: 84,  get: h => h.sale ? h.sale.ask / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What the seller wants. Starts 5% over value and drops 2% each week unsold." },
     { id: "rent",   label: "Rent per month", type: "num",  w: 76,  get: h => h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 100 : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk / 100 : null, fmt: v => fmtUSD(v, 0), tip: "The tenant's rent, or the asking rent if it's empty. Blank if the owner lives there." },
+    { id: "owed",   label: "Rent owed", type: "num", w: 70, get: h => h.owed > 0 ? h.owed / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Unpaid rent the tenant is behind by. Blank if caught up." },
     { id: "ratio",  label: "Price ÷ yearly rent", type: "num", w: 80, get: h => { const r = h.occ >= 0 && h.occ !== h.ownerC ? h.rent : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk : S.mkt.rent * condF(h); return r ? houseValue(h) / (r * 12) : null; }, fmt: v => v.toFixed(1), tip: "Value divided by a year of its rent (market rent if the owner lives there): years of rent to buy it." },
     { id: "cond",   label: "Condition",      type: "num",  w: 70,  get: h => h.cond, fmt: v => fmtNum(v), tip: "0 to 100. Drops about 12 a year; each repair adds 1. A home at 0 is torn down. Half value at 0, full at 100." },
     { id: "loan",   label: "Mortgage left",  type: "num",  w: 84,  get: h => h.loan != null ? S.loans[h.loan].bal / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What its owner still owes the bank on it." },
@@ -1729,7 +1735,7 @@ cvMap.addEventListener("mousemove", e => {
   if (hit) {
     const h = S.houses[hit.id];
     const rentTxt = h.occ >= 0 && h.occ !== h.ownerC ? `Rent ${fmtC(h.rent, 0)}/mo` : h.occ < 0 && h.ownerC >= 0 ? `Asking rent ${fmtC(h.rentAsk, 0)}/mo` : "";
-    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}${rentTxt ? "<br>" + rentTxt : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}${rentTxt ? "<br>" + rentTxt : ""}${h.owed > 0 ? `<br>Behind on rent: ${fmtC(h.owed, 0)}` : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
     cvMap.style.cursor = "pointer";
   } else { hideChartTip(); cvMap.style.cursor = ""; }
   drawMap();
