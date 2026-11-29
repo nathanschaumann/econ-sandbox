@@ -1099,7 +1099,7 @@ const fmtUSD = (dollars, dp = 0) => dollars == null || !isFinite(dollars) ? DASH
   (dollars < 0 ? "-$" : "$") + Math.abs(dollars).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
 const fmtC = (c, dp = 0) => c == null ? DASH : fmtUSD(c / 100, dp);
 const fmtNum = (v, dp = 0) => v == null || !isFinite(v) ? DASH : v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
-const fmtPct = (v, dp = 0) => v == null || !isFinite(v) ? DASH : (v > 0 ? "+" : "") + v.toFixed(dp) + "%";
+const fmtPct = (v, dp = 0) => { if (v == null || !isFinite(v)) return DASH; const s = Math.abs(v).toFixed(dp); return (+s === 0 ? "" : v > 0 ? "+" : "-") + s + "%"; };
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 function shortUSD(d) {
   if (d < 0) return "-" + shortUSD(-d);
@@ -1741,7 +1741,7 @@ const tInd = new DataTable({
     { id: "ind",     label: "Industry",            type: "text", w: 100, get: r => r.g.ind, tip: "The part of the economy it's in. Shoppers buy from the cheapest business in an industry that has stock." },
     { id: "good",    label: "Makes",               type: "text", w: 108, get: r => r.g.good, tip: "The good it produces and sells to citizens." },
     { id: "kind",    label: "Kind",                type: "text", w: 82,  get: r => r.g.kind, tip: "How much citizens prioritize it. Essentials come first; extras are bought only if cash is left for essentials until payday." },
-    { id: "price",   label: "Price",               type: "num",  w: 70,  get: r => r.f.price, fmt: (v, r) => r.f.g === BANK ? v + "%/yr" : fmtUSD(v), tip: "This business's price for one unit today. Builders sell homes at market value; the bank's price is its mortgage rate." },
+    { id: "price",   label: "Price",               type: "num",  w: 86,  get: r => r.f.price, fmt: (v, r) => r.f.g === BANK ? v + "%/yr" : fmtUSD(v), tip: "This business's price for one unit today. Builders sell homes at market value; the bank's price is its mortgage rate." },
     { id: "pvi",     label: "Price vs industry",   type: "num",  w: 74,  get: r => (r.f.price / indPrice(r.f.g) - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far its price is from its industry's average today. Cheapest sells first." },
     { id: "workers", label: "Workers",             type: "num",  w: 70,  get: r => bizCount(r.f), drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
     { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's wages divided by the workers, scaled to a 7-day week. Blank until its first payday." },
