@@ -85,3 +85,12 @@
 - Everyday wants raised 1.38x: without the 37 people who used to "make housing", output had nowhere to go and prices deflated ~10x.
 - Results, 4 seeds x 3,000 days: home price $70-125k, rent $420-750/month, price-to-rent 10-15 years, 67-83% own, 0-8 homeless, wages ~$450-1,000/week. Evictions with the one-month grace: ~5-15 a year (was ~20-45 without it); still above the real-world few percent of renters.
 - Also: checkbox column removed from tables; Skill folded into Productivity.
+
+## 2026-11-29 — Leftover debt, walking away, bankruptcy
+- Nathan asked for negative net worth and bankruptcy. A home sold for less than its mortgage (foreclosure, a forced or voluntary sale, or a teardown) no longer writes the gap off: the borrower keeps it as debt. Foreclosures also bill 8% of the loan in bank costs. Debt counts against net worth, so net worth can go below zero.
+- Money still adds up: savings = bank vault + mortgages + debt principal. Interest on debt (mortgage rate, monthly) is money the bank is owed but hasn't collected, so it counts in the bank's shares value until paid or wiped.
+- Collection, each payday: 25% of income above a day's basic costs, plus savings above a month of costs. Debtors can't buy homes; homes they don't live in are sold to pay it.
+- Walking away: an owner owing 1.2× or more of the home's value has a 0.2%/day chance of stopping payments, which leads to foreclosure and leftover debt.
+- Bankruptcy: debt over a year's income, or no progress for a year (after at least 30 days, and once any extra homes have sold). Cash and savings above $1,000 and all business shares (sold to the richest citizen not in debt) go to the bank first; the rest is wiped through the bank's usual loss rule. No mortgage for 7 years; their own home stays theirs.
+- UI: Citizens table "Debt" and "Bankrupt until day"; detail "Debt"; Bankruptcies tile.
+- Result over 8 seeds x 3,000 days: 2 bankruptcies in all (about 0.03 a year; both from mortgaged homes torn down), 3 walk-aways and foreclosures (one seed), debts of $17-72k; 4 of 8 seeds have someone below zero at times. Home prices and ownership are unchanged ($69-146k, 62-86% own) because this economy has almost no job loss, so mortgage holders rarely fall behind. Real US filings are ~0.4 per 100 adults a year, mostly from credit-card and medical debt, which the sim doesn't have.

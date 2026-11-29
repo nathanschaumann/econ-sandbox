@@ -340,7 +340,8 @@ const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, 
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, PROBE_DAYS = 7, HOLD_WEEKS = 4, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
-  RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, ASK_START = 1.05, ASK_CUT = 0.02, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85, VACANCY = 0.05;
+  RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, ASK_START = 1.05, ASK_CUT = 0.02, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85, VACANCY = 0.05,
+  GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, WALK_LTV = 1.2, WALK_CHANCE = 0.002, FORE_COST = 0.08;   // debt collection, bankruptcy, walking away
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
@@ -414,13 +415,13 @@ function newSim(seed) {
       taste: IND.map(() => 0.5 + rng()),
       want: IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50),
       wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
-      lowDays: 0, founded: 0, dep: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
+      lowDays: 0, founded: 0, dep: 0, debt: 0, debtInt: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
       exp: IND.map((_, g) => g === jobs[i] ? EXP_DAYS : 0),
       cashHist: [startCents], log: [],
     });
   }
   S = { seed, rng, day: 0, cit, firms: [], total: startCents * N_CIT, startups: 0, closures: 0,
-    houses: [], loans: [], mkt: { price: IND[B].price * 100, rent: START_RENT }, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0,
+    houses: [], loans: [], mkt: { price: IND[B].price * 100, rent: START_RENT }, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [] } };
   // One founding business per industry (business i = industry i at the start).
@@ -498,11 +499,75 @@ function bankLoss(amt) {
   let left = amt - fromCash;
   if (left > 0) { const D = S.cit.reduce((a, c) => a + c.dep, 0); if (D > 0) { let cut = 0; for (const c of S.cit) { const x = Math.min(c.dep, Math.ceil(c.dep * left / D)); c.dep -= x; cut += x; } } }
 }
+// A sale (or demolition) that doesn't cover the mortgage leaves the rest as the borrower's debt.
 function closeLoan(l, paid) {                                          // paid = cents put toward it from a sale
   const bank = S.firms[S.bank], toBank = Math.min(paid, l.bal);
-  bank.res += toBank; if (toBank < l.bal) bankLoss(l.bal - toBank);
+  bank.res += toBank; if (toBank < l.bal) addDebt(S.cit[l.ci], l.bal - toBank);
   l.bal = 0; l.closed = true; S.houses[l.h].loan = null;
   return paid - toBank;
+}
+// Leftover debt. Its principal is still the bank's claim on depositors' money (savings =
+// vault + mortgages + debt principal); interest added on top is income the bank hasn't
+// collected yet (debtInt), which counts in the bank's shares value until paid or wiped.
+function addDebt(c, amt) {
+  if (amt <= 0) return;
+  if (c.debt <= 0) c.debtSince = S.day;
+  c.debt += amt; c.debtLow = c.debt; c.debtLowDay = S.day;
+}
+function collect(c, amt) {                                             // pay toward debt: interest first, then principal
+  const bank = S.firms[S.bank], x = Math.min(Math.floor(amt), c.debt, c.cash + Math.min(c.dep, bank.res));
+  if (x <= 0 || !payOut(c, x)) return 0;
+  const toInt = Math.min(x, c.debtInt);
+  bank.cash += toInt; bank.res += x - toInt; c.debt -= x; c.debtInt -= toInt;
+  if (c.debt < c.debtLow) { c.debtLow = c.debt; c.debtLowDay = S.day; }
+  return x;
+}
+const debtIntTotal = () => S.cit.reduce((a, c) => a + c.debtInt, 0);
+// Bankruptcy: cash and savings above a small exemption and any business shares go to the bank
+// first (shares are sold to the richest citizen not in debt, at their value); the rest is
+// wiped and the bank takes the loss. Homes stay theirs. No new mortgage for BK_DAYS.
+// Savings = bank vault + mortgages + debt principal, give or take rounding in bankLoss haircuts.
+function depositsBacked() {
+  const D = S.cit.reduce((a, c) => a + c.dep, 0), L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0), P = S.cit.reduce((a, c) => a + c.debt - c.debtInt, 0);
+  return Math.abs(D - (S.firms[S.bank].res + L + P)) <= 2 * N_CIT;
+}
+function fileBankruptcy(c) {
+  const bank = S.firms[S.bank];
+  collect(c, c.cash + Math.min(c.dep, bank.res) - BK_EXEMPT);
+  for (const st of c.hold.slice()) {
+    if (c.debt <= 0) break;
+    const f = S.firms[st.f], val = Math.floor(shareValue({ hold: [st] }));
+    let buyer = null;
+    for (const b of S.cit) if (b !== c && b.debt <= 0 && b.cash + Math.min(b.dep, bank.res) >= val && (!buyer || b.cash + b.dep > buyer.cash + buyer.dep)) buyer = b;
+    if (!buyer || !payOut(buyer, val)) continue;
+    c.cash += val; collect(c, val);
+    c.hold = c.hold.filter(x => x !== st);
+    const mine = f.owners.find(o => o.ci === c.id - 1), theirs = f.owners.find(o => o.ci === buyer.id - 1);
+    if (theirs) { theirs.shares += mine.shares; f.owners = f.owners.filter(o => o !== mine); buyer.hold.find(x => x.f === st.f).shares += mine.shares; }
+    else { mine.ci = buyer.id - 1; buyer.hold.push({ f: st.f, shares: mine.shares }); }
+    f.owners.sort((a, b) => b.shares - a.shares);
+  }
+  if (c.debt > 0) bankLoss(c.debt - c.debtInt);                       // uncollected interest was never money, so it just goes
+  c.debt = 0; c.debtInt = 0; c.bkUntil = S.day + BK_DAYS; c.bks++; S.bankruptcies++;
+}
+// Every payday the bank takes GARNISH of income above basic living costs, plus savings above
+// a month of costs. Debt grows at the mortgage rate monthly. Someone whose debt is over a
+// year's income, or hasn't gone down in a year, files for bankruptcy once any extra homes
+// they own have sold.
+function debtDay(essDay) {
+  const P = params;
+  for (const c of S.cit) {
+    if (c.debt <= 0) continue;
+    if (S.day % 30 === 0) { const i = Math.round(c.debt * P.mortRate / 100 / 12); c.debt += i; c.debtInt += i; }
+    if (S.day % P.payday === 0) {
+      const garnish = GARNISH * Math.max(0, c.inc / INC_DAYS - essDay) * P.payday;
+      const spare = c.cash + c.dep - 30 * essDay - housingCost(c);
+      collect(c, garnish + Math.max(0, spare - garnish));
+    }
+    if (c.debt <= 0) continue;
+    const yearInc = c.inc / INC_DAYS * 365;
+    if (S.day - c.debtSince >= 30 && (c.debt > yearInc || S.day - c.debtLowDay >= 365) && !homesOf(c).some(h => h.id !== c.home)) fileBankruptcy(c);
+  }
 }
 function transfer(h, buyerCi, price, loanAmt, moveIn) {
   const buyer = S.cit[buyerCi], bank = S.firms[S.bank];
@@ -512,7 +577,14 @@ function transfer(h, buyerCi, price, loanAmt, moveIn) {
   let proceeds = price;
   if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; f.cash += price; f.totalSales += price; f.sold++; proceeds = 0; }
   else {
-    if (h.loan != null) proceeds = closeLoan(S.loans[h.loan], proceeds);
+    if (h.loan != null) {
+      // A foreclosure also bills the borrower the bank's costs (legal fees, upkeep, agents), out of
+      // whatever the sale left over; what that doesn't cover is added to their debt.
+      const l = S.loans[h.loan], fee = h.fore ? Math.round(FORE_COST * l.bal) : 0;
+      proceeds = closeLoan(l, proceeds);
+      const paid = Math.min(fee, proceeds); bank.cash += paid; proceeds -= paid;
+      if (fee > paid) { const b = S.cit[l.ci]; addDebt(b, fee - paid); b.debtInt += fee - paid; }
+    }
     if (h.ownerC >= 0) S.cit[h.ownerC].cash += proceeds;
   }
   if (h.ownerC >= 0 && h.occ === h.ownerC) evict(h);                   // seller moves out
@@ -570,12 +642,15 @@ function housingDay(essDay) {
     h.due = S.day + LEASE_DAYS;
   }
   // 4. Mortgage payments: interest is the bank's income, principal goes back to its reserves.
-  //    Three missed payments and the bank forecloses and sells the house.
+  //    Three missed payments and the bank forecloses and sells the house. An owner who owes
+  //    WALK_LTV× what the home is worth or more may decide to stop paying (WALK_CHANCE a day).
   for (const l of S.loans) {
-    if (l.closed || l.due !== S.day) continue;
+    if (l.closed) continue;
     const c = S.cit[l.ci], h = S.houses[l.h];
+    if (!l.walk && !h.fore && l.bal > WALK_LTV * houseValue(h) && rng() < WALK_CHANCE) { l.walk = true; S.walkaways++; }
+    if (l.due !== S.day) continue;
     l.due += 30;
-    if (payOut(c, l.pay)) {
+    if (!l.walk && payOut(c, l.pay)) {
       const int = Math.round(l.bal * l.rate / 100 / 12), prin = Math.min(l.bal, l.pay - int);
       bank.cash += l.pay - prin; bank.res += prin; l.bal -= prin; l.missed = 0;
       if (l.bal <= 0) { l.closed = true; h.loan = null; }
@@ -593,7 +668,8 @@ function housingDay(essDay) {
   for (const h of liveHouses()) {
     if (h.sale || h.ownerC < 0) continue;
     const o = S.cit[h.ownerC];
-    if (h.occ < 0 && S.day - h.vacantSince >= LIST_VACANT_DAYS) list(h);
+    if (o.debt > 0 && h.id !== o.home) list(h);                      // in debt: homes they don't live in are sold to pay it
+    else if (h.occ < 0 && S.day - h.vacantSince >= LIST_VACANT_DAYS) list(h);
     else if (o.cash + o.dep < 14 * essDay && h.occ !== h.ownerC) list(h);
     else if (h.occ >= 0 && h.occ !== h.ownerC && rng() < SELL_CHANCE) list(h);
   }
@@ -603,7 +679,7 @@ function housingDay(essDay) {
   // Asking prices come down 2% for every week unsold; empty rentals' asks drop a third of the price step a week.
   for (const h of liveHouses()) {
     if (h.sale && S.day > h.sale.since && (S.day - h.sale.since) % 7 === 0) {
-      const forced = h.ownerF >= 0 || h.fore || (h.ownerC >= 0 && S.cit[h.ownerC].cash + S.cit[h.ownerC].dep < 14 * essDay);
+      const forced = h.ownerF >= 0 || h.fore || (h.ownerC >= 0 && (S.cit[h.ownerC].debt > 0 || S.cit[h.ownerC].cash + S.cit[h.ownerC].dep < 14 * essDay));
       if (forced || h.sale.ask * (1 - ASK_CUT) >= 0.85 * houseValue(h)) h.sale.ask = Math.round(h.sale.ask * (1 - ASK_CUT));
       else if (S.day - h.sale.since > 180) h.sale = null;   // gave up selling
     }
@@ -618,6 +694,8 @@ function housingDay(essDay) {
   const D = () => S.cit.reduce((a, c) => a + c.dep, 0);
   for (const i of shuffledOrder(N_CIT, rng)) {
     const c = S.cit[i], avail = c.cash + Math.min(c.dep, bank.res), cushion = 30 * essDay;
+    if (c.debt > 0) continue;                                          // debt gets paid before anything new is bought
+    const noLoan = c.bkUntil > S.day;                                  // bankrupt in the last 7 years: cash buyers only
     const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask);
     const emptyFirst = listings.filter(h => h.occ < 0).concat(listings.filter(h => h.occ >= 0));   // buyers moving in prefer empty homes
     const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
@@ -627,7 +705,7 @@ function housingDay(essDay) {
         const own = Math.min(price, avail - cushion);
         if (own < price * P.downPct / 100) return null;
         const loan = price - Math.max(0, own), pay = loan > 0 ? mortgagePay(loan, P.mortRate) : 0;
-        if (loan > 0 && (pay > DTI * monthlyInc(c) || bank.res - loan < RESERVE * D())) return null;
+        if (loan > 0 && (noLoan || pay > DTI * monthlyInc(c) || bank.res - loan < RESERVE * D())) return null;
         if (pay + IND[REP].price * 100 > curRent * BUY_VS_RENT) return null;
         return loan;
       };
@@ -646,7 +724,7 @@ function housingDay(essDay) {
       const c = S.cit[b.i], avail = c.cash + Math.min(c.dep, bank.res), own = Math.min(price, avail - (b.moveIn ? 30 : 60) * essDay);
       const loan = price - Math.max(0, own);
       if (own < (b.moveIn ? price * P.downPct / 100 : price) || bank.res < loan || c.cash + loan + Math.min(c.dep, bank.res - loan) < price) continue;
-      if (loan > 0 && mortgagePay(loan, P.mortRate) > DTI * monthlyInc(c)) continue;
+      if (loan > 0 && (c.bkUntil > S.day || mortgagePay(loan, P.mortRate) > DTI * monthlyInc(c))) continue;
       transfer(h, b.i, price, loan, b.moveIn); break;
     }
   }
@@ -837,6 +915,7 @@ function tick() {
       f.weeklyWage = f.payPerWorker * 7 / P.payday;
     }
   }
+  debtDay(essDay);
   // 6. Job market. Some workers look at one other industry and apply to its best-paying
   //    business if it would pay them 20%+ more, counting what they'd make as a newcomer.
   //    The unemployed apply somewhere every day. A business hires only when it's
@@ -926,10 +1005,11 @@ function tick() {
 }
 
 // A citizen's stake in the cash their businesses are holding, and cash plus that stake.
-function shareValue(c) { let v = 0; for (const h of c.hold) v += S.firms[h.f].cash * h.shares / SHARES; return v; }
+// The bank's value also counts interest it's owed on leftover debt but hasn't collected yet.
+function shareValue(c) { let v = 0; for (const h of c.hold) v += (S.firms[h.f].cash + (h.f === S.bank ? debtIntTotal() : 0)) * h.shares / SHARES; return v; }
 function homeValue(c) { return homesOf(c).reduce((a, h) => a + houseValue(h), 0); }
-// Money they hold or are owed (cash, savings, shares) minus what they owe the bank.
-function finWorth(c) { return c.cash + c.dep + shareValue(c) - loanOf(c); }
+// Money they hold or are owed (cash, savings, shares) minus what they owe the bank (mortgages and leftover debt).
+function finWorth(c) { return c.cash + c.dep + shareValue(c) - loanOf(c) - c.debt; }
 function netWorth(c) { return finWorth(c) + homeValue(c); }
 function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares - a.shares).map(h => `${S.firms[h.f].name} ${h.shares}%`).join(", ") : null; }
 
@@ -978,6 +1058,7 @@ const fmtNum = (v, dp = 0) => v == null || !isFinite(v) ? DASH : v.toLocaleStrin
 const fmtPct = (v, dp = 0) => v == null || !isFinite(v) ? DASH : (v > 0 ? "+" : "") + v.toFixed(dp) + "%";
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 function shortUSD(d) {
+  if (d < 0) return "-" + shortUSD(-d);
   const a = Math.abs(d);
   if (a >= 1e6) return "$" + (d / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
   if (a >= 1e4) return "$" + (d / 1e3).toFixed(0) + "k";
@@ -1232,7 +1313,7 @@ cvHist.addEventListener("mousemove", e => {
   ui.bars.rich = hit ? hit.g : null;
   if (hit) {
     const c = richest[hit.g];
-    showChartTip(`<b>${esc(c.name)}</b> · ${c.job < 0 ? "Unemployed" : esc(IND[indOf(c)].ind)}<br>Net worth ${fmtC(netWorth(c))}<br>Cash ${fmtC(c.cash)} · savings ${fmtC(c.dep)} · shares ${fmtC(shareValue(c))}<br>Homes ${homesOf(c).length} worth ${fmtC(homeValue(c))}${loanOf(c) ? " · owes " + fmtC(loanOf(c)) : ""}${c.hold.length ? "<br>Owns " + esc(ownsText(c)) : ""}<br>Click for details`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(c.name)}</b> · ${c.job < 0 ? "Unemployed" : esc(IND[indOf(c)].ind)}<br>Net worth ${fmtC(netWorth(c))}<br>Cash ${fmtC(c.cash)} · savings ${fmtC(c.dep)} · shares ${fmtC(shareValue(c))}<br>Homes ${homesOf(c).length} worth ${fmtC(homeValue(c))}${loanOf(c) + c.debt ? " · owes " + fmtC(loanOf(c) + c.debt) : ""}${c.hold.length ? "<br>Owns " + esc(ownsText(c)) : ""}<br>Click for details`, e.clientX, e.clientY);
     cvHist.style.cursor = "pointer";
   } else { hideChartTip(); cvHist.style.cursor = ""; }
   drawHist();
@@ -1624,10 +1705,12 @@ const tCit = new DataTable({
     { id: "hcost",    label: "Rent or mortgage", type: "num", w: 80, get: c => c.home < 0 ? null : housingCost(c) / 100, fmt: v => fmtUSD(v, 0), tip: "What they pay each month for the home they live in. Zero for owners with no mortgage." },
     { id: "cash",     label: "Cash",           type: "num",  w: 78,  get: c => c.cash / 100, fmt: v => fmtUSD(v), tip: "Money in their pocket right now. About a month of living costs; the rest goes in the bank." },
     { id: "dep",      label: "Savings",        type: "num",  w: 82,  get: c => c.dep / 100, fmt: v => fmtUSD(v), tip: "Money in the bank, earning the savings rate." },
-    { id: "debt",     label: "Mortgage left",  type: "num",  w: 84,  get: c => loanOf(c) ? loanOf(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What they still owe the bank. Blank if nothing." },
+    { id: "debt",     label: "Mortgage left",  type: "num",  w: 84,  get: c => loanOf(c) ? loanOf(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What they still owe the bank on their homes. Blank if nothing." },
+    { id: "owedDebt", label: "Debt",           type: "num",  w: 76,  get: c => c.debt > 0 ? c.debt / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Owed after losing a home that sold for less than its mortgage, plus interest. The bank takes part of each paycheck and spare savings. Blank if none." },
+    { id: "bkUntil",  label: "Bankrupt until day", type: "num", w: 80, get: c => c.bkUntil > S.day ? c.bkUntil : null, fmt: v => fmtNum(v), tip: "They went bankrupt: debt wiped, but no mortgage until this day (7 years after filing). Blank if not." },
     { id: "hval",     label: "Homes value",    type: "num",  w: 86,  get: c => homesOf(c).length ? homeValue(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Market value of the homes they own." },
     { id: "shares",   label: "Shares value",   type: "num",  w: 78,  get: c => c.hold.length ? shareValue(c) / 100 : null, fmt: v => fmtUSD(v), tip: "Their stake in the cash their industries are holding right now. Blank if they own nothing." },
-    { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v, 0), tip: "Cash, savings, shares and homes, minus mortgage owed." },
+    { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v, 0), tip: "Cash, savings, shares and homes, minus mortgages and debt. Below zero when they owe more than they have." },
     { id: "owns",     label: "Owns",           type: "text", w: 130, get: c => ownsText(c), tip: "Businesses they own a stake in, with the share of each they own." },
     { id: "pay",      label: "Last paycheck",  type: "num",  w: 76,  get: c => c.lastPay == null ? null : c.lastPay / 100, fmt: v => fmtUSD(v), tip: "What they got on the most recent payday. Blank before their first one." },
     { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => c.job < 0 ? c.skill / (1 + params.expBonus / 100) : eff(c, indOf(c)), fmt: v => v.toFixed(2) + "×", tip: "Goes up with education (each class +0.02×) and with experience in their current industry (full after a year). Sets their output, their share of wages, and who gets hired first. For the unemployed: what they'd bring to a new industry." },
@@ -1791,9 +1874,9 @@ function renderDetail() {
   const c = S.cit.find(x => x.id === ui.detailId); if (!c) { closeDetail(); return; }
   document.getElementById("dName").textContent = c.name;
   const hm = c.home >= 0 ? S.houses[c.home] : null;
-  document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works at ${S.firms[c.job].name}`) + (hm ? ` · ${homeStatus(c) === "Owns" ? "owns" : "rents"} ${address(hm)}` : " · homeless") + (c.hold.length ? ` · owns ${ownsText(c)}` : "");
+  document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works at ${S.firms[c.job].name}`) + (hm ? ` · ${homeStatus(c) === "Owns" ? "owns" : "rents"} ${address(hm)}` : " · homeless") + (c.hold.length ? ` · owns ${ownsText(c)}` : "") + (c.bkUntil > S.day ? ` · bankrupt, no mortgage until day ${fmtNum(c.bkUntil)}` : "");
   const stats = [["Cash", fmtC(c.cash)], ["Savings", fmtC(c.dep)], ["Net worth", fmtC(netWorth(c), 0)],
-    ["Shares value", c.hold.length ? fmtC(shareValue(c)) : DASH], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH],
+    ["Shares value", c.hold.length ? fmtC(shareValue(c)) : DASH], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH], ["Debt", c.debt > 0 ? fmtC(c.debt, 0) : DASH],
     ["Last paycheck", fmtC(c.lastPay)], [homeStatus(c) === "Rents" ? "Rent per month" : "Mortgage per month", hm ? fmtC(housingCost(c), 0) : DASH], ["Productivity", (c.job < 0 ? c.skill / (1 + params.expBonus / 100) : eff(c, indOf(c))).toFixed(2) + "×"],
     ["Last dividend", fmtC(c.lastDiv)], ["Wellbeing", fmtNum(c.wb)]];
   document.getElementById("dStats").innerHTML = stats.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
@@ -1814,7 +1897,8 @@ const TILES = [
   ["wb", "Avg wellbeing", "Average citizen wellbeing, 0 to 100."],
   ["own", "Own their home", "Share of citizens living in a home they own. The US is about 65%."],
   ["hl", "Homeless", "Citizens with no home: evicted, or couldn't pay the cheapest empty rent."],
-  ["gini", "Inequality", "Gini score of citizens' net worth (cash, savings, shares and homes, minus mortgages): 0 means everyone has the same, 1 means one person has it all."],
+  ["bk", "Bankruptcies", "Citizens who have gone bankrupt since day 0. Debt left after losing a home is wiped, the bank takes the loss, and they can't get a mortgage for 7 years."],
+  ["gini", "Inequality", "Gini score of citizens' net worth (cash, savings, shares and homes, minus mortgages and debt): 0 means everyone has the same, 1 means one person has it all."],
 ];
 document.getElementById("tiles").innerHTML = TILES.map(([k, l, t]) => `<div class="tile" data-tip="${esc(t)}"><div class="k">${l}</div><div class="v" id="tile-${k}"></div></div>`).join("");
 function renderTiles() {
@@ -1822,7 +1906,7 @@ function renderTiles() {
   const set = (k, v, cls) => { const el = document.getElementById("tile-" + k); el.textContent = v; el.className = "v" + (cls ? " " + cls : ""); };
   set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i], 0)); set("fc", fmtC(h.firmCash[i], 0));
   set("un", fmtNum(h.unemp[i])); set("nb", fmtNum(h.firms[i])); set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
-  set("own", h.own[i] + "%"); set("hl", fmtNum(h.homeless[i]));
+  set("own", h.own[i] + "%"); set("hl", fmtNum(h.homeless[i])); set("bk", fmtNum(S.bankruptcies));
 }
 
 let dirty = true, lastTable = 0;
@@ -1893,8 +1977,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     if (S.firms.some(f => !isFinite(f.price) || f.price <= 0 || !isFinite(f.stock))) valid = false;
     if (S.cit.some(c => !Number.isInteger(c.cash) || c.cash < 0 || !Number.isInteger(c.dep) || c.dep < 0 || !isFinite(c.wb))) valid = false;
     if (S.firms[S.bank].res < 0 || S.houses.some(h => !h.gone && (!isFinite(h.cond) || (h.sale && !(h.sale.ask > 0))))) valid = false;
-    const D = S.cit.reduce((a, c) => a + c.dep, 0), L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
-    if (Math.abs(D - (S.firms[S.bank].res + L)) > 2 * N_CIT) valid = false;   // savings = vault + loans (rounding)
+    if (!depositsBacked()) valid = false;
   }
   out.moneyConserved = conserved; out.valuesValid = valid;
   out.sharesSum100 = S.firms.every(f => f.owners.reduce((a, o) => a + o.shares, 0) === SHARES && f.owners.every(o => o.shares >= 1));
@@ -1902,6 +1985,25 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.housing = { homes: liveHouses().length, own: S.hist.own.at(-1), homeless: S.hist.homeless.at(-1), price: Math.round(S.mkt.price / 100), rent: Math.round(S.mkt.rent / 100), loans: S.loans.filter(l => !l.closed).length, sales: S.sales, built: S.built, demolished: S.demolished };
   out.divsPaid = S.firms.reduce((a, f) => a + f.divTotal, 0) === S.cit.reduce((a, c) => a + c.divs, 0);
   out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
+  // Leftover debt and bankruptcy: tear down a mortgaged home so its whole loan becomes the
+  // owner's debt, then follow them until they pay it off or file.
+  reset(7); for (let d = 0; d < 600; d++) tick();
+  const l0 = S.loans.filter(l => !l.closed && homesOf(S.cit[l.ci]).length === 1).sort((a, b) => b.bal / (S.cit[b.ci].inc + 1) - a.bal / (S.cit[a.ci].inc + 1))[0];
+  const bc = S.cit[l0.ci]; S.houses[l0.h].cond = 0.001;
+  let debtSeen = false, negSeen = false, debtOk = true, bkDay = null;
+  for (let d = 0; d < 800; d++) {
+    tick();
+    const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
+    if (sum !== S.total || !depositsBacked() || Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) >= 2 * N_CIT) debtOk = false;
+    if (S.cit.some(c => !Number.isInteger(c.debt) || c.debt < 0 || c.debtInt < 0 || c.debtInt > c.debt)) debtOk = false;
+    if (bc.debt > 0) debtSeen = true;
+    if (netWorth(bc) < 0) negSeen = true;
+    if (bkDay == null && bc.bks > 0) bkDay = S.day;
+    if (bkDay != null && S.day > bkDay + 200) break;
+  }
+  out.debtStaysAfterLoss = debtSeen; out.negativeNetWorth = negSeen; out.debtConserved = debtOk;
+  out.bankruptcyResets = bkDay != null && bc.debt === 0 && bc.debtInt === 0 && bc.bkUntil === bkDay + BK_DAYS && S.bankruptcies >= 1;
+  out.noMortgageAfterBankruptcy = !S.loans.some(l => l.ci === bc.id - 1 && l.start >= (bkDay ?? Infinity));
   // Determinism.
   const snap = () => S.cit.map(c => c.cash + ":" + c.job).join(",");
   reset(42); for (let i = 0; i < 300; i++) tick(); const a = snap();
@@ -1937,7 +2039,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.filterNarrows = tCit.shown < tCit.total && tCit.lastRows.every(c => c.cash / 100 >= medCash);
   out.csvRowsMatch = tCit.csv().count === tCit.shown;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
-  document.getElementById("selftest").textContent = JSON.stringify(out);
+  const fails = Object.entries(out).filter(([, v]) => v === false || (Array.isArray(v) && v.length)).map(([k]) => k);
+  document.getElementById("selftest").textContent = (fails.length ? "FAIL " + fails.join(",") : "ALL PASS") + " " + JSON.stringify(out);
   } catch (err) { document.getElementById("selftest").textContent = "ERROR " + err.message + " " + err.stack; }
 }, 300);
 </script>
