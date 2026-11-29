@@ -1712,7 +1712,7 @@ function drawMap() {
     const amount = ui.mapLabel === "rent"
       ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * condF(hs))
       : (hs.sale ? hs.sale.ask : houseValue(hs));
-    const txt = kUSD(amount) + (ui.mapLabel === "rent" ? "/mo" : "");
+    const txt = kUSD(amount);
     const tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
     const hov = ui.mapHover === hs.id;
     // little house footprint under the tag
