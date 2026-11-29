@@ -315,7 +315,7 @@ const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","
 
 const PARAM_DEFS = [
   { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
-  { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when more than 3 days of stock sit unsold.", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when more than a day's output sits unsold.", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "switchRate", label: "Job-switch chance",       tip: "Each day, this share of workers looks at one other industry and moves there if it pays 20% or more above their own.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "ownerCut",   label: "Owners' cut of payday", tip: "Share of each payday's payout that goes to the industry's owners as dividends. Workers split the rest as wages.", stops: [0,10,20,30,50,80], def: 20, badge: v => `${v}%`, tick: v => `${v}` },
