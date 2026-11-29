@@ -48,3 +48,7 @@
 - Shoppers buy from the cheapest business with stock; when all are sold out, each business they could have paid counts them as turned away. Each business sets its own price; industry price on charts = output-weighted average.
 - A business with no workers closes (cash paid to its owners as a final dividend) unless it's the last one in its industry. An idle business that nobody could pay cuts its price, so a dead industry can come back.
 - Result over 6 seeds × 5,000 days: about 40–45 businesses open at a time, ~600 startups and ~600 closures per run (lots of churn), no $0.01 days, inequality ~0.5 (down from ~0.6).
+
+## 2026-11-29 — Startup cost
+- Opening a business costs "Startup cost" (default $100; $0–$500) from the founder's cash, which becomes the business's starting cash (they still own it via shares). Founders must have the savings.
+- Result over 6 seeds × 5,000 days: ~22–26 businesses open (was ~44), ~90 startups per run (was ~650). One seed had a stretch of $0.01 days (384 of 4,700).

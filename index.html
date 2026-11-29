@@ -324,6 +324,7 @@ const PARAM_DEFS = [
   { id: "expBonus",   label: "Experience bonus",        tip: "Extra output (and pay) a worker gets after a year in the same industry, built up day by day. It counts per industry, so a worker who switches starts fresh there.", stops: [0,25,50,100,200], def: 100, badge: v => `up to +${v}%`, tick: v => `${v}%` },
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
+  { id: "startCost",  label: "Startup cost",            tip: "Cash a founder must put in to open a business. It becomes the business's starting cash, so they still own it, but they need the savings first.", stops: [0,25,50,100,200,500], def: 100, badge: v => `$${v}`, tick: v => `$${v}` },
   { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "ownerCut",   label: "Owners' cut of payday", tip: "Share of each payday's payout that goes to the industry's owners as dividends. Workers split the rest as wages.", stops: [0,10,20,30,50,80], def: 20, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks.", stops: [1,3,7,14,30], def: 7, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
@@ -559,7 +560,7 @@ function tick() {
   }
   // 7. Startups. Someone who has earned little for a while (unemployed, or under half the
   //    average wage) can open their own business in an industry that's turning shoppers
-  //    away, without being hired. They own all of it and start at the industry's price.
+  //    away, without being hired. They put in the startup cost from savings, own all of it, and start at the industry's price.
   //    At most one a day, and at most MAX_FIRMS businesses per industry.
   for (const x of counts.keys()) counts[x] = 0;
   for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
@@ -572,7 +573,7 @@ function tick() {
   }
   if (P.startupDays) {
     const turned = IND.map((_, g) => openFirms(g).reduce((a, f) => a + f.short, 0));
-    const candidates = S.cit.filter(c => c.lowDays >= P.startupDays).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
+    const candidates = S.cit.filter(c => c.lowDays >= P.startupDays && c.cash >= P.startCost * 100).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
     const c = candidates[0];
     if (c) {
       let g = -1;
@@ -581,6 +582,7 @@ function tick() {
         const fi = addFirm(newFirm(g, `${c.name}'s ${IND[g].ind}`, indPrice(g), c.id, S.day));
         const f = S.firms[fi];
         f.owners = [{ ci: c.id - 1, shares: SHARES }]; c.hold.push({ f: fi, shares: SHARES });
+        c.cash -= P.startCost * 100; f.cash += P.startCost * 100;   // their savings become its starting cash
         if (c.job >= 0) c.switches++;
         c.job = fi; c.lowDays = 0; c.founded++; S.startups++;
       }
