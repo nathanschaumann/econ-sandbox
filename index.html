@@ -130,8 +130,9 @@
   .dt th .fbtn:hover { background: #e3e9f6; color: var(--text); }
   .dt th.filtered { background: #e7efff; }
   .dt th.filtered .fbtn { color: var(--accent); }
-  .dt th .rz { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 4; }
-  .dt th .rz:hover { background: #c5d3f5; }
+  .dt th .rz { position: absolute; right: 0; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 4; }
+  .dt th .rz::after { content: ""; position: absolute; right: 0; top: 22%; bottom: 22%; width: 1px; background: #d3dae8; }
+  .dt th .rz:hover::after, .dt th .rz.on::after { top: 0; bottom: 0; width: 3px; background: var(--accent); }
   .dt th.drop-l { box-shadow: inset 3px 0 0 var(--accent); }
   .dt th.drop-r { box-shadow: inset -3px 0 0 var(--accent); }
   .dt th.ck, .dt td.ck { text-align: center; padding: 4px 0; }
@@ -997,6 +998,11 @@ function openPop(content, x, y) {
 document.addEventListener("mousedown", e => { if (openPopEl && !openPopEl.contains(e.target) && !e.target.closest(".fbtn,#bCols")) closePop(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
 
+const _fitCtx = document.createElement("canvas").getContext("2d");
+function labelFit(label) {
+  _fitCtx.font = "600 11.5px " + getComputedStyle(document.body).fontFamily;
+  return Math.ceil(Math.max(...label.split(/\s+/).map(w => _fitCtx.measureText(w).width))) + 34;
+}
 class DataTable {
   constructor(o) {
     this.o = o; this.lsKey = "econ.table." + o.key;
@@ -1012,7 +1018,9 @@ class DataTable {
   }
   save() { lsSet(this.lsKey, this.st); }
   visCols() { return this.st.order.filter(id => !this.st.hidden.includes(id)).map(id => this.colMap[id]); }
-  width(c) { return this.st.widths[c.id] || c.w || 90; }
+  // Default width is at least wide enough for the label's longest word plus the sort arrow
+  // and filter button, so a header wraps between words instead of clipping one.
+  width(c) { return this.st.widths[c.id] || Math.max(c.w || 90, labelFit(c.label)); }
   text(c, r) { const v = c.get(r); return c.fmt ? c.fmt(v, r) : (v == null || v === "" ? DASH : String(v)); }
   isBlank(v) { return v == null || v === "" || (typeof v === "number" && !isFinite(v)); }
   passes(r) {
@@ -1149,8 +1157,9 @@ class DataTable {
       const th = rz.parentElement, id = th.dataset.id, c = T.colMap[id];
       th.draggable = false;
       const startX = e.clientX, startW = T.width(c), colEl = tb.querySelector(`col[data-id="${id}"]`), startTable = tb.offsetWidth;
-      const move = ev => { const nw = Math.max(34, Math.round(startW + ev.clientX - startX)); T.st.widths[id] = nw; colEl.style.width = nw + "px"; tb.style.width = (startTable - startW + nw) + "px"; };
-      const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); th.draggable = true; T.save(); T.justResized = true; setTimeout(() => T.justResized = false, 50); if (T.st.freeze) T.refresh(); };
+      rz.classList.add("on"); document.body.style.cursor = "col-resize";
+      const move = ev => { const nw = Math.max(24, Math.round(startW + ev.clientX - startX)); T.st.widths[id] = nw; colEl.style.width = nw + "px"; tb.style.width = (startTable - startW + nw) + "px"; };
+      const up = () => { rz.classList.remove("on"); document.body.style.cursor = ""; removeEventListener("pointermove", move); removeEventListener("pointerup", up); th.draggable = true; T.save(); T.justResized = true; setTimeout(() => T.justResized = false, 50); if (T.st.freeze) T.refresh(); };
       addEventListener("pointermove", move); addEventListener("pointerup", up);
     });
     // Reorder: drag a header onto another.
