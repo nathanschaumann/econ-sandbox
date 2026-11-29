@@ -315,13 +315,13 @@ const IND = [
   { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 10, price: 15,   per: 4.4, spoil: 1 },
 ];
 const NG = IND.length, H = 3, EDU = 8, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5;
-const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
+const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, AD_PULL = 1.5, AD_NOTICE = 0.1, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
   { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
   { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when stock piles up (for services, when 20% or more of the day's capacity goes unused).", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
-  { id: "switchRate", label: "Job-switch chance",       tip: "Each day, this share of workers looks at one other industry and applies if it would pay them 20% or more above their current job. It hires only if it's short-handed, most productive applicants first.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "switchRate", label: "Job-switch chance",       tip: "Each day, this share of workers looks at one other industry, plus any job ads, and applies if it would pay them 20% or more above their current job. Short-handed businesses post ads; any worker may also spot an ad paying 50%+ more. It hires only if it's short-handed, most productive applicants first.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "expBonus",   label: "Experience bonus",        tip: "Extra output (and pay) a worker gets after a year in the same industry, built up day by day. It counts per industry, so a worker who switches starts fresh there.", stops: [0,25,50,100,200], def: 100, badge: v => `up to +${v}%`, tick: v => `${v}%` },
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
@@ -548,17 +548,21 @@ function tick() {
     if (f.weeklyWage == null) return null;
     return f.weeklyWage * eff(c, g) / (effSum[f.id] / counts[f.id]);   // pay is split by productivity
   };
+  // Job ads: a business that's short-handed (turning shoppers away, or nobody working)
+  // posts its openings. Its pay per worker is already high, because the same sales are
+  // split among too few people. Everyone looking for work sees every ad, and any worker
+  // has an AD_NOTICE daily chance of noticing an ad that would pay them AD_PULL× or more.
+  const ads = S.firms.filter(f => !f.closed && (f.short > 0 || counts[f.id] === 0));
   const apps = S.firms.map(() => []);
   for (const c of S.cit) {
-    if (c.job >= 0 && rng() >= P.switchRate / 100) continue;
-    const myG = indOf(c);
-    let j;
-    if (c.job < 0) j = Math.floor(rng() * NG);
-    else { j = Math.floor(rng() * (NG - 1)); if (j >= myG) j++; }
+    const looking = c.job < 0 || rng() < P.switchRate / 100;
+    const noticing = !looking && ads.length > 0 && rng() < AD_NOTICE;
+    if (!looking && !noticing) continue;
+    const myG = indOf(c), mine = c.job < 0 ? 0 : expected(c, S.firms[c.job]);
+    const seen = noticing ? [] : (() => { let j; if (c.job < 0) j = Math.floor(rng() * NG); else { j = Math.floor(rng() * (NG - 1)); if (j >= myG) j++; } return openFirms(j); })();
     let best = null, bestPay = 0;
-    for (const f of openFirms(j)) { const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
-    const mine = c.job < 0 ? 0 : expected(c, S.firms[c.job]);
-    if (best && (mine == null || bestPay > mine * SWITCH_GAP)) apps[best.id].push(c);
+    for (const f of seen.concat(ads)) { if (f.id === c.job) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
+    if (best && (mine == null || bestPay > mine * (noticing ? AD_PULL : SWITCH_GAP))) apps[best.id].push(c);
   }
   for (const f of S.firms) {
     if (f.closed) continue;

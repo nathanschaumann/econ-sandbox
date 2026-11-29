@@ -60,3 +60,8 @@
 - Spending rule replaced: daily budget = average income over the last 28 days + 0.5%/day of savings above a cushion of 120 days of essentials (was: spread all cash until payday). Why: with $10,000 each, spending savings down sent prices up ~3x in the first months; people now live on income and keep a rainy-day fund.
 - "Rich" for extras is now cash vs 180 days of essentials (was 2 pay periods).
 - Result over 4 seeds x 3,000 days: prices settle at ~0.5-1x the starting prices, wages ~$260-270/week, spending ~$380/person/week, inequality ~0.68, unemployment ~0.
+
+## 2026-11-29 — Job ads for short-handed businesses
+- Wages were never fixed: each payday a business splits its sales (after its buffer and the owners' cut) among its workers, so a short-handed one already pays each worker more. The problem was that nobody noticed. Job seekers looked at one random industry, so with Job-switch chance at 0.5% the only clinic sat empty for ~100 days and Doctor visits hit ~60x ($10,200).
+- Now a business that is turning shoppers away, or has nobody working, posts an ad. Everyone looking for work sees every ad. Any worker also has a 10%/day chance of noticing an ad that would pay them 1.5x or more.
+- Result: worst single-good price spike over 8 runs went from 60x to ~3.4x; $0.01 prices gone; wages ~$265-300/week; job changes ~1.3 per person a year.
