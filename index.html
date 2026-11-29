@@ -326,21 +326,23 @@ if (location.hash.includes("selftest")) addEventListener("error", e => { documen
    MODEL
    ========================================================================== */
 const IND = [
-  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15 },
-  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1 },
-  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001, spoil: 0, shop: false, wantLabel: "Housing" },
-  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1 },
-  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02 },
-  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1 },
-  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1 },
-  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02 },
-  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1 },
-  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1 },
-  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1 },
-  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false },
+  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2 },
+  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4 },
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5 },
+  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10 },
+  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2 },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2 },
+  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3 },
+  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4 },
+  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8 },
+  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8 },
+  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4 },
+  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8 },
 ];
-const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
-const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, SAVE_DAYS = 30, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, PROBE_DAYS = 7, HOLD_WEEKS = 4, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
+const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 100, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
+const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, SAVE_DAYS = 30, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, PROBE_DAYS = 7, HOLD_WEEKS = 4;
+// Productivity (see prodRel): talent spread; classes for ~63% of the class gain; output units of a seasoned worker; a typical starting worker's years in the job.
+const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
   RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, ASK_START = 1.05, ASK_CUT = 0.02, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85, VACANCY = 0.05,
@@ -351,7 +353,7 @@ const PARAM_DEFS = [
   { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
   { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day. Each business is after the most sales revenue: up when it turns shoppers away, down when stock piles up (services: 20%+ of capacity unused). With a little left over it tests lower prices week by week, and backs off if a cut lost money.", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "switchRate", label: "Job-switch chance",       tip: "Everyone knows every open job, and normally switches only for 20% more pay. Each day, this share of workers will switch for any raise at all, even $1.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
-  { id: "expBonus",   label: "Experience bonus",        tip: "Extra output (and pay) a worker gets after a year in the same industry, built up day by day. It counts per industry, so a worker who switches starts fresh there.", stops: [0,25,50,100,200], def: 100, badge: v => `up to +${v}%`, tick: v => `${v}%` },
+  { id: "skillGap",   label: "Skill gaps",              tip: "Scales how far experience, classes and talent lift a worker above a beginner. At 1×, top workers reach about 2-3× in farming and 5-10× in healthcare or banking.", stops: [0.5,0.75,1,1.25,1.5], def: 1, badge: v => `${v}× normal`, tick: v => `${v}` },
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away or paying 50%+ above the average wage, priced 5% under the cheapest there. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startCost",  label: "Startup cost",            tip: "Cash a founder must put in to open a business. It becomes the business's starting cash, so they still own it, but they need the savings first.", stops: [0,1000,2500,5000,10000,20000], def: 5000, badge: v => fmtUSD(v, 0), tick: v => shortUSD(v) },
@@ -402,8 +404,8 @@ function newSim(seed) {
   // Starting jobs in proportion to the work each industry needs: daily demand (want growth
   // / relief per purchase, for 100 people) / output per worker. Every industry gets at least one.
   // Construction, Home repair and Banking get set numbers; shopped goods share the rest.
-  const fixed = { [B]: 3, [REP]: Math.round(N_HOUSE * 12 / 365 / IND[REP].per), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
-  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? params.sick / 100 * 80 : 0)) / RELIEF * N_CIT / g.per), needSum = need.reduce((a, b) => a + b, 0);
+  const fixed = { [B]: 3, [REP]: Math.round(N_HOUSE * 12 / 365 / IND[REP].per / startEff(REP)), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
+  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? params.sick / 100 * 80 : 0)) / RELIEF * N_CIT / g.per / startEff(k)), needSum = need.reduce((a, b) => a + b, 0);
   const slots = need.map((n, k) => fixed[k] != null ? fixed[k] : Math.max(1, Math.round(n / needSum * (N_CIT - nFixed))));
   while (slots.reduce((a, b) => a + b, 0) > N_CIT) slots[slots.indexOf(Math.max(...slots))]--;   // trim/pad the biggest
   while (slots.reduce((a, b) => a + b, 0) < N_CIT) slots[slots.indexOf(Math.max(...slots))]++;
@@ -414,14 +416,17 @@ function newSim(seed) {
     do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name));
     names.add(name);
     cit.push({
-      id: i + 1, name, job: jobs[i], cash: startCents, skill: 1,       // job = index into S.firms, or -1
+      id: i + 1, name, job: jobs[i], cash: startCents,       // job = index into S.firms, or -1
       taste: IND.map(() => 0.5 + rng()),
       want: IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50),
       wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
       lowDays: 0, founded: 0, dep: 0, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
-      exp: IND.map((_, g) => g === jobs[i] ? EXP_DAYS : 0),
+      exp: IND.map(() => 0), lastG: jobs[i],
+      // Innate talent: lognormal, median 1, so a few people are far better than the rest.
+      talent: Math.min(3, Math.max(0.35, Math.exp(TALENT_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng())))),
       cashHist: [startCents], log: [],
     });
+    cit[i].exp[jobs[i]] = Math.floor(rng() * 3651);   // 0-10 years in their starting industry
   }
   S = { seed, rng, day: 0, fi: 0, fo: 0, cit, firms: [], total: startCents * N_CIT, startups: 0, closures: 0,
     houses: [], loans: [], mkt: { price: IND[B].price * 100, rent: START_RENT }, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
@@ -794,9 +799,28 @@ function housingDay(essDay) {
 }
 
 const cents = d => Math.max(1, Math.round(d * 100));
-// Productivity in industry g: education skill times experience built up there. A full year
-// there is 1×; a newcomer is 1 / (1 + bonus), so experience doesn't inflate total output.
-const eff = (c, g) => c.skill * (1 + params.expBonus / 100 * Math.min(1, c.exp[g] / EXP_DAYS)) / (1 + params.expBonus / 100);
+// Productivity in industry g, relative to a beginner there (typical talent, no classes, no
+// experience = 1×). Experience and classes climb toward the industry's ceiling (top) on a
+// diminishing-returns curve: ~95% of the experience gain after `master` years. High-skill
+// industries also reward classes and talent more. Skill gaps (setting) scales every gap.
+const prodRel = (c, g) => prodOf(c.talent, c.classes, c.exp[g], g);
+function prodOf(talent, classes, days, g) {
+  const k = params.skillGap, L = Math.log(IND[g].top), lg = L / Math.LN2;
+  const wC = 0.1 + 0.1 * lg, a = 0.25 + 0.2 * lg;   // class share of the ceiling, talent weight
+  const x = (1 - wC) * (1 - Math.exp(-3 * days / (IND[g].master * 365))) + wC * (1 - Math.exp(-classes / CLASS_K));
+  return Math.pow(talent, a * k) * Math.exp(L * k * x);
+}
+// Output and pay weight ("output units"; output = units × per). A seasoned typical worker
+// (typical talent, 10 years in, fully schooled) makes SEASONED_EFF units in every industry,
+// the same as a fully trained worker under the old flat model, so `per` keeps its scale and
+// housing still gets built.
+const seasoned = g => prodOf(1, Infinity, 3650, g) / SEASONED_EFF;
+const eff = (c, g) => prodRel(c, g) / seasoned(g);
+// Units a typical starting worker makes (typical talent, START_YEARS in, no classes yet).
+// Starting job counts divide by this, so each industry starts staffed for its demand.
+const startEff = g => prodOf(1, 0, START_YEARS * 365, g) / seasoned(g);
+// What a citizen brings: their current industry, or for the unemployed the one they last worked in.
+const prodShown = c => prodRel(c, c.job >= 0 ? indOf(c) : c.lastG);
 const indOf = c => c.job < 0 ? -1 : S.firms[c.job].g;
 const openFirms = g => S.firms.filter(f => !f.closed && (g == null || f.g === g));
 // An industry's price: today's output-weighted average over its open businesses.
@@ -830,7 +854,7 @@ function tick() {
   for (const c of S.cit) { c.inc -= c.incRing[slot]; c.incRing[slot] = 0; }   // income older than INC_DAYS drops out
   const ownedCount = new Array(N_CIT).fill(0); for (const h of S.houses) if (!h.gone && h.ownerC >= 0) ownedCount[h.ownerC]++;
   for (const c of S.cit) {
-    if (c.job >= 0) c.exp[indOf(c)]++; else c.idleDays++;
+    if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; } else c.idleDays++;
     const rich = Math.min(RICH_CAP, Math.max(0.5, (c.cash + c.dep) / Math.max(1, RICH_DAYS * essDay)));
     for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich));
     const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
@@ -877,7 +901,7 @@ function tick() {
         if (!essential && p > budget) continue;
         c.cash -= p; budget -= p; c.spent += p; addOut(p); f.cash += p; f.totalSales += p; f.stock -= 1; f.sold++;
         c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF);
-        if (g === EDU) { c.skill = Math.min(SKILL_CAP, c.skill + SKILL_PER_CLASS); c.classes++; }
+        if (g === EDU) c.classes++;
         if (g === REP) { const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (h) h.cond = Math.min(100, h.cond + REPAIR_PTS); }
         c.log.unshift({ day: S.day, g, p, f: f.id }); if (c.log.length > 40) c.log.pop();
       }
@@ -1792,8 +1816,8 @@ const tCit = new DataTable({
     { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v, 0), tip: "Cash, savings, shares, homes and unpaid rent owed to them, minus mortgages and debt. Below zero when they owe more than they have." },
     { id: "owns",     label: "Owns",           type: "text", w: 130, get: c => ownsText(c), tip: "Businesses they own a stake in, with the share of each they own." },
     { id: "pay",      label: "Last paycheck",  type: "num",  w: 76,  get: c => c.lastPay == null ? null : c.lastPay / 100, fmt: v => fmtUSD(v), tip: "What they got on the most recent payday. Blank before their first one." },
-    { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => c.job < 0 ? c.skill / (1 + params.expBonus / 100) : eff(c, indOf(c)), fmt: v => v.toFixed(2) + "×", tip: "Goes up with education (each class +0.02×) and with experience in their current industry (full after a year). Sets their output, their share of wages, and who gets hired first. For the unemployed: what they'd bring to a new industry." },
-    { id: "expd",     label: "Days in this industry", type: "num", w: 74, get: c => c.job < 0 ? null : c.exp[indOf(c)], tip: "Days of experience in their current industry, including earlier stints. The bonus is full after 365." },
+    { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: prodShown, fmt: v => v.toFixed(2) + "×", tip: "Output vs a beginner in the same industry (1×). Grows with years there, classes and talent; top workers reach ~2-3× in farming, 5-10× in healthcare. Unemployed: their last industry." },
+    { id: "expd",     label: "Days in this industry", type: "num", w: 74, get: c => c.job < 0 ? null : c.exp[indOf(c)], tip: "Days of experience in their current industry, including earlier stints. Gains slow down with time; mastery takes 2 years in farming, 10 in healthcare." },
     { id: "denied",   label: "Turned down",    type: "num",  w: 60,  get: c => c.turnedDown, tip: "Applications rejected because the industry wasn't hiring or picked someone more productive." },
     { id: "wb",       label: "Wellbeing",      type: "num",  w: 70,  get: c => c.wb, fmt: v => fmtNum(v), tip: "0 to 100. High when their wants are met, especially essentials." },
     { id: "top",      label: "Wants most",     type: "text", w: 104, get: c => topWant(c), tip: "Their most urgent unmet want right now. A dash means nothing is at the buying threshold." },
@@ -1948,6 +1972,11 @@ function openDetail(id) { ui.detailId = id; detailEl.hidden = false; renderDetai
 function closeDetail() { ui.detailId = null; detailEl.hidden = true; hideChartTip(); if (tCit.tbody) tCit.renderBody(); }
 document.getElementById("dClose").onclick = closeDetail;
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !detailEl.hidden && !openPopEl) closeDetail(); });
+// Detail tooltip: where their productivity comes from, and the industry's typical ceiling.
+function prodTip(c) {
+  const g = c.job >= 0 ? indOf(c) : c.lastG, yrs = c.exp[g] / 365;
+  return `${c.job < 0 ? "Last worked in " : ""}${IND[g].ind}, vs a beginner there: ${yrs.toFixed(1)} years in it, ${c.classes} classes, talent ${c.talent.toFixed(2)}×. Masters here reach ~${(IND[g].top ** params.skillGap).toFixed(1)}×.`;
+}
 function renderDetail() {
   if (ui.detailId == null) return;
   const c = S.cit.find(x => x.id === ui.detailId); if (!c) { closeDetail(); return; }
@@ -1956,9 +1985,9 @@ function renderDetail() {
   document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works at ${S.firms[c.job].name}`) + (hm ? ` · ${homeStatus(c) === "Owns" ? "owns" : "rents"} ${address(hm)}` : " · homeless") + (c.hold.length ? ` · owns ${ownsText(c)}` : "") + (c.bkUntil > S.day ? ` · bankrupt, no mortgage until day ${fmtNum(c.bkUntil)}` : "");
   const stats = [["Cash", fmtC(c.cash)], ["Savings", fmtC(c.dep)], ["Net worth", fmtC(netWorth(c), 0)],
     ["Shares value", c.hold.length ? fmtC(shareValue(c), 0) : DASH], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH], ["Debt", owes(c) > 0 ? fmtC(owes(c), 0) + (c.rentDebt > 0 ? (c.debt > 0 ? ` · ${fmtC(c.rentDebt, 0)} rent` : " rent") : "") : c.rentClaim > 0 ? `Owed ${fmtC(c.rentClaim, 0)} rent` : DASH],
-    ["Last paycheck", fmtC(c.lastPay)], [homeStatus(c) === "Rents" ? "Rent per month" : "Mortgage per month", hm ? fmtC(housingCost(c), 0) : DASH], ["Productivity", (c.job < 0 ? c.skill / (1 + params.expBonus / 100) : eff(c, indOf(c))).toFixed(2) + "×"],
+    ["Last paycheck", fmtC(c.lastPay)], [homeStatus(c) === "Rents" ? "Rent per month" : "Mortgage per month", hm ? fmtC(housingCost(c), 0) : DASH], ["Productivity", prodShown(c).toFixed(2) + "×", prodTip(c)],
     ["Last dividend", fmtC(c.lastDiv)], ["Wellbeing", fmtNum(c.wb)]];
-  document.getElementById("dStats").innerHTML = stats.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  document.getElementById("dStats").innerHTML = stats.map(([k, v, t]) => `<div><div class="k"${t ? ` data-tip="${esc(t)}"` : ""}>${k}</div><div class="v">${v}</div></div>`).join("");
   document.getElementById("dWants").innerHTML = IND.map((g, i) => g.w === 0 ? "" : `<div class="want-row"><span class="nm">${esc(g.wantLabel || g.good)}</span><span class="bar"><i style="width:${Math.min(100, c.want[i]).toFixed(1)}%"></i></span><span class="n">${Math.round(c.want[i])}</span></div>`).join("");
   document.getElementById("dBuys").innerHTML = c.log.length ? c.log.map(b => `<div><span class="d">Day ${b.day}</span><span>${esc(IND[b.g].good)}${b.f != null ? ` <span class="d">(${esc(S.firms[b.f].name)})</span>` : ""}</span><span>${fmtC(b.p)}</span></div>`).join("") : `<div><span class="d">${DASH}</span></div>`;
   drawCitizen(c);
@@ -2063,6 +2092,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.netWorthEqualsTotal = Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * N_CIT;   // cash+savings+shares-loans = all money
   out.housing = { homes: liveHouses().length, own: S.hist.own.at(-1), homeless: S.hist.homeless.at(-1), price: Math.round(S.mkt.price / 100), rent: Math.round(S.mkt.rent / 100), loans: S.loans.filter(l => !l.closed).length, sales: S.sales, built: S.built, demolished: S.demolished };
   out.divsPaid = S.firms.reduce((a, f) => a + f.divTotal, 0) === S.cit.reduce((a, c) => a + c.divs, 0);
+  // Productivity: finite and positive for everyone in every industry; after 1,500 days someone
+  // in a high-skill industry (ceiling 5×+) is past 3× a beginner.
+  out.prodValid = S.cit.every(c => IND.every((_, g) => isFinite(prodRel(c, g)) && prodRel(c, g) > 0 && isFinite(eff(c, g)) && eff(c, g) > 0) && prodShown(c) > 0);
+  const hi = S.cit.filter(c => c.job >= 0 && IND[indOf(c)].top >= 5).map(c => prodRel(c, indOf(c)));
+  out.highSkillTop = +Math.max(0, ...hi).toFixed(2); out.highSkillPast3x = out.highSkillTop > 3;
   out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
   // Leftover debt and bankruptcy: tear down a mortgaged home so its whole loan becomes the
   // owner's debt, then follow them until they pay it off or file.

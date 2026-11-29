@@ -21,7 +21,7 @@
 - Inequality and the "Citizens by net worth" chart use net worth (cash + shares value).
 
 ## 2026-11-29 — Experience, hiring, settings menu
-- Experience counts per industry (days worked there, kept if you leave and come back). Productivity = skill × (1 + bonus × min(1, days/365)) / (1 + bonus): a full year is 1×, a newcomer 1/(1+bonus). Scaled this way because letting veterans go above 1× doubled total output and sent every price to $0.01.
+- Experience counts per industry (days worked there, kept if you leave and come back). (The flat 1-year formula and the Experience bonus setting were replaced; see "Skill ceilings per industry" below.)
 - Pay is split by productivity; workers compare what they'd earn as a newcomer elsewhere.
 - Hiring: an industry takes applicants only when it turned shoppers away (openings = shoppers turned away ÷ output per worker) or has nobody, at most 3 a day, most productive first. Rejected applicants are counted.
 - RICH_CAP raised 5 → 20. Why: with owners collecting dividends, cash piled up with a few owners and prices sank to the floor; letting the very rich want more extras keeps that money moving. Healthcare can still sit near $0.01 for a while when it's overstaffed and other industries aren't hiring.
@@ -103,3 +103,14 @@
 - Spending = goods and services bought, rent paid (including back rent), mortgage payments (interest and principal) and debt payments. Buying a home (down payment) and savings moves aren't spending; bankruptcy sweeps and share sales to pay debts aren't either.
 - Rent counts on both sides (a landlord's income, a tenant's spending), so it nets out in the total, as it would for a household sector. Mortgage principal counts as spending (it's paying off a loan, not saving) — a simple, consistent choice rather than the national-accounts treatment.
 - Chart sits full width under "Where the money is"; one line, no legend, zero line shown when the series goes negative.
+
+## 2026-11-29 — Skill ceilings per industry
+- Nathan asked for realism: depending on the industry, top workers can be far more than 2× a beginner.
+- Productivity is now shown vs a beginner in that industry (typical talent, no classes, no experience = 1.00×). Each industry has a ceiling (`top`, a fully trained typical worker) and years to master it (`master`): Farming 2.2× / 2 yrs, Textiles 2.2× / 2, Transit 2× / 2, Restaurants 2.5× / 3, Utilities, Manufacturing, Home repair 3× / 4, Construction 3.5× / 5, Education and Entertainment 5× / 8, Healthcare 6× / 10, Banking 6× / 8.
+- Experience climbs on a slowing curve (about 95% of the gain at `master` years), not a 365-day step. Classes give a share of the ceiling that's bigger in high-skill industries (about 20% of it in farming, 36% in healthcare) and fill in over a few years of classes (about 27 a year are bought). The flat 2× cap is gone.
+- Talent: each citizen gets a seeded lognormal talent (median 1, spread 0.3, kept between 0.35 and 3). It counts more in high-skill industries, so a gifted doctor can pass 10× while a gifted farmer tops out near 3×.
+- Output and pay: a seasoned typical worker (10 years, fully schooled) makes 2 output units in every industry, the same as a fully trained worker in the old model, so each industry's output per worker keeps its old scale. Why: scaling to the starting worker instead left long-run output ~35% lower, and prices rose 2-3×, home prices reached $130-170k and 5-8 people were homeless. Starting job counts divide by what a typical starter makes, so each industry still starts staffed for its demand.
+- Start: everyone has 0-10 random years in their starting industry (was exactly one year).
+- Unemployed: Productivity shows what they'd bring to the industry they last worked in (the best-fit choice would always pick a high-ceiling industry, since every industry's beginner is 1×).
+- Setting: "Experience bonus" replaced by "Skill gaps" (0.5×-1.5×, default 1×), which scales every ceiling and the talent effect. No "everyone equal" stop: with no gaps at all, output never grows past the start and 10% end up unemployed.
+- Result, 4 seeds × 3,000 days (before → after): weekly wage $640-730 → $730-1,020; unemployment 0.1-0.2% → 0.1-0.3%; inequality 0.46-0.49 → 0.42-0.44; prices vs start 1.0-1.7× → 1.0-3.0× (Classes and Shows & games now run highest, 1.9-3.0×); home price $91-100k → $90-133k (one seed a little over the $125k target); owners 74-78% → 80-83%; homeless 0.7-1.3 → 0.2-2.2. Productivity before: almost everyone at the old cap (4× a newcomer). After, median / 90th percentile / best: Farming ~2.0 / 2.4 / 2.4×, Transit ~2.0 / 2.2 / 2.5×, Utilities ~3.0 / 3.5 / 3.8×, Education ~4.5 / 6.5 / 10.4×, Healthcare up to 6.5×, Banking 5.5-7×.
