@@ -31,3 +31,8 @@
 - Checkups: doctor-visit want now grows on its own (rate 0.14), about 1 checkup a person a year.
 - Sickness default 3%/day → 0.5%/day (about 2 sick visits a year). Why: Nathan asked for realism; checkups + sickness ≈ 3 visits/person/year, roughly the US average. Slider stops now 0–5%.
 - A visit now takes much more work (0.12 per worker-day, was 0.8) and starts at $40, so Healthcare needs ~8 workers in steady demand instead of 1–2. Why: with so few workers, one extra worker meant a big glut and the price sat at $0.01.
+
+## 2026-11-29 — Spoilage per industry
+- Unsold stock lost per day: Groceries 15%, Clothing and Household goods 2%, everything else 100% (services; Housing and Power count as sold by the day). Replaces one 30% rate. Why: Nathan pointed out a doctor visit doesn't "spoil" like food; unused service time is simply lost.
+- Services' prices drop when 20%+ of the day's capacity goes unused (they can't build stock). A part-finished unit carries over so small industries can still sell.
+- "Turned away" now counts only shoppers who could have paid. Why: otherwise a price nobody can afford kept rising forever (Healthcare hit the $10,000 cap).

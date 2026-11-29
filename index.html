@@ -302,24 +302,24 @@ if (location.hash.includes("selftest")) addEventListener("error", e => { documen
    MODEL
    ========================================================================== */
 const IND = [
-  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 50, price: 3,   per: 11  },
-  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 45, price: 2,   per: 10  },
-  { id: "build",   ind: "Construction",  good: "Housing",         kind: "Essential",  w: 3,   rate: 50, price: 5,   per: 11  },
-  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 40, per: 0.12 },
-  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 4,  price: 12,  per: 1   },
-  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 12, price: 1.5, per: 2.6 },
-  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 10, price: 6,   per: 2.2 },
-  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 3,  price: 15,  per: 0.7 },
-  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2,  price: 20,  per: 0.5 },
-  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 10, price: 4,   per: 2.2 },
+  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 50, price: 3,   per: 11 , spoil: 0.15 },
+  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 45, price: 2,   per: 10 , spoil: 1 },
+  { id: "build",   ind: "Construction",  good: "Housing",         kind: "Essential",  w: 3,   rate: 50, price: 5,   per: 11 , spoil: 1 },
+  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 40, per: 0.12, spoil: 1 },
+  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 4,  price: 12,  per: 1  , spoil: 0.02 },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 12, price: 1.5, per: 2.6, spoil: 1 },
+  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 10, price: 6,   per: 2.2, spoil: 1 },
+  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 3,  price: 15,  per: 0.7, spoil: 0.02 },
+  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2,  price: 20,  per: 0.5, spoil: 1 },
+  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 10, price: 4,   per: 2.2, spoil: 1 },
 ];
 const NG = IND.length, H = 3, EDU = 8, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3;
-const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, SPOIL = 0.3, RICH_CAP = 20, RELIEF = 50, SWITCH_GAP = 1.2, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
+const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RELIEF = 50, SWITCH_GAP = 1.2, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
   { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
-  { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when more than a day's output sits unsold.", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "priceStep",  label: "Price change per day",    tip: "How far a price moves in one day: up after it sells out, down when stock piles up (for services, when 20% or more of the day's capacity goes unused).", stops: [0,1,2,3,5,8,12], def: 3, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "switchRate", label: "Job-switch chance",       tip: "Each day, this share of workers looks at one other industry and applies if it would pay them 20% or more above their current job. It hires only if it's short-handed, most productive applicants first.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "expBonus",   label: "Experience bonus",        tip: "Extra output (and pay) a worker gets after a year in the same industry, built up day by day. It counts per industry, so a worker who switches starts fresh there.", stops: [0,25,50,100,200], def: 100, badge: v => `up to +${v}%`, tick: v => `${v}%` },
   { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
@@ -371,7 +371,7 @@ function newSim(seed) {
       cashHist: [startCents], log: [],
     });
   }
-  const firms = IND.map(g => ({ cash: 0, price: g.price, stock: 0, made: 0, sold: 0, short: 0,
+  const firms = IND.map((g, gi) => ({ g: gi, cash: 0, price: g.price, stock: 0, made: 0, sold: 0, short: 0,
     totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0 }));
   // Ownership: each industry's SHARES shares go to a few random citizens, in random stakes
   // (at least one share each). Everyone gets an equal stake when every citizen is an owner.
@@ -414,10 +414,10 @@ function tick() {
     for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich));
     if (rng() < P.sick / 100) c.want[H] = Math.min(200, c.want[H] + 80);
   }
-  // 2. Production. Unsold stock spoils a little each day (most goods here are services).
+  // 2. Production. Unsold stock spoils at each industry's own rate: services lose all unused capacity, durable goods keep. A part-finished unit carries over.
   const skillSum = new Array(NG).fill(0);
   for (const c of S.cit) skillSum[c.job] += eff(c, c.job);
-  S.firms.forEach((f, g) => { f.made = skillSum[g] * IND[g].per; f.stock = f.stock * (1 - SPOIL) + f.made; f.sold = 0; f.short = 0; });
+  S.firms.forEach((f, g) => { f.made = skillSum[g] * IND[g].per; f.stock = Math.max(f.stock * (1 - IND[g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0; });
   // 3. Shopping, in a random order each day. Each citizen spreads their cash over the
   //    days until payday (a daily budget). Essentials come first and may go over budget;
   //    everything else must fit the budget. Later passes buy past the basic threshold,
@@ -432,8 +432,8 @@ function tick() {
       for (const g of order) {
         if (c.want[g] < PASS_AT[pass]) continue;
         const f = S.firms[g];
-        if (f.stock < 1) { if (pass === 0) f.short++; continue; }
         const p = cents(f.price);
+        if (f.stock < 1) { if (pass === 0 && p <= c.cash) f.short++; continue; }   // only shoppers who could pay count
         if (p > c.cash) continue;
         const essential = pass === 0 && IND[g].kind === "Essential";
         if (!essential && p > budget) continue;
@@ -452,7 +452,9 @@ function tick() {
   const k = P.priceStep / 100;
   for (const f of S.firms) {
     if (f.short > 0) f.price *= 1 + k;
-    else if (f.stock >= 1 && f.stock > f.made) f.price *= 1 - k;
+    // Services can't stock up, so a price drops when 20%+ of today's capacity went unused;
+    // goods that keep drop when more than a day's output sits unsold.
+    else if (f.stock >= 1 && f.stock > f.made * (IND[f.g].spoil >= 1 ? 0.2 : 1)) f.price *= 1 - k;
     f.price = Math.min(10000, Math.max(0.01, f.price));
   }
   // 5. Payday: each industry keeps its buffer, pays owners their cut, splits the rest by productivity.
@@ -1155,6 +1157,7 @@ const tInd = new DataTable({
     { id: "workers", label: "Workers",             type: "num",  w: 76,  get: r => workerCounts()[r.i], drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
     { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's payout divided by the workers, scaled to a 7-day week. Blank until the first payday." },
     { id: "stock",   label: "Stock",               type: "num",  w: 60,  get: r => Math.floor(r.f.stock), fmt: v => fmtNum(v), tip: "Units made but not yet sold." },
+    { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Housing and power are sold by the day, so they count as services. Clothing and household goods barely spoil." },
     { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: the sum of each worker's productivity × output per worker." },
     { id: "sold",    label: "Sold today",          type: "num",  w: 60,  get: r => r.f.sold, tip: "Units bought today." },
     { id: "short",   label: "Turned away today",   type: "num",  w: 72,  get: r => r.f.short, tip: "Shoppers who wanted one today but found it sold out. Any at all pushes the price up tomorrow." },
