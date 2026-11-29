@@ -61,7 +61,7 @@
 - "Rich" for extras is now cash vs 180 days of essentials (was 2 pay periods).
 - Result over 4 seeds x 3,000 days: prices settle at ~0.5-1x the starting prices, wages ~$260-270/week, spending ~$380/person/week, inequality ~0.68, unemployment ~0.
 
-## 2026-11-29 — Job ads for short-handed businesses
-- Wages were never fixed: each payday a business splits its sales (after its buffer and the owners' cut) among its workers, so a short-handed one already pays each worker more. The problem was that nobody noticed. Job seekers looked at one random industry, so with Job-switch chance at 0.5% the only clinic sat empty for ~100 days and Doctor visits hit ~60x ($10,200).
-- Now a business that is turning shoppers away, or has nobody working, posts an ad. Everyone looking for work sees every ad. Any worker also has a 10%/day chance of noticing an ad that would pay them 1.5x or more.
-- Result: worst single-good price spike over 8 runs went from 60x to ~3.4x; $0.01 prices gone; wages ~$265-300/week; job changes ~1.3 per person a year.
+## 2026-11-29 — Every worker knows every open job
+- Wages were never fixed: each payday a business splits its sales (after its buffer and the owners' cut) among its workers, so a short-handed one already pays each worker more. The problem was that nobody noticed: job seekers looked at one random industry a day, so with Job-switch chance at 0.5% the only clinic sat empty for ~100 days and Doctor visits hit ~60x ($10,200).
+- Nathan's rule: assume every worker always knows every available job. Each day every worker compares every business with openings (turning shoppers away, or nobody working) and applies to the best-paying one if it pays 20%+ more. The Job-switch chance setting is gone. (A job-ads version was tried first and rejected.)
+- Result over 4 runs x ~5.5 years: worst single-good price spike ~6x (was 60x); no $0.01 prices; wages ~$330-370/week; inequality ~0.58; about 4-5 job changes per person a year (high vs real life).
