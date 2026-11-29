@@ -41,3 +41,10 @@
 - An industry with unsold output (the same test that lowers its price) for "Layoffs after" days in a row (default 7; off/3/7/14/30) lets its least productive worker go, keeping at least one.
 - Unemployed citizens earn nothing, spend savings, and apply to one random industry every day; they're hired only into openings, most productive first. No unemployment benefits.
 - Result over 6 seeds × 5,000 days: no days at the $0.01 floor; ~100 layoffs per run; unemployment is usually 0–1 people, peaking at 3–7.
+
+## 2026-11-29 — Competing businesses
+- Each industry starts with one founding business ("<Industry> Co.", randomly owned as before) and can hold up to 5.
+- Startups: anyone earning under half the average weekly wage (or unemployed) for "Start a business after" days in a row (default 30; off/14/30/60/90) opens a business in the industry turning away the most shoppers. They own 100% and start at the industry's average price. At most one a day. No startup cost.
+- Shoppers buy from the cheapest business with stock; when all are sold out, each business they could have paid counts them as turned away. Each business sets its own price; industry price on charts = output-weighted average.
+- A business with no workers closes (cash paid to its owners as a final dividend) unless it's the last one in its industry. An idle business that nobody could pay cuts its price, so a dead industry can come back.
+- Result over 6 seeds × 5,000 days: about 40–45 businesses open at a time, ~600 startups and ~600 closures per run (lots of churn), no $0.01 days, inequality ~0.5 (down from ~0.6).

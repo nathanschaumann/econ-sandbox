@@ -236,7 +236,7 @@
       <div class="row2" style="flex: 1.7 1 0; margin-top: 10px">
         <div class="sec">
           <div class="sec-h"><b data-tip="Averaged over each pay period, so the weekly payday swing doesn't hide the trend.">Where the money is</b><span class="spacer"></span>
-            <span class="legend"><span><i style="background:var(--s1)"></i>Citizens</span><span><i style="background:var(--s2)"></i>Industries</span></span></div>
+            <span class="legend"><span><i style="background:var(--s1)"></i>Citizens</span><span><i style="background:var(--s2)"></i>Businesses</span></span></div>
           <div class="cv-wrap"><canvas id="cvMoney"></canvas></div>
         </div>
         <div class="sec">
@@ -259,7 +259,7 @@
     <!-- RIGHT: tables -->
     <div class="card" id="right-card">
       <div class="tabs">
-        <button class="tab" data-tab="ind">Industries</button>
+        <button class="tab" data-tab="ind">Businesses</button>
         <button class="tab" data-tab="cit">Citizens</button>
       </div>
       <div class="toolbar">
@@ -313,7 +313,7 @@ const IND = [
   { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2,  price: 20,  per: 0.5, spoil: 1 },
   { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 10, price: 4,   per: 2.2, spoil: 1 },
 ];
-const NG = IND.length, H = 3, EDU = 8, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3;
+const NG = IND.length, H = 3, EDU = 8, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RELIEF = 50, SWITCH_GAP = 1.2, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
@@ -323,6 +323,7 @@ const PARAM_DEFS = [
   { id: "switchRate", label: "Job-switch chance",       tip: "Each day, this share of workers looks at one other industry and applies if it would pay them 20% or more above their current job. It hires only if it's short-handed, most productive applicants first.", stops: [0,0.5,1,2,5,10], def: 2, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "expBonus",   label: "Experience bonus",        tip: "Extra output (and pay) a worker gets after a year in the same industry, built up day by day. It counts per industry, so a worker who switches starts fresh there.", stops: [0,25,50,100,200], def: 100, badge: v => `up to +${v}%`, tick: v => `${v}%` },
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
+  { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "ownerCut",   label: "Owners' cut of payday", tip: "Share of each payday's payout that goes to the industry's owners as dividends. Workers split the rest as wages.", stops: [0,10,20,30,50,80], def: 20, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks.", stops: [1,3,7,14,30], def: 7, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
@@ -353,6 +354,12 @@ function mulberry32(a) {
 let S = null;                    // the whole simulation state
 const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 
+function newFirm(g, name, price, founder, foundedDay) {
+  return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
+    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0 };
+}
+function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
+
 function newSim(seed) {
   const rng = mulberry32(seed);
   const startCents = params.startCash * 100;
@@ -364,31 +371,32 @@ function newSim(seed) {
     do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name));
     names.add(name);
     cit.push({
-      id: i + 1, name, job: jobs[i], cash: startCents, skill: 1,
+      id: i + 1, name, job: jobs[i], cash: startCents, skill: 1,       // job = index into S.firms, or -1
       taste: IND.map(() => 0.5 + rng()),
       want: IND.map((g, k) => k === H ? rng() * 40 : rng() * 50),
       wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
+      lowDays: 0, founded: 0,
       exp: IND.map((_, g) => g === jobs[i] ? Math.floor(rng() * EXP_DAYS) : 0),
       cashHist: [startCents], log: [],
     });
   }
-  const firms = IND.map((g, gi) => ({ g: gi, cash: 0, price: g.price, stock: 0, made: 0, sold: 0, short: 0,
-    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0 }));
-  // Ownership: each industry's SHARES shares go to a few random citizens, in random stakes
-  // (at least one share each). Everyone gets an equal stake when every citizen is an owner.
+  S = { seed, rng, day: 0, cit, firms: [], total: startCents * N_CIT, startups: 0, closures: 0,
+    hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
+            citCash: [], firmCash: [], gini: [], wb: [], unemp: [], firms: [] } };
+  // One founding business per industry (business i = industry i at the start).
+  IND.forEach((g, gi) => addFirm(newFirm(gi, `${g.ind} Co.`, g.price, null, 0)));
+  // Ownership: each founding business's SHARES shares go to a few random citizens, in random
+  // stakes (at least one share each). Everyone gets an equal stake when every citizen owns.
   const nOwn = Math.min(N_CIT, params.owners);
-  firms.forEach((f, g) => {
+  S.firms.forEach((f, fi) => {
     const who = shuffledOrder(N_CIT, rng).slice(0, nOwn);
     const wts = who.map(() => nOwn === N_CIT ? 1 : 0.3 + rng());
     const wsum = wts.reduce((a, b) => a + b, 0);
     const sh = wts.map(w => 1 + Math.floor((SHARES - nOwn) * w / wsum));
     for (let r = 0, left = SHARES - sh.reduce((a, b) => a + b, 0); left > 0; r++, left--) sh[r % nOwn]++;
     f.owners = who.map((ci, k) => ({ ci, shares: sh[k] })).sort((a, b) => b.shares - a.shares);
-    for (const o of f.owners) cit[o.ci].hold.push({ g, shares: o.shares });
+    for (const o of f.owners) cit[o.ci].hold.push({ f: fi, shares: o.shares });
   });
-  S = { seed, rng, day: 0, cit, firms, total: startCents * N_CIT,
-    hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
-            citCash: [], firmCash: [], gini: [], wb: [], unemp: [] } };
   recordHistory();
 }
 
@@ -396,6 +404,13 @@ const cents = d => Math.max(1, Math.round(d * 100));
 // Productivity in industry g: education skill times experience built up there. A full year
 // there is 1×; a newcomer is 1 / (1 + bonus), so experience doesn't inflate total output.
 const eff = (c, g) => c.skill * (1 + params.expBonus / 100 * Math.min(1, c.exp[g] / EXP_DAYS)) / (1 + params.expBonus / 100);
+const indOf = c => c.job < 0 ? -1 : S.firms[c.job].g;
+const openFirms = g => S.firms.filter(f => !f.closed && (g == null || f.g === g));
+// An industry's price: today's output-weighted average over its open businesses.
+function indPrice(g) {
+  const fs = openFirms(g), m = fs.reduce((a, f) => a + f.made, 0);
+  return m > 0 ? fs.reduce((a, f) => a + f.price * f.made, 0) / m : fs.reduce((a, f) => a + f.price, 0) / fs.length;
+}
 
 function shuffledOrder(n, rng) {
   const a = []; for (let i = 0; i < n; i++) a.push(i);
@@ -403,28 +418,42 @@ function shuffledOrder(n, rng) {
   return a;
 }
 
+function payOwners(f, amount) {
+  let dpaid = 0;
+  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / SHARES); c.cash += amt; c.divs += amt; c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
+  for (let r = 0; dpaid < amount; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
+  f.divTotal += amount;
+}
+
 function tick() {
   const rng = S.rng, P = params; S.day++;
   // 1. Wants grow; some people fall sick.
   //    Extras (anything not essential) grow faster for people with more cash than they
   //    need, so savings get spent instead of piling up forever.
-  const essWeek = (cents(S.firms[0].price) + cents(S.firms[1].price) + cents(S.firms[2].price)) * P.payday;
+  const essWeek = (cents(indPrice(0)) + cents(indPrice(1)) + cents(indPrice(2))) * P.payday;
   for (const c of S.cit) {
-    if (c.job >= 0) c.exp[c.job]++; else c.idleDays++;
+    if (c.job >= 0) c.exp[indOf(c)]++; else c.idleDays++;
     const rich = Math.min(RICH_CAP, Math.max(0.5, c.cash / Math.max(1, 2 * essWeek)));
     for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich));
     if (rng() < P.sick / 100) c.want[H] = Math.min(200, c.want[H] + 80);
   }
-  // 2. Production. Unsold stock spoils at each industry's own rate: services lose all unused capacity, durable goods keep. A part-finished unit carries over.
-  const skillSum = new Array(NG).fill(0);
-  for (const c of S.cit) if (c.job >= 0) skillSum[c.job] += eff(c, c.job);
-  S.firms.forEach((f, g) => { f.made = skillSum[g] * IND[g].per; f.stock = Math.max(f.stock * (1 - IND[g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0; });
+  // 2. Production, per business. Unsold stock spoils at its industry's rate: services lose
+  //    all unused capacity, durable goods keep. A part-finished unit carries over.
+  const effSum = new Array(S.firms.length).fill(0), counts = new Array(S.firms.length).fill(0);
+  for (const c of S.cit) if (c.job >= 0) { effSum[c.job] += eff(c, indOf(c)); counts[c.job]++; }
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    f.made = effSum[f.id] * IND[f.g].per; f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0;
+  }
   // 3. Shopping, in a random order each day. Each citizen spreads their cash over the
   //    days until payday (a daily budget). Essentials come first and may go over budget;
   //    everything else must fit the budget. Later passes buy past the basic threshold,
-  //    so cheap goods sell more (demand responds to price).
+  //    so cheap goods sell more (demand responds to price). Shoppers buy from the cheapest
+  //    business that has stock; if every one is sold out, each business they could have
+  //    paid counts them as turned away.
   const daysLeft = P.payday - ((S.day - 1) % P.payday) - 1;
   const gIdx = IND.map((_, g) => g);
+  const byInd = IND.map((_, g) => openFirms(g));
   for (const i of shuffledOrder(N_CIT, rng)) {
     const c = S.cit[i];
     let budget = Math.floor(c.cash / (daysLeft + 1));
@@ -432,16 +461,17 @@ function tick() {
       const order = gIdx.slice().sort((a, b) => c.want[b] * IND[b].w - c.want[a] * IND[a].w);
       for (const g of order) {
         if (c.want[g] < PASS_AT[pass]) continue;
-        const f = S.firms[g];
+        let f = null;
+        for (const x of byInd[g]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
+        if (!f) { if (pass === 0) for (const x of byInd[g]) if (cents(x.price) <= c.cash) x.short++; continue; }
         const p = cents(f.price);
-        if (f.stock < 1) { if (pass === 0 && p <= c.cash) f.short++; continue; }   // only shoppers who could pay count
         if (p > c.cash) continue;
         const essential = pass === 0 && IND[g].kind === "Essential";
         if (!essential && p > budget) continue;
         c.cash -= p; budget -= p; c.spent += p; f.cash += p; f.totalSales += p; f.stock -= 1; f.sold++;
         c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF);
         if (g === EDU) { c.skill = Math.min(SKILL_CAP, c.skill + SKILL_PER_CLASS); c.classes++; }
-        c.log.unshift({ day: S.day, g, p }); if (c.log.length > 40) c.log.pop();
+        c.log.unshift({ day: S.day, g, p, f: f.id }); if (c.log.length > 40) c.log.pop();
       }
     }
     // Wellbeing: 100 minus the weighted average of want levels (0-100), smoothed.
@@ -449,18 +479,21 @@ function tick() {
     for (let g = 0; g < NG; g++) { num += IND[g].w * Math.min(100, Math.max(0, c.want[g])); den += IND[g].w; }
     c.wb = 0.85 * c.wb + 0.15 * (100 - num / den);
   }
-  // 4. Prices react to today's market.
+  // 4. Each business sets its own price from its own day.
   const k = P.priceStep / 100;
   for (const f of S.firms) {
-    if (f.short > 0) f.price *= 1 + k;
+    if (f.closed) continue;
     // Services can't stock up, so a price drops when 20%+ of today's capacity went unused;
     // goods that keep drop when more than a day's output sits unsold.
-    else if (f.stock >= 1 && f.stock > f.made * (IND[f.g].spoil >= 1 ? 0.2 : 1)) { f.price *= 1 - k; f.slowDays++; }
-    if (f.short > 0 || !(f.stock >= 1 && f.stock > f.made * (IND[f.g].spoil >= 1 ? 0.2 : 1))) f.slowDays = 0;
+    const slow = f.stock >= 1 && f.stock > f.made * (IND[f.g].spoil >= 1 ? 0.2 : 1);
+    if (f.short > 0) { f.price *= 1 + k; f.slowDays = 0; }
+    else if (slow) { f.price *= 1 - k; f.slowDays++; }
+    else if (f.made === 0) f.price *= 1 - k;   // idle and nobody could pay its price: cut it until someone can
+    else f.slowDays = 0;
     f.price = Math.min(10000, Math.max(0.01, f.price));
     // Layoffs: after enough slow days in a row, let the least productive worker go (keep at least one).
     if (P.layoffDays && f.slowDays >= P.layoffDays) {
-      const staff = S.cit.filter(c => c.job === f.g);
+      const staff = S.cit.filter(c => c.job === f.id);
       if (staff.length > 1) {
         const out = staff.reduce((a, b) => eff(b, f.g) < eff(a, f.g) || (eff(b, f.g) === eff(a, f.g) && b.id > a.id) ? b : a);
         out.job = -1; out.laidOff++; out.idleDays = 0; f.laidOff++;
@@ -468,69 +501,107 @@ function tick() {
       f.slowDays = 0;
     }
   }
-  // 5. Payday: each industry keeps its buffer, pays owners their cut, splits the rest by productivity.
+  // 5. Payday: each business keeps its buffer, pays owners their cut, splits the rest by productivity.
   if (S.day % P.payday === 0) {
-    S.firms.forEach((f, g) => {
-      const staff = S.cit.filter(c => c.job === g);
-      if (!staff.length) { f.payPerWorker = null; f.weeklyWage = null; return; }   // dormant: nothing paid out
+    for (const f of S.firms) {
+      if (f.closed) continue;
+      const staff = S.cit.filter(c => c.job === f.id);
+      if (!staff.length) { f.payPerWorker = null; f.weeklyWage = null; continue; }   // dormant: nothing paid out
       const payout = Math.floor(f.cash * (1 - P.buffer / 100));
-      // Owners' dividends first, split by shares; then wages, split by productivity.
       const div = Math.floor(payout * P.ownerCut / 100), wages = payout - div;
-      let dpaid = 0;
-      for (const o of f.owners) { const amt = Math.floor(div * o.shares / SHARES); S.cit[o.ci].cash += amt; S.cit[o.ci].divs += amt; S.cit[o.ci].lastDiv = (S.cit[o.ci].lastDivDay === S.day ? S.cit[o.ci].lastDiv : 0) + amt; S.cit[o.ci].lastDivDay = S.day; dpaid += amt; }
-      for (let r = 0; dpaid < div; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
-      f.divTotal += div;
-      const totSkill = staff.reduce((s, c) => s + eff(c, g), 0);
+      payOwners(f, div);
+      const totSkill = staff.reduce((s, c) => s + eff(c, f.g), 0);
       let paid = 0;
-      for (const c of staff) { const amt = Math.floor(wages * eff(c, g) / totSkill); c.cash += amt; c.earned += amt; c.lastPay = amt; paid += amt; }
+      for (const c of staff) { const amt = Math.floor(wages * eff(c, f.g) / totSkill); c.cash += amt; c.earned += amt; c.lastPay = amt; paid += amt; }
       for (let r = 0; paid < wages; r++, paid++) { const c = staff[r % staff.length]; c.cash++; c.earned++; c.lastPay++; }
       f.cash -= payout;
       f.payPerWorker = wages / staff.length;
       f.weeklyWage = f.payPerWorker * 7 / P.payday;
-    });
+    }
   }
-  // 6. Job market. Some workers look at one other industry and apply if it would pay
-  //    them 20%+ more, counting what they'd make there as a newcomer. An industry hires
-  //    only when it's short-handed (shoppers turned away, or nobody working), up to
-  //    HIRE_CAP a day, most productive applicants first. The rest are turned down.
-  const counts = new Array(NG).fill(0), effSum = new Array(NG).fill(0);
-  for (const c of S.cit) if (c.job >= 0) { counts[c.job]++; effSum[c.job] += eff(c, c.job); }
-  const expected = (c, g) => {
-    const f = S.firms[g];
+  // 6. Job market. Some workers look at one other industry and apply to its best-paying
+  //    business if it would pay them 20%+ more, counting what they'd make as a newcomer.
+  //    The unemployed apply somewhere every day. A business hires only when it's
+  //    short-handed (shoppers turned away, or nobody working), up to HIRE_CAP a day,
+  //    most productive applicants first. The rest are turned down.
+  for (const x of counts.keys()) { counts[x] = 0; effSum[x] = 0; }
+  for (const c of S.cit) if (c.job >= 0) { counts[c.job]++; effSum[c.job] += eff(c, indOf(c)); }
+  const expected = (c, f) => {
+    const g = f.g;
     // Nobody works here: a joiner would get the cash on hand plus a week of their own
     // output at today's price if people are being turned away.
-    if (counts[g] === 0) return (f.cash + (f.short > 0 ? IND[g].per * eff(c, g) * cents(f.price) * 7 : 0)) * (1 - P.buffer / 100) * (1 - P.ownerCut / 100) * 7 / P.payday;
+    if (counts[f.id] === 0) return (f.cash + (f.short > 0 ? IND[g].per * eff(c, g) * cents(f.price) * 7 : 0)) * (1 - P.buffer / 100) * (1 - P.ownerCut / 100) * 7 / P.payday;
     if (f.weeklyWage == null) return null;
-    return f.weeklyWage * eff(c, g) / (effSum[g] / counts[g]);   // pay is split by productivity
+    return f.weeklyWage * eff(c, g) / (effSum[f.id] / counts[f.id]);   // pay is split by productivity
   };
-  const apps = IND.map(() => []);
+  const apps = S.firms.map(() => []);
   for (const c of S.cit) {
-    // The unemployed apply somewhere every day; workers only sometimes look.
     if (c.job >= 0 && rng() >= P.switchRate / 100) continue;
+    const myG = indOf(c);
     let j;
     if (c.job < 0) j = Math.floor(rng() * NG);
-    else { j = Math.floor(rng() * (NG - 1)); if (j >= c.job) j++; }
-    const mine = c.job < 0 ? 0 : expected(c, c.job), theirs = expected(c, j);
-    if (theirs != null && theirs > 0 && (mine == null || theirs > mine * SWITCH_GAP)) apps[j].push(c);
+    else { j = Math.floor(rng() * (NG - 1)); if (j >= myG) j++; }
+    let best = null, bestPay = 0;
+    for (const f of openFirms(j)) { const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
+    const mine = c.job < 0 ? 0 : expected(c, S.firms[c.job]);
+    if (best && (mine == null || bestPay > mine * SWITCH_GAP)) apps[best.id].push(c);
   }
-  S.firms.forEach((f, g) => {
-    const need = Math.ceil(f.short / IND[g].per);
-    f.openings = Math.min(HIRE_CAP, counts[g] === 0 ? Math.max(1, need) : need);
-    f.applicants = apps[g].length; f.hired = 0;
-    apps[g].sort((a, b) => eff(b, g) - eff(a, g) || a.id - b.id);
-    for (const c of apps[g]) {
-      if (f.hired < f.openings) { if (c.job >= 0) c.switches++; c.job = g; f.hired++; }
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    const need = Math.ceil(f.short / IND[f.g].per);
+    f.openings = Math.min(HIRE_CAP, counts[f.id] === 0 ? Math.max(1, need) : need);
+    f.applicants = apps[f.id].length; f.hired = 0;
+    apps[f.id].sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
+    for (const c of apps[f.id]) {
+      if (f.hired < f.openings) { if (c.job >= 0) c.switches++; c.job = f.id; f.hired++; }
       else c.turnedDown++;
     }
-  });
+  }
+  // 7. Startups. Someone who has earned little for a while (unemployed, or under half the
+  //    average wage) can open their own business in an industry that's turning shoppers
+  //    away, without being hired. They own all of it and start at the industry's price.
+  //    At most one a day, and at most MAX_FIRMS businesses per industry.
+  for (const x of counts.keys()) counts[x] = 0;
+  for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
+  let wSum = 0, wN = 0;
+  for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { wSum += f.weeklyWage * counts[f.id]; wN += counts[f.id]; }
+  const avgWage = wN ? wSum / wN : 0;
+  for (const c of S.cit) {
+    const mine = c.job < 0 ? 0 : S.firms[c.job].weeklyWage;
+    if (c.job < 0 || (mine != null && mine < avgWage * LOW_PAY)) c.lowDays++; else c.lowDays = 0;
+  }
+  if (P.startupDays) {
+    const turned = IND.map((_, g) => openFirms(g).reduce((a, f) => a + f.short, 0));
+    const candidates = S.cit.filter(c => c.lowDays >= P.startupDays).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
+    const c = candidates[0];
+    if (c) {
+      let g = -1;
+      for (let x = 0; x < NG; x++) if (turned[x] > 0 && openFirms(x).length < MAX_FIRMS && (g < 0 || turned[x] > turned[g])) g = x;
+      if (g >= 0) {
+        const fi = addFirm(newFirm(g, `${c.name}'s ${IND[g].ind}`, indPrice(g), c.id, S.day));
+        const f = S.firms[fi];
+        f.owners = [{ ci: c.id - 1, shares: SHARES }]; c.hold.push({ f: fi, shares: SHARES });
+        if (c.job >= 0) c.switches++;
+        c.job = fi; c.lowDays = 0; c.founded++; S.startups++;
+      }
+    }
+  }
+  // 8. Closing: a business with nobody working closes if its industry has another open one.
+  //    Its cash goes to its owners as a final dividend.
+  for (const f of S.firms) {
+    if (f.closed || S.cit.some(c => c.job === f.id) || openFirms(f.g).length < 2) continue;
+    if (f.cash > 0) payOwners(f, f.cash);
+    f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
+    for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
+  }
   for (const c of S.cit) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
   recordHistory();
 }
 
-// A citizen's stake in the cash their industries are holding, and cash plus that stake.
-function shareValue(c) { let v = 0; for (const h of c.hold) v += S.firms[h.g].cash * h.shares / SHARES; return v; }
+// A citizen's stake in the cash their businesses are holding, and cash plus that stake.
+function shareValue(c) { let v = 0; for (const h of c.hold) v += S.firms[h.f].cash * h.shares / SHARES; return v; }
 function netWorth(c) { return c.cash + shareValue(c); }
-function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares - a.shares).map(h => `${IND[h.g].ind} ${h.shares}%`).join(", ") : null; }
+function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares - a.shares).map(h => `${S.firms[h.f].name} ${h.shares}%`).join(", ") : null; }
 
 function gini(vals) {
   const x = vals.slice().sort((a, b) => a - b), n = x.length, sum = x.reduce((a, b) => a + b, 0);
@@ -540,17 +611,23 @@ function gini(vals) {
 }
 
 function recordHistory() {
-  const h = S.hist, counts = new Array(NG).fill(0);
-  for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
+  const h = S.hist, counts = workerCounts();
   h.unemp.push(S.cit.filter(c => c.job < 0).length);
-  S.firms.forEach((f, g) => { h.price[g].push(f.price); h.workers[g].push(counts[g]); h.wage[g].push(f.weeklyWage); });
+  h.firms.push(openFirms().length);
+  for (let g = 0; g < NG; g++) {
+    h.price[g].push(indPrice(g)); h.workers[g].push(counts[g]);
+    // Industry wage: weekly wage per worker averaged over its businesses' workers.
+    let s = 0, n = 0;
+    for (const f of openFirms(g)) { const w = S.cit.filter(c => c.job === f.id).length; if (f.weeklyWage != null && w) { s += f.weeklyWage * w; n += w; } }
+    h.wage[g].push(n ? s / n : null);
+  }
   const cc = S.cit.reduce((s, c) => s + c.cash, 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);
   h.citCash.push(cc); h.firmCash.push(fc);
   h.gini.push(gini(S.cit.map(netWorth)));
   h.wb.push(S.cit.reduce((s, c) => s + c.wb, 0) / N_CIT);
 }
 
-function workerCounts() { const a = new Array(NG).fill(0); for (const c of S.cit) if (c.job >= 0) a[c.job]++; return a; }
+function workerCounts() { const a = new Array(NG).fill(0); for (const c of S.cit) if (c.job >= 0) a[indOf(c)]++; return a; }
 function topWant(c) {
   let best = -1, bv = 0;
   for (let g = 0; g < NG; g++) { const v = c.want[g] * IND[g].w; if (c.want[g] >= BUY_AT && v > bv) { bv = v; best = g; } }
@@ -793,7 +870,7 @@ cvMoney.addEventListener("mousemove", e => {
   const r = cvMoney.getBoundingClientRect(), mx = e.clientX - r.left, a = moneyGeom.area;
   const f = Math.min(1, Math.max(0, (mx - a.x0) / (a.x1 - a.x0)));
   const d = Math.round(moneyGeom.i0 + f * (moneyGeom.i1 - moneyGeom.i0)); ui.hoverMoney = d;
-  showChartTip(`Day ${d} <span style="opacity:.7">(pay-period average)</span><br><span class="sw" style="background:${COL.s1}"></span>Citizens ${fmtUSD(moneyGeom.cc[d])}<br><span class="sw" style="background:${COL.s2}"></span>Industries ${fmtUSD(moneyGeom.fc[d])}`, e.clientX, e.clientY);
+  showChartTip(`Day ${d} <span style="opacity:.7">(pay-period average)</span><br><span class="sw" style="background:${COL.s1}"></span>Citizens ${fmtUSD(moneyGeom.cc[d])}<br><span class="sw" style="background:${COL.s2}"></span>Businesses ${fmtUSD(moneyGeom.fc[d])}`, e.clientX, e.clientY);
   drawMoney();
 });
 cvMoney.addEventListener("mouseleave", () => { ui.hoverMoney = null; hideChartTip(); drawMoney(); });
@@ -859,7 +936,7 @@ function drawBars(cv, key, values, fmt, axisFmt, color) {
 }
 const cvWorkers = document.getElementById("cvWorkers"), cvWages = document.getElementById("cvWages");
 function drawWorkers() { drawBars(cvWorkers, "w", workerCounts(), v => String(v), t => String(t), COL.s1); }
-function drawWages() { drawBars(cvWages, "p", S.firms.map(f => f.weeklyWage == null ? null : f.weeklyWage / 100), v => fmtUSD(v), shortUSD, COL.s1); }
+function drawWages() { drawBars(cvWages, "p", S.hist.wage.map(a => a.at(-1) == null ? null : a.at(-1) / 100), v => fmtUSD(v), shortUSD, COL.s1); }
 for (const [cv, key, redraw, label] of [[cvWorkers, "w", () => drawWorkers(), "workers"], [cvWages, "p", () => drawWages(), "a week"]]) {
   cv.addEventListener("mousemove", e => {
     const r = cv.getBoundingClientRect(), my = e.clientY - r.top;
@@ -1158,34 +1235,38 @@ class DataTable {
   }
 }
 
-/* ---- Industries table ---- */
-const indRows = () => IND.map((g, i) => ({ i, g, f: S.firms[i] }));
+/* ---- Businesses table ---- */
+const bizCount = f => S.cit.filter(c => c.job === f.id).length;
+const indRows = () => openFirms().sort((a, b) => a.g - b.g || a.id - b.id).map(f => ({ i: f.id, g: IND[f.g], f }));
 const tInd = new DataTable({
-  key: "ind", el: document.getElementById("hostInd"), rowKey: r => r.i,
+  key: "biz", el: document.getElementById("hostInd"), rowKey: r => r.i,
   defaultSort: null, getRows: indRows,
   columns: [
-    { id: "ind",     label: "Industry",            type: "text", w: 104, get: r => r.g.ind, tip: "The part of the economy. Each industry is one company with its own workers and cash." },
-    { id: "good",    label: "Makes",               type: "text", w: 108, get: r => r.g.good, tip: "The one good this industry produces and sells to citizens." },
+    { id: "name",    label: "Business",            type: "text", w: 150, get: r => r.f.name, tip: "Each industry starts with one founding business (\"Co.\"); people who earn little for a while can open competitors." },
+    { id: "ind",     label: "Industry",            type: "text", w: 100, get: r => r.g.ind, tip: "The part of the economy it's in. Shoppers buy from the cheapest business in an industry that has stock." },
+    { id: "good",    label: "Makes",               type: "text", w: 108, get: r => r.g.good, tip: "The good it produces and sells to citizens." },
     { id: "kind",    label: "Kind",                type: "text", w: 82,  get: r => r.g.kind, tip: "How much citizens prioritize it. Essentials come first; extras are bought only if cash is left for essentials until payday." },
-    { id: "price",   label: "Price",               type: "num",  w: 70,  get: r => r.f.price, fmt: v => fmtUSD(v), tip: "Today's price for one unit." },
-    { id: "pchg",    label: "Price vs start",      type: "num",  w: 70,  get: r => (r.f.price / r.g.price - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far today's price has moved from where it started on day 0." },
-    { id: "workers", label: "Workers",             type: "num",  w: 76,  get: r => workerCounts()[r.i], drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
-    { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's payout divided by the workers, scaled to a 7-day week. Blank until the first payday." },
+    { id: "price",   label: "Price",               type: "num",  w: 70,  get: r => r.f.price, fmt: v => fmtUSD(v), tip: "This business's price for one unit today." },
+    { id: "pvi",     label: "Price vs industry",   type: "num",  w: 74,  get: r => (r.f.price / indPrice(r.f.g) - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far its price is from its industry's average today. Cheapest sells first." },
+    { id: "workers", label: "Workers",             type: "num",  w: 70,  get: r => bizCount(r.f), drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
+    { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's wages divided by the workers, scaled to a 7-day week. Blank until its first payday." },
+    { id: "founded", label: "Opened on day",       type: "num",  w: 66,  get: r => r.f.founded, tip: "Day it opened. Founding businesses opened on day 0." },
+    { id: "founder", label: "Founder",             type: "text", w: 90,  get: r => r.f.founder ? S.cit[r.f.founder - 1].name : null, tip: "Who started it. Blank for founding businesses." },
     { id: "stock",   label: "Stock",               type: "num",  w: 60,  get: r => Math.floor(r.f.stock), fmt: v => fmtNum(v), tip: "Units made but not yet sold." },
     { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Housing and power are sold by the day, so they count as services. Clothing and household goods barely spoil." },
     { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: the sum of each worker's productivity × output per worker." },
     { id: "sold",    label: "Sold today",          type: "num",  w: 60,  get: r => r.f.sold, tip: "Units bought today." },
-    { id: "short",   label: "Turned away today",   type: "num",  w: 72,  get: r => r.f.short, tip: "Shoppers who wanted one today but found it sold out. Any at all pushes the price up tomorrow." },
-    { id: "cash",    label: "Industry cash",       type: "num",  w: 86,  get: r => r.f.cash / 100, fmt: v => fmtUSD(v), tip: "Money the industry is holding. Most goes out on payday; all of it belongs to the owners and counts in their shares' value." },
+    { id: "short",   label: "Turned away today",   type: "num",  w: 72,  get: r => r.f.short, tip: "Shoppers who could have paid but found every business in the industry sold out. Any at all pushes its price up tomorrow." },
+    { id: "cash",    label: "Business cash",       type: "num",  w: 86,  get: r => r.f.cash / 100, fmt: v => fmtUSD(v), tip: "Money the business is holding. Most goes out on payday; all of it belongs to the owners and counts in their shares' value." },
     { id: "open",    label: "Openings today",      type: "num",  w: 68,  get: r => r.f.openings, tip: "Jobs it would fill today. It only hires when it's turning shoppers away or has nobody working, at most 3 a day." },
-    { id: "apps",    label: "Applicants today",    type: "num",  w: 74,  get: r => r.f.applicants, tip: "Workers from other industries who applied today. The most productive are hired first." },
-    { id: "laidoff", label: "Laid off total",      type: "num",  w: 64,  get: r => r.f.laidOff, tip: "Workers this industry has let go since day 0." },
-    { id: "owners",  label: "Owners",              type: "num",  w: 60,  get: r => r.f.owners.length, drill: r => showOwnersOf(r.i), tip: "Citizens who own a stake in this industry. Click a number to see who they are." },
-    { id: "topown",  label: "Biggest owner",       type: "text", w: 104, get: r => { const o = r.f.owners[0]; return o ? `${S.cit[o.ci].name} ${o.shares}%` : null; }, tip: "The owner with the largest stake, and how much of the industry they own." },
-    { id: "divs",    label: "Paid to owners",      type: "num",  w: 92,  get: r => r.f.divTotal / 100, fmt: v => fmtUSD(v), tip: "All dividends this industry has paid its owners since day 0." },
-    { id: "sales",   label: "Total sales",         type: "num",  w: 92,  get: r => r.f.totalSales / 100, fmt: v => fmtUSD(v), tip: "Everything this industry has ever sold, in dollars." },
+    { id: "apps",    label: "Applicants today",    type: "num",  w: 74,  get: r => r.f.applicants, tip: "Workers who applied today. The most productive are hired first." },
+    { id: "laidoff", label: "Laid off total",      type: "num",  w: 64,  get: r => r.f.laidOff, tip: "Workers it has let go." },
+    { id: "owners",  label: "Owners",              type: "num",  w: 60,  get: r => r.f.owners.length, drill: r => showOwnersOf(r.i), tip: "Citizens who own a stake in it. Click a number to see who they are." },
+    { id: "topown",  label: "Biggest owner",       type: "text", w: 104, get: r => { const o = r.f.owners[0]; return o ? `${S.cit[o.ci].name} ${o.shares}%` : null; }, tip: "The owner with the largest stake, and how much they own." },
+    { id: "divs",    label: "Paid to owners",      type: "num",  w: 92,  get: r => r.f.divTotal / 100, fmt: v => fmtUSD(v), tip: "All dividends it has paid its owners." },
+    { id: "sales",   label: "Total sales",         type: "num",  w: 92,  get: r => r.f.totalSales / 100, fmt: v => fmtUSD(v), tip: "Everything it has ever sold, in dollars." },
   ],
-  rowMenu: r => [{ label: "Show its workers", run: () => showWorkersOf(r.i) }, { label: "Show its owners", run: () => showOwnersOf(r.i) }, { label: "Copy industry name", run: () => navigator.clipboard?.writeText(r.g.ind) }],
+  rowMenu: r => [{ label: "Show its workers", run: () => showWorkersOf(r.i) }, { label: "Show its owners", run: () => showOwnersOf(r.i) }, { label: "Copy business name", run: () => navigator.clipboard?.writeText(r.f.name) }],
   onRowClick: r => showWorkersOf(r.i),
   onRender: () => updateToolbar(),
 });
@@ -1198,17 +1279,19 @@ const tCit = new DataTable({
   columns: [
     { id: "id",       label: "#",              type: "num",  w: 40,  get: c => c.id, tip: "Citizen number." },
     { id: "name",     label: "Name",           type: "text", w: 82,  get: c => c.name, tip: "Made-up name, fixed by the seed." },
-    { id: "job",      label: "Job",            type: "text", w: 100, get: c => c.job < 0 ? "Unemployed" : IND[c.job].ind, tip: "The industry they work in today, or Unemployed." },
+    { id: "job",      label: "Job",            type: "text", w: 100, get: c => c.job < 0 ? "Unemployed" : IND[indOf(c)].ind, tip: "The industry they work in today, or Unemployed." },
+    { id: "biz",      label: "Business",       type: "text", w: 130, get: c => c.job < 0 ? null : S.firms[c.job].name, tip: "The business they work for." },
+    { id: "founded",  label: "Businesses started", type: "num", w: 70, get: c => c.founded, tip: "Businesses they've opened themselves after a stretch of low pay." },
     { id: "idle",     label: "Days unemployed", type: "num", w: 74,  get: c => c.job < 0 ? c.idleDays : null, tip: "How long they've been out of work this time. Blank if they have a job." },
     { id: "laid",     label: "Times laid off", type: "num",  w: 62,  get: c => c.laidOff, tip: "How many times an industry has let them go." },
     { id: "cash",     label: "Cash",           type: "num",  w: 78,  get: c => c.cash / 100, fmt: v => fmtUSD(v), tip: "Money in their pocket right now." },
     { id: "shares",   label: "Shares value",   type: "num",  w: 78,  get: c => c.hold.length ? shareValue(c) / 100 : null, fmt: v => fmtUSD(v), tip: "Their stake in the cash their industries are holding right now. Blank if they own nothing." },
     { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v), tip: "Cash plus shares value." },
-    { id: "owns",     label: "Owns",           type: "text", w: 130, get: c => ownsText(c), tip: "Industries they own a stake in, with the share of each they own." },
+    { id: "owns",     label: "Owns",           type: "text", w: 130, get: c => ownsText(c), tip: "Businesses they own a stake in, with the share of each they own." },
     { id: "pay",      label: "Last paycheck",  type: "num",  w: 76,  get: c => c.lastPay == null ? null : c.lastPay / 100, fmt: v => fmtUSD(v), tip: "What they got on the most recent payday. Blank before their first one." },
     { id: "skill",    label: "Skill",          type: "num",  w: 52,  get: c => c.skill, fmt: v => v.toFixed(2) + "×", tip: "Education. Starts at 1×; each class adds 0.02×, up to 2×. Counts in every industry." },
-    { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => c.job < 0 ? null : eff(c, c.job), fmt: v => v.toFixed(2) + "×", tip: "Skill × the experience bonus in their current job. Sets their output and their share of wages, and who gets hired first." },
-    { id: "expd",     label: "Days in this industry", type: "num", w: 74, get: c => c.job < 0 ? null : c.exp[c.job], tip: "Days of experience in their current industry, including earlier stints. The bonus is full after 365." },
+    { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => c.job < 0 ? null : eff(c, indOf(c)), fmt: v => v.toFixed(2) + "×", tip: "Skill × the experience bonus in their current job. Sets their output and their share of wages, and who gets hired first." },
+    { id: "expd",     label: "Days in this industry", type: "num", w: 74, get: c => c.job < 0 ? null : c.exp[indOf(c)], tip: "Days of experience in their current industry, including earlier stints. The bonus is full after 365." },
     { id: "denied",   label: "Turned down",    type: "num",  w: 60,  get: c => c.turnedDown, tip: "Applications rejected because the industry wasn't hiring or picked someone more productive." },
     { id: "wb",       label: "Wellbeing",      type: "num",  w: 70,  get: c => c.wb, fmt: v => fmtNum(v), tip: "0 to 100. High when their wants are met, especially essentials." },
     { id: "top",      label: "Wants most",     type: "text", w: 104, get: c => topWant(c), tip: "Their most urgent unmet want right now. A dash means nothing is at the buying threshold." },
@@ -1236,7 +1319,7 @@ function setTab(t) {
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 function updateToolbar() {
   const T = activeTable(); if (!T || T.shown == null) return;
-  const noun = tab === "ind" ? "industries" : "citizens";
+  const noun = tab === "ind" ? "businesses" : "citizens";
   document.getElementById("count").textContent = T.shown === T.total ? `${T.total} ${noun}` : `Showing ${T.shown} of ${T.total} ${noun}`;
   document.getElementById("bClear").disabled = !T.anyFilter();
   const nChecked = T.lastRows ? T.lastRows.filter(r => T.checked.has(T.o.rowKey(r))).length : 0;
@@ -1248,9 +1331,9 @@ function download(name, text) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-document.getElementById("bCsv").onclick = () => download(`econ-${tab === "ind" ? "industries" : "citizens"}-seed${S.seed}-day${S.day}.csv`, activeTable().csv(false).text);
-document.getElementById("bCsvChecked").onclick = () => download(`econ-${tab === "ind" ? "industries" : "citizens"}-checked-seed${S.seed}-day${S.day}.csv`, activeTable().csv(true).text);
-function showWorkersOf(g) { tCit.setFilter("job", { values: [IND[g].ind] }); setTab("cit"); }
+document.getElementById("bCsv").onclick = () => download(`econ-${tab === "ind" ? "businesses" : "citizens"}-seed${S.seed}-day${S.day}.csv`, activeTable().csv(false).text);
+document.getElementById("bCsvChecked").onclick = () => download(`econ-${tab === "ind" ? "businesses" : "citizens"}-checked-seed${S.seed}-day${S.day}.csv`, activeTable().csv(true).text);
+function showWorkersOf(fi) { tCit.clearFilters(); tCit.setFilter("biz", { values: [S.firms[fi].name] }); setTab("cit"); }
 function showOwnersOf(g) { tCit.clearFilters(); tCit.setFilter("owns", { values: [...new Set(S.firms[g].owners.map(o => ownsText(S.cit[o.ci])))] }); setTab("cit"); }
 
 /* ---- Citizen detail ---- */
@@ -1263,11 +1346,11 @@ function renderDetail() {
   if (ui.detailId == null) return;
   const c = S.cit.find(x => x.id === ui.detailId); if (!c) { closeDetail(); return; }
   document.getElementById("dName").textContent = c.name;
-  document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works in ${IND[c.job].ind}`) + (c.hold.length ? ` · owns ${ownsText(c)}` : "");
-  const stats = [["Cash", fmtC(c.cash)], ["Shares value", c.hold.length ? fmtC(shareValue(c)) : DASH], ["Net worth", fmtC(netWorth(c))], ["Last paycheck", fmtC(c.lastPay)], ["Last dividend", fmtC(c.lastDiv)], ["Productivity", c.job < 0 ? DASH : eff(c, c.job).toFixed(2) + "×"], ["Wellbeing", fmtNum(c.wb)]];
+  document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works at ${S.firms[c.job].name}`) + (c.hold.length ? ` · owns ${ownsText(c)}` : "");
+  const stats = [["Cash", fmtC(c.cash)], ["Shares value", c.hold.length ? fmtC(shareValue(c)) : DASH], ["Net worth", fmtC(netWorth(c))], ["Last paycheck", fmtC(c.lastPay)], ["Last dividend", fmtC(c.lastDiv)], ["Productivity", c.job < 0 ? DASH : eff(c, indOf(c)).toFixed(2) + "×"], ["Wellbeing", fmtNum(c.wb)]];
   document.getElementById("dStats").innerHTML = stats.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
   document.getElementById("dWants").innerHTML = IND.map((g, i) => `<div class="want-row"><span class="nm">${esc(g.good)}</span><span class="bar"><i style="width:${Math.min(100, c.want[i]).toFixed(1)}%"></i></span><span class="n">${Math.round(c.want[i])}</span></div>`).join("");
-  document.getElementById("dBuys").innerHTML = c.log.length ? c.log.map(b => `<div><span class="d">Day ${b.day}</span><span>${esc(IND[b.g].good)}</span><span>${fmtC(b.p)}</span></div>`).join("") : `<div><span class="d">${DASH}</span></div>`;
+  document.getElementById("dBuys").innerHTML = c.log.length ? c.log.map(b => `<div><span class="d">Day ${b.day}</span><span>${esc(IND[b.g].good)}${b.f != null ? ` <span class="d">(${esc(S.firms[b.f].name)})</span>` : ""}</span><span>${fmtC(b.p)}</span></div>`).join("") : `<div><span class="d">${DASH}</span></div>`;
   drawCitizen(c);
 }
 
@@ -1277,7 +1360,8 @@ function renderDetail() {
 const TILES = [
   ["day", "Day", "Days simulated so far."],
   ["cc", "Citizens' cash", "All the money in citizens' pockets."],
-  ["fc", "Industries' cash", "All the money industries are holding (mostly waiting for payday). It belongs to their owners."],
+  ["fc", "Business cash", "All the money businesses are holding (mostly waiting for payday). It belongs to their owners."],
+  ["nb", "Businesses", "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close."],
   ["un", "Unemployed", "Citizens without a job today. They earn nothing and apply somewhere every day."],
   ["wb", "Avg wellbeing", "Average citizen wellbeing, 0 to 100."],
   ["gini", "Inequality", "Gini score of citizens' net worth (cash plus shares): 0 means everyone has the same, 1 means one person has it all."],
@@ -1287,7 +1371,7 @@ function renderTiles() {
   const h = S.hist, i = h.citCash.length - 1;
   const set = (k, v, cls) => { const el = document.getElementById("tile-" + k); el.textContent = v; el.className = "v" + (cls ? " " + cls : ""); };
   set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i])); set("fc", fmtC(h.firmCash[i]));
-  set("un", fmtNum(h.unemp[i])); set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
+  set("un", fmtNum(h.unemp[i])); set("nb", fmtNum(h.firms[i])); set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
 }
 
 let dirty = true, lastTable = 0;
@@ -1362,7 +1446,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.sharesSum100 = S.firms.every(f => f.owners.reduce((a, o) => a + o.shares, 0) === SHARES && f.owners.every(o => o.shares >= 1));
   out.netWorthEqualsTotal = Math.abs(S.cit.reduce((a, c) => a + netWorth(c), 0) - S.total) < 0.01;
   out.divsPaid = S.firms.reduce((a, f) => a + f.divTotal, 0) === S.cit.reduce((a, c) => a + c.divs, 0);
-  out.day1500 = { prices: S.firms.map(f => +f.price.toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
+  out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
   // Determinism.
   const snap = () => S.cit.map(c => c.cash + ":" + c.job).join(",");
   reset(42); for (let i = 0; i < 300; i++) tick(); const a = snap();
