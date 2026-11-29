@@ -72,3 +72,16 @@
 - Tried and rejected: full two-way price testing (also testing higher prices with leftovers). Essentials get bought from savings at any price, so every business kept raising, drained everyone's savings, and 70-85% ended up unemployed with prices in the thousands.
 - Startups now also enter industries paying 50%+ above the average wage, priced 5% under the cheapest business there.
 - Result over 4 seeds x 3,000 days: prices ~0.8x start, wages ~$340-410/week, inequality ~0.57, unemployment ~0.2%.
+
+## 2026-11-29 — Homes, rent, mortgages, a bank, home repair, and a map
+- Nathan's picks: Construction builds homes; a new Home repair industry gets upkeep; the bank lends only its deposits (money stays fixed); homes start with random owners, some owning several.
+- 104 homes for 100 people. Each home goes to one random citizen; owners live in one and rent out the rest; everyone else rents. Start: $90,000 a home, $600/month rent.
+- Rent is a monthly lease, paid a month ahead. At renewal it goes up a third of the price step if under 5% of homes are empty, down if more. Empty homes cut their asking rent weekly. Tenants move for 15%+ cheaper; a tenant who can't pay is evicted. Rent never drops below about 1.5 repair visits a month.
+- Buying: renters buy if the bank will lend (down payment setting, payment under 35% of income, reserves above 10% of savings) and owning costs no more than their rent. Owners with lots of savings buy as landlords at a 7%+ rental yield. Two buyers bid a home up. Asks start 5% over value and drop 2%/week; voluntary sellers stop at 85% of value.
+- Sellers: homes empty 60+ days, owners short of cash, a small random chance for landlords, foreclosures after 3 missed payments, and builders.
+- Market value = running average of sale prices, scaled by condition (half value at 0). Condition drops ~12/year; each repair adds 1; at 0 the home is torn down.
+- Builders build only while under 5% of homes sit empty and a worker's share of a home beats 1.2x the average wage; a home takes 1,000 worker-days. They pay workers the value of what they built each period, not the lump sale.
+- Bank: savings above about a month of costs go in the bank and earn the savings rate; it lends from its vault; mortgage interest is its income. Money check = pocket cash + business cash + bank vault.
+- Everyday wants raised 1.38x: without the 37 people who used to "make housing", output had nowhere to go and prices deflated ~10x.
+- Results, 4 seeds x 3,000 days: home price $70-125k, rent $420-750/month, price-to-rent 10-15 years, 67-83% own, 0-8 homeless, wages ~$450-1,000/week. Known high: ~30-45 evictions a year (US is a few percent of renters).
+- Also: checkbox column removed from tables; Skill folded into Productivity.

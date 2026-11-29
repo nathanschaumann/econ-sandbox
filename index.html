@@ -10,7 +10,7 @@
   :root {
     --bg: #eef1f6; --card: #fff; --text: #1a2030; --muted: #6b7a99;
     --border: #dde3ef; --accent: #4f7ef8; --bad: #d03b3b; --good: #0a8a0a;
-    --s1: #2a78d6; --s2: #eb6834; --grid: #edf0f5; --axis: #8a96b0;
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1a9e77; --grid: #edf0f5; --axis: #8a96b0;
     color-scheme: light;
   }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -109,6 +109,14 @@
 
   /* ---- Right: tables ---- */
   .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+  .toolbar[hidden] { display: none; }
+  .map-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+  .map-host[hidden] { display: none; }
+  .map-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+  .map-bar .key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .map-bar .key i { display: inline-block; width: 22px; height: 12px; border-radius: 6px; }
+  .map-wrap { flex: 1 1 auto; min-height: 0; position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .map-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .tab { border: 0; background: transparent; padding: 4px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--muted); }
   .tab.on { background: #eaf0ff; color: var(--accent); }
   .toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: nowrap; }
@@ -235,12 +243,12 @@
       </div>
       <div class="row2" style="flex: 1.7 1 0; margin-top: 10px">
         <div class="sec">
-          <div class="sec-h"><b data-tip="Averaged over each pay period, so the weekly payday swing doesn't hide the trend.">Where the money is</b><span class="spacer"></span>
-            <span class="legend"><span><i style="background:var(--s1)"></i>Citizens</span><span><i style="background:var(--s2)"></i>Businesses</span></span></div>
+          <div class="sec-h"><b data-tip="Every dollar is in one of three places: citizens' pockets, businesses' tills, or the bank's vault (savings not lent out). Averaged over each pay period.">Where the money is</b><span class="spacer"></span>
+            <span class="legend"><span><i style="background:var(--s1)"></i>Citizens</span><span><i style="background:var(--s2)"></i>Businesses</span><span><i style="background:var(--s3)"></i>Bank vault</span></span></div>
           <div class="cv-wrap"><canvas id="cvMoney"></canvas></div>
         </div>
         <div class="sec">
-          <div class="sec-h"><b data-tip="Net worth is cash plus the value of any shares they own. Click a bar to open that citizen.">Richest 5 citizens</b></div>
+          <div class="sec-h"><b data-tip="Net worth is cash, savings, shares and homes, minus what they owe on mortgages. Click a bar to open that citizen.">Richest 5 citizens</b></div>
           <div class="cv-wrap"><canvas id="cvHist"></canvas></div>
         </div>
       </div>
@@ -261,8 +269,10 @@
       <div class="tabs">
         <button class="tab" data-tab="ind">Businesses</button>
         <button class="tab" data-tab="cit">Citizens</button>
+        <button class="tab" data-tab="home">Homes</button>
+        <button class="tab" data-tab="map">Map</button>
       </div>
-      <div class="toolbar">
+      <div class="toolbar" id="tableBar">
         <button class="btn sm" id="bCols">Columns</button>
         <button class="btn sm" id="bClear">Clear filters</button>
         <button class="btn sm" id="bCsv">Export CSV</button>
@@ -271,6 +281,18 @@
       </div>
       <div class="table-host" id="hostInd"></div>
       <div class="table-host" id="hostCit" hidden></div>
+      <div class="table-host" id="hostHome" hidden></div>
+      <div class="map-host" id="hostMap" hidden>
+        <div class="map-bar">
+          <span class="seg" id="segMapLabel"><button data-v="value" class="on">Home value</button><button data-v="rent">Rent</button></span>
+          <span class="key"><i style="background:#d92d5b"></i>For sale</span>
+          <span class="key"><i style="background:#2a78d6"></i>Rented</span>
+          <span class="key"><i style="background:#3f4a5c"></i>Owner lives here</span>
+          <span class="key"><i style="background:#b9c0cc"></i>Empty</span>
+          <span class="spacer"></span><span id="mapCount"></span>
+        </div>
+        <div class="map-wrap"><canvas id="cvMap"></canvas></div>
+      </div>
 
       <div class="detail" id="detail" hidden>
         <div class="detail-h">
@@ -301,19 +323,24 @@ if (location.hash.includes("selftest")) addEventListener("error", e => { documen
    MODEL
    ========================================================================== */
 const IND = [
-  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 50, price: 12,   per: 5.5 , spoil: 0.15 },
-  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 45, price: 5,   per: 13 , spoil: 1 },
-  { id: "build",   ind: "Construction",  good: "Housing",         kind: "Essential",  w: 3,   rate: 50, price: 30,   per: 2.2 , spoil: 1 },
+  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15 },
+  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1 },
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001, spoil: 0, shop: false, wantLabel: "Housing" },
   { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1 },
-  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 4,  price: 40,  per: 1.65  , spoil: 0.02 },
-  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 12, price: 10, per: 6.6, spoil: 1 },
-  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 10, price: 15,   per: 4.4, spoil: 1 },
-  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 3,  price: 25,  per: 2.6, spoil: 0.02 },
-  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2,  price: 100,  per: 0.66, spoil: 1 },
-  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 10, price: 15,   per: 4.4, spoil: 1 },
+  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02 },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1 },
+  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1 },
+  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02 },
+  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1 },
+  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1 },
+  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1 },
+  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false },
 ];
-const NG = IND.length, H = 3, EDU = 8, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
+const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 100, EXP_DAYS = 365, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, PROBE_DAYS = 7, HOLD_WEEKS = 4, SKILL_PER_CLASS = 0.02, SKILL_CAP = 2;
+// Housing and banking. Money is in cents.
+const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
+  RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, ASK_START = 1.05, ASK_CUT = 0.02, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85, VACANCY = 0.05;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
@@ -329,6 +356,9 @@ const PARAM_DEFS = [
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
   { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "mortRate",   label: "Mortgage rate",           tip: "Yearly interest the bank charges on 30-year home loans. 6.5% is about the 2026 US average.", stops: [3,4.5,6.5,8,10], def: 6.5, badge: v => `${v}%/yr`, tick: v => `${v}` },
+  { id: "saveRate",   label: "Savings rate",            tip: "Yearly interest the bank pays on savings, out of what it earns on loans. If it can't afford it, it pays what it can.", stops: [0,0.5,2,4], def: 2, badge: v => `${v}%/yr`, tick: v => `${v}` },
+  { id: "downPct",    label: "Down payment",            tip: "Share of a home's price a buyer must pay up front; the bank lends the rest. Buyers also need monthly payments under 35% of their income.", stops: [3.5,5,10,20], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "startCash",  label: "Starting cash",           tip: "What each citizen starts with. Takes effect when you press Reset.", stops: [1000,2500,5000,10000,25000,50000], def: 10000, badge: v => `${fmtUSD(v, 0)} on reset`, tick: v => shortUSD(v) },
   { id: "owners",     label: "Industry owners",     tip: "How many citizens own each industry, picked at random with random stakes. At 100 everyone owns 1% of everything. Takes effect when you press Reset.", stops: [1,2,3,5,10,100], def: 10, badge: v => `${v} on reset`, tick: v => `${v}` },
 ];
@@ -357,7 +387,7 @@ const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 
 function newFirm(g, name, price, founder, foundedDay) {
   return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
-    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0, dir: 0, hold: 0, weekStart: price, weekRev: 0, lastWeekRev: null, probeDays: 0 };
+    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0, dir: 0, hold: 0, weekStart: price, weekRev: 0, lastWeekRev: null, probeDays: 0, res: 0 };
 }
 function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
 
@@ -367,9 +397,11 @@ function newSim(seed) {
   const names = new Set(); const cit = [];
   // Starting jobs in proportion to the work each industry needs: daily demand (want growth
   // / relief per purchase, for 100 people) / output per worker. Every industry gets at least one.
-  const need = IND.map((g, k) => (g.rate + (k === H ? params.sick / 100 * 80 : 0)) / RELIEF * N_CIT / g.per), needSum = need.reduce((a, b) => a + b, 0);
-  const slots = need.map(n => Math.max(1, Math.round(n / needSum * N_CIT)));
-  while (slots.reduce((a, b) => a + b, 0) > N_CIT) slots[slots.indexOf(Math.max(...slots))]--;
+  // Construction, Home repair and Banking get set numbers; shopped goods share the rest.
+  const fixed = { [B]: 3, [REP]: Math.round(N_HOUSE * 12 / 365 / IND[REP].per), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
+  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? params.sick / 100 * 80 : 0)) / RELIEF * N_CIT / g.per), needSum = need.reduce((a, b) => a + b, 0);
+  const slots = need.map((n, k) => fixed[k] != null ? fixed[k] : Math.max(1, Math.round(n / needSum * (N_CIT - nFixed))));
+  while (slots.reduce((a, b) => a + b, 0) > N_CIT) slots[slots.indexOf(Math.max(...slots))]--;   // trim/pad the biggest
   while (slots.reduce((a, b) => a + b, 0) < N_CIT) slots[slots.indexOf(Math.max(...slots))]++;
   const jobs = []; slots.forEach((n, g) => { for (let k = 0; k < n; k++) jobs.push(g); });
   for (let i = jobs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [jobs[i], jobs[j]] = [jobs[j], jobs[i]]; }
@@ -380,16 +412,17 @@ function newSim(seed) {
     cit.push({
       id: i + 1, name, job: jobs[i], cash: startCents, skill: 1,       // job = index into S.firms, or -1
       taste: IND.map(() => 0.5 + rng()),
-      want: IND.map((g, k) => k === H ? rng() * 40 : rng() * 50),
+      want: IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50),
       wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
-      lowDays: 0, founded: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
+      lowDays: 0, founded: 0, dep: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
       exp: IND.map((_, g) => g === jobs[i] ? EXP_DAYS : 0),
       cashHist: [startCents], log: [],
     });
   }
   S = { seed, rng, day: 0, cit, firms: [], total: startCents * N_CIT, startups: 0, closures: 0,
+    houses: [], loans: [], mkt: { price: IND[B].price * 100, rent: START_RENT }, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
-            citCash: [], firmCash: [], gini: [], wb: [], unemp: [], firms: [] } };
+            citCash: [], firmCash: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [] } };
   // One founding business per industry (business i = industry i at the start).
   IND.forEach((g, gi) => addFirm(newFirm(gi, `${g.ind} Co.`, g.price, null, 0)));
   // Ownership: each founding business's SHARES shares go to a few random citizens, in random
@@ -404,7 +437,241 @@ function newSim(seed) {
     f.owners = who.map((ci, k) => ({ ci, shares: sh[k] })).sort((a, b) => b.shares - a.shares);
     for (const o of f.owners) cit[o.ci].hold.push({ f: fi, shares: o.shares });
   });
+  S.bank = BANK;
+  // Homes: each goes to one random citizen, the way business stakes do, so some own several
+  // and some none. Owners live in one of theirs and rent out the rest; everyone else rents.
+  const lots = shuffledOrder(MAP_W * MAP_H, rng);
+  for (let i = 0; i < N_HOUSE; i++) {
+    const h = newHouse(lots[i], 55 + rng() * 45, 0);
+    h.ownerC = Math.floor(rng() * N_CIT);
+    S.houses.push(h);
+  }
+  for (const h of S.houses) { const c = cit[h.ownerC]; if (c.home < 0) { c.home = h.id; h.occ = h.ownerC; } }
+  const renters = shuffledOrder(N_CIT, rng).filter(i => cit[i].home < 0);
+  for (const h of S.houses) if (h.occ < 0 && renters.length) {
+    const ci = renters.pop(); h.occ = ci; cit[ci].home = h.id;
+    h.rent = Math.round(START_RENT * condF(h)); h.due = 1 + Math.floor(rng() * LEASE_DAYS);
+  }
+  for (const h of S.houses) if (h.occ < 0) { h.rentAsk = Math.round(START_RENT * condF(h)); h.vacantSince = 0; }
   recordHistory();
+}
+
+/* ---- Houses, rent, sales, mortgages and savings ---- */
+function newHouse(lot, cond, day) {
+  return { id: S.houses.length, lot, x: lot % MAP_W, y: Math.floor(lot / MAP_W), cond, built: day, ownerC: -1, ownerF: -1, occ: -1,
+    rent: 0, due: 0, rentAsk: 0, vacantSince: day, sale: null, loan: null, lastSale: null, lastSaleDay: null, gone: false };
+}
+const condF = h => 0.5 + 0.5 * h.cond / 100;
+const rentFloor = () => Math.round(indPrice(REP) * 100 * 1.5);         // landlords won't rent below about 1.5 repair visits a month                           // condition 100 = full value, 0 = half
+const houseValue = h => S.mkt.price * condF(h);                        // cents
+const liveHouses = () => S.houses.filter(h => !h.gone);
+const mortgagePay = (amt, ratePct) => { const r = ratePct / 100 / 12; return r === 0 ? Math.ceil(amt / 360) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -360))); };
+const housingCost = c => {                                             // monthly rent or mortgage, cents
+  if (c.home < 0) return 0;
+  const h = S.houses[c.home];
+  if (h.ownerC === c.id - 1) return h.loan != null ? S.loans[h.loan].pay : 0;
+  return h.rent;
+};
+const loanOf = c => S.loans.filter(l => !l.closed && l.ci === c.id - 1).reduce((a, l) => a + l.bal, 0);
+const homesOf = c => S.houses.filter(h => !h.gone && h.ownerC === c.id - 1);
+function homeStatus(c) {
+  if (c.home < 0) return "Homeless";
+  return S.houses[c.home].ownerC === c.id - 1 ? "Owns" : "Rents";
+}
+// Move savings in and out of the bank. Withdrawals can only come out of reserves on hand.
+function withdraw(c, amt) {
+  const bank = S.firms[S.bank], x = Math.max(0, Math.min(amt, c.dep, bank.res));
+  c.dep -= x; bank.res -= x; c.cash += x; return x;
+}
+function canPay(c, amt) { return c.cash + Math.min(c.dep, S.firms[S.bank].res) >= amt; }
+function payOut(c, amt) {                                              // spend from pocket, then savings
+  if (c.cash < amt) withdraw(c, amt - c.cash);
+  if (c.cash < amt) return false;
+  c.cash -= amt; return true;
+}
+function evict(h, counted) { if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * condF(h)); }
+function list(h, discount = 1) { if (!h.sale) h.sale = { ask: Math.round(houseValue(h) * ASK_START * discount), since: S.day }; }
+// The bank absorbs a loss from its own earnings; past that, savers take a proportional haircut.
+function bankLoss(amt) {
+  const bank = S.firms[S.bank], fromCash = Math.min(amt, Math.max(0, bank.cash));
+  bank.cash -= fromCash; bank.res += fromCash;
+  let left = amt - fromCash;
+  if (left > 0) { const D = S.cit.reduce((a, c) => a + c.dep, 0); if (D > 0) { let cut = 0; for (const c of S.cit) { const x = Math.min(c.dep, Math.ceil(c.dep * left / D)); c.dep -= x; cut += x; } } }
+}
+function closeLoan(l, paid) {                                          // paid = cents put toward it from a sale
+  const bank = S.firms[S.bank], toBank = Math.min(paid, l.bal);
+  bank.res += toBank; if (toBank < l.bal) bankLoss(l.bal - toBank);
+  l.bal = 0; l.closed = true; S.houses[l.h].loan = null;
+  return paid - toBank;
+}
+function transfer(h, buyerCi, price, loanAmt, moveIn) {
+  const buyer = S.cit[buyerCi], bank = S.firms[S.bank];
+  if (loanAmt > 0) { bank.res -= loanAmt; buyer.cash += loanAmt; }
+  if (!payOut(buyer, price)) throw new Error("buyer short");
+  // Seller: a builder books it as a sale; otherwise any mortgage is paid off first.
+  let proceeds = price;
+  if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; f.cash += price; f.totalSales += price; f.sold++; proceeds = 0; }
+  else {
+    if (h.loan != null) proceeds = closeLoan(S.loans[h.loan], proceeds);
+    if (h.ownerC >= 0) S.cit[h.ownerC].cash += proceeds;
+  }
+  if (h.ownerC >= 0 && h.occ === h.ownerC) evict(h);                   // seller moves out
+  h.ownerC = buyerCi; h.ownerF = -1; h.sale = null; h.lastSale = price; h.lastSaleDay = S.day; h.fore = false;
+  S.mkt.price = Math.round(0.8 * S.mkt.price + 0.2 * price / condF(h)); S.sales++;
+  if (loanAmt > 0) {
+    const l = { id: S.loans.length, h: h.id, ci: buyerCi, bal: loanAmt, amt: loanAmt, rate: params.mortRate, pay: mortgagePay(loanAmt, params.mortRate), due: S.day + 30, missed: 0, closed: false, start: S.day };
+    S.loans.push(l); h.loan = l.id;
+  }
+  if (moveIn) {
+    if (h.occ >= 0 && h.occ !== buyerCi) evict(h);
+    if (buyer.home >= 0) { const old = S.houses[buyer.home]; if (old.occ === buyerCi) { if (old.ownerC === buyerCi) { old.occ = -1; old.vacantSince = S.day; old.rentAsk = Math.round(S.mkt.rent * condF(old)); } else evict(old); } }
+    h.occ = buyerCi; buyer.home = h.id; h.rent = 0;
+  }
+}
+
+function housingDay(essDay) {
+  const P = params, k = P.priceStep / 100, bank = S.firms[S.bank], live = liveHouses(), rng = S.rng;
+  const monthlyInc = c => c.inc / INC_DAYS * 30;
+  // 1. Wear and tear. A house that reaches 0 is torn down and its occupant has to move.
+  for (const h of live) {
+    h.cond -= DECAY;
+    if (h.cond <= 0) {
+      if (h.loan != null) closeLoan(S.loans[h.loan], 0);
+      evict(h); h.gone = true; h.sale = null; S.demolished++;
+      if (h.occ >= 0) S.cit[h.occ].home = -1;
+    }
+  }
+  // 2. Builders: each whole house finished goes up for sale at market value.
+  const used = new Set(liveHouses().map(h => h.lot));
+  for (const f of openFirms(B)) while (f.stock >= 1) {
+    let lot = -1; for (let i = 0; i < MAP_W * MAP_H; i++) { const j = (S.day * 7 + i * 37 + f.id * 11) % (MAP_W * MAP_H); if (!used.has(j)) { lot = j; break; } }
+    f.stock -= 1; if (lot < 0) break;
+    used.add(lot); const h = newHouse(lot, 100, S.day); h.ownerF = f.id; S.houses.push(h); list(h); S.built++;
+  }
+  // 3. Rent day. Tenants pay a month ahead; a tenant who can't is evicted. At renewal the
+  //    landlord raises the rent a third of the daily price step when under 5% of homes sit
+  //    empty, and cuts it as much when more do. The tenant moves if an empty home rents for much less.
+  const vacant = () => liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore);   // empty homes a citizen owns (listed ones too)
+  const seekers = () => S.cit.filter(c => c.home < 0).length;
+  for (const h of liveHouses()) {
+    if (h.occ < 0 || h.ownerC < 0 || h.occ === h.ownerC || h.due !== S.day) continue;
+    const t = S.cit[h.occ];
+    const vr = (vacant().length - seekers()) / liveHouses().length;
+    h.rent = Math.max(rentFloor(), Math.round(h.rent * (vr < VACANCY ? 1 + k / 3 : 1 - k / 3)));
+    const cheaper = vacant().filter(v => v.rentAsk <= h.rent * MOVE_CHEAPER && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * condF(h)); continue; }
+    if (!payOut(t, h.rent)) { evict(h, true); continue; }
+    const ll = S.cit[h.ownerC]; ll.cash += h.rent; addInc(ll, h.rent); ll.rentIn += h.rent; t.rentPaid += h.rent;
+    h.due = S.day + LEASE_DAYS;
+  }
+  // 4. Mortgage payments: interest is the bank's income, principal goes back to its reserves.
+  //    Three missed payments and the bank forecloses and sells the house.
+  for (const l of S.loans) {
+    if (l.closed || l.due !== S.day) continue;
+    const c = S.cit[l.ci], h = S.houses[l.h];
+    l.due += 30;
+    if (payOut(c, l.pay)) {
+      const int = Math.round(l.bal * l.rate / 100 / 12), prin = Math.min(l.bal, l.pay - int);
+      bank.cash += l.pay - prin; bank.res += prin; l.bal -= prin; l.missed = 0;
+      if (l.bal <= 0) { l.closed = true; h.loan = null; }
+    } else if (++l.missed >= 3 && !h.fore) {
+      h.fore = true; S.foreclosures++; if (h.occ === l.ci) evict(h, true);
+      h.sale = { ask: Math.round(houseValue(h) * 0.95), since: S.day };
+    }
+  }
+  // 5. Savings interest, monthly, out of what the bank has earned.
+  if (S.day % 30 === 0 && P.saveRate > 0) for (const c of S.cit) {
+    const int = Math.min(Math.max(0, bank.cash), Math.floor(c.dep * P.saveRate / 100 / 12));
+    if (int > 0) { bank.cash -= int; bank.res += int; c.dep += int; addInc(c, int); }
+  }
+  // 6. Listings: long-empty rentals, owners short of cash, and the occasional landlord cashing out.
+  for (const h of liveHouses()) {
+    if (h.sale || h.ownerC < 0) continue;
+    const o = S.cit[h.ownerC];
+    if (h.occ < 0 && S.day - h.vacantSince >= LIST_VACANT_DAYS) list(h);
+    else if (o.cash + o.dep < 14 * essDay && h.occ !== h.ownerC) list(h);
+    else if (h.occ >= 0 && h.occ !== h.ownerC && rng() < SELL_CHANCE) list(h);
+  }
+  for (const c of S.cit) if (c.home >= 0 && c.cash + c.dep < 7 * essDay) {   // broke owner-occupier sells and rents
+    const h = S.houses[c.home]; if (h.ownerC === c.id - 1 && !h.sale && homesOf(c).length === 1) list(h, 0.97);
+  }
+  // Asking prices come down 2% for every week unsold; empty rentals' asks drop a third of the price step a week.
+  for (const h of liveHouses()) {
+    if (h.sale && S.day > h.sale.since && (S.day - h.sale.since) % 7 === 0) {
+      const forced = h.ownerF >= 0 || h.fore || (h.ownerC >= 0 && S.cit[h.ownerC].cash + S.cit[h.ownerC].dep < 14 * essDay);
+      if (forced || h.sale.ask * (1 - ASK_CUT) >= 0.85 * houseValue(h)) h.sale.ask = Math.round(h.sale.ask * (1 - ASK_CUT));
+      else if (S.day - h.sale.since > 180) h.sale = null;   // gave up selling
+    }
+    if (h.occ < 0 && h.ownerC >= 0 && S.day > h.vacantSince && (S.day - h.vacantSince) % 7 === 0) h.rentAsk = Math.max(rentFloor(), Math.round(h.rentAsk * (1 - k / 3)));
+  }
+  // 7. Buyers. Renters and the homeless buy to live in if the bank will lend (down payment,
+  //    payment under 35% of income, reserves) and owning costs at most 1.3x their rent.
+  //    Owners with lots of savings buy as landlords when the rent would earn 7%+ a year.
+  //    Two or more buyers for the same home bid it up.
+  let wanted = 0;
+  const bids = new Map();
+  const D = () => S.cit.reduce((a, c) => a + c.dep, 0);
+  for (const i of shuffledOrder(N_CIT, rng)) {
+    const c = S.cit[i], avail = c.cash + Math.min(c.dep, bank.res), cushion = 30 * essDay;
+    const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask);
+    const emptyFirst = listings.filter(h => h.occ < 0).concat(listings.filter(h => h.occ >= 0));   // buyers moving in prefer empty homes
+    const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
+    if (!ownsHome) {
+      const curRent = c.home >= 0 ? S.houses[c.home].rent : Infinity;
+      const ok = price => {
+        const own = Math.min(price, avail - cushion);
+        if (own < price * P.downPct / 100) return null;
+        const loan = price - Math.max(0, own), pay = loan > 0 ? mortgagePay(loan, P.mortRate) : 0;
+        if (loan > 0 && (pay > DTI * monthlyInc(c) || bank.res - loan < RESERVE * D())) return null;
+        if (pay + IND[REP].price * 100 > curRent * BUY_VS_RENT) return null;
+        return loan;
+      };
+      const h = emptyFirst.find(h => ok(h.sale.ask) != null);
+      if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: true }); }
+      else if (ok(S.mkt.price) != null) wanted++;
+    } else {
+      const h = listings.find(h => h.sale.ask <= avail - 60 * essDay && S.mkt.rent * condF(h) * 12 / h.sale.ask >= INVEST_YIELD);
+      if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: false }); }
+    }
+  }
+  for (const [hid, bs] of bids) {
+    const h = S.houses[hid]; if (!h.sale) continue;
+    const price = Math.round(h.sale.ask * Math.min(1.1, 1 + 0.02 * (bs.length - 1)));
+    for (const b of bs) {
+      const c = S.cit[b.i], avail = c.cash + Math.min(c.dep, bank.res), own = Math.min(price, avail - (b.moveIn ? 30 : 60) * essDay);
+      const loan = price - Math.max(0, own);
+      if (own < (b.moveIn ? price * P.downPct / 100 : price) || bank.res < loan || c.cash + loan + Math.min(c.dep, bank.res - loan) < price) continue;
+      if (loan > 0 && mortgagePay(loan, P.mortRate) > DTI * monthlyInc(c)) continue;
+      transfer(h, b.i, price, loan, b.moveIn); break;
+    }
+  }
+  // 8. Anyone without a home: move into a home they own, else rent the cheapest empty one they can pay for.
+  for (const c of S.cit) {
+    if (c.home >= 0) continue;
+    const mine = homesOf(c).find(h => h.occ < 0 && !h.fore);
+    if (mine) { if (mine.sale && mine.ownerC === c.id - 1 && !mine.fore) mine.sale = null; mine.occ = c.id - 1; c.home = mine.id; continue; }
+    const h = vacant().filter(h => h.rentAsk <= c.cash + Math.min(c.dep, bank.res)).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    if (!h) continue;
+    payOut(c, h.rentAsk); const ll = S.cit[h.ownerC]; ll.cash += h.rentAsk; addInc(ll, h.rentAsk); ll.rentIn += h.rentAsk; c.rentPaid += h.rentAsk;
+    h.occ = c.id - 1; h.rent = h.rentAsk; h.due = S.day + LEASE_DAYS; c.home = h.id;
+  }
+  // 9. Market rent = average current rent (at full condition). Builders: would-be buyers with
+  //    nothing to buy count as turned away; unsold homes for a month count as slow.
+  const leases = liveHouses().filter(h => h.occ >= 0 && h.occ !== h.ownerC && h.rent > 0);
+  if (leases.length) S.mkt.rent = Math.round(leases.reduce((a, h) => a + h.rent / condF(h), 0) / leases.length);
+  // Building pays when a worker's share of a house's price beats 1.2x the average wage.
+  let ws = 0, wn = 0;
+  for (const f of S.firms) if (!f.closed && f.weeklyWage != null && f.g !== B) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
+  const pays = wn > 0 && S.mkt.price * IND[B].per * 7 * (1 - P.ownerCut / 100) > 1.2 * ws / wn;
+  const tight = (vacant().length + liveHouses().filter(h => h.sale && h.occ < 0 && h.ownerF >= 0).length - seekers()) / liveHouses().length < VACANCY;
+  const builders = openFirms(B);
+  for (const f of builders) {
+    f.short = tight && (pays || wanted > 0 || seekers() > 0) ? 1 : 0; f.price = S.mkt.price / 100;
+    f.slow = !tight || liveHouses().some(h => h.ownerF === f.id && h.sale && S.day - h.sale.since > 30);
+  }
+  // Bank: one worker per 20 open loans, plus one.
+  const nLoans = S.loans.filter(l => !l.closed).length, bw = S.cit.filter(c => c.job === bank.id).length;
+  bank.short = Math.max(0, 1 + Math.floor(nLoans / 20) - bw); bank.price = P.mortRate; bank.stock = 0;
 }
 
 const cents = d => Math.max(1, Math.round(d * 100));
@@ -438,13 +705,21 @@ function tick() {
   // 1. Wants grow; some people fall sick.
   //    Extras (anything not essential) grow faster for people with more cash than they
   //    need, so savings get spent instead of piling up forever.
-  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + cents(indPrice(2));
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);   // groceries, power, a day's rent
   const slot = S.day % INC_DAYS;
   for (const c of S.cit) { c.inc -= c.incRing[slot]; c.incRing[slot] = 0; }   // income older than INC_DAYS drops out
+  const ownedCount = new Array(N_CIT).fill(0); for (const h of S.houses) if (!h.gone && h.ownerC >= 0) ownedCount[h.ownerC]++;
   for (const c of S.cit) {
     if (c.job >= 0) c.exp[indOf(c)]++; else c.idleDays++;
-    const rich = Math.min(RICH_CAP, Math.max(0.5, c.cash / Math.max(1, RICH_DAYS * essDay)));
+    const rich = Math.min(RICH_CAP, Math.max(0.5, (c.cash + c.dep) / Math.max(1, RICH_DAYS * essDay)));
     for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich));
+    const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
+    c.want[REP] = owned ? Math.min(200, c.want[REP] + REPAIR_RATE * owned * P.wantMult) : 0;
+    c.want[B] = c.home >= 0 ? 0 : 100;     // housing: met while they have a home
+    // Savings: keep about a month of living costs in pocket, bank the rest, top up from savings.
+    const keep = 30 * essDay + housingCost(c);
+    if (c.cash > 2 * keep) { const x = c.cash - keep; c.cash -= x; c.dep += x; S.firms[S.bank].res += x; }
+    else if (c.cash < keep && c.dep > 0) withdraw(c, Math.round(keep * 1.5) - c.cash);
     if (rng() < P.sick / 100) c.want[H] = Math.min(200, c.want[H] + 80);
   }
   // 2. Production, per business. Unsold stock spoils at its industry's rate: services lose
@@ -468,11 +743,11 @@ function tick() {
     // Daily budget: average income over the last INC_DAYS days, plus a small daily draw on
     // savings above a cushion of CUSHION_DAYS of essentials. People live mostly on what
     // they earn and keep a rainy-day fund instead of spending their savings down.
-    let budget = Math.min(c.cash, Math.floor(c.inc / INC_DAYS + Math.max(0, c.cash - CUSHION_DAYS * essDay) * DRAW));
+    let budget = Math.min(c.cash, Math.floor(c.inc / INC_DAYS + Math.max(0, c.cash + c.dep - CUSHION_DAYS * essDay) * DRAW));
     for (let pass = 0; pass < PASS_AT.length; pass++) {
       const order = gIdx.slice().sort((a, b) => c.want[b] * IND[b].w - c.want[a] * IND[a].w);
       for (const g of order) {
-        if (c.want[g] < PASS_AT[pass]) continue;
+        if (IND[g].shop === false || c.want[g] < PASS_AT[pass]) continue;
         let f = null;
         for (const x of byInd[g]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
         if (!f) { if (pass === 0) for (const x of byInd[g]) if (cents(x.price) <= c.cash) x.short++; continue; }
@@ -483,6 +758,7 @@ function tick() {
         c.cash -= p; budget -= p; c.spent += p; f.cash += p; f.totalSales += p; f.stock -= 1; f.sold++;
         c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF);
         if (g === EDU) { c.skill = Math.min(SKILL_CAP, c.skill + SKILL_PER_CLASS); c.classes++; }
+        if (g === REP) { const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (h) h.cond = Math.min(100, h.cond + REPAIR_PTS); }
         c.log.unshift({ day: S.day, g, p, f: f.id }); if (c.log.length > 40) c.log.pop();
       }
     }
@@ -491,10 +767,15 @@ function tick() {
     for (let g = 0; g < NG; g++) { num += IND[g].w * Math.min(100, Math.max(0, c.want[g])); den += IND[g].w; }
     c.wb = 0.85 * c.wb + 0.15 * (100 - num / den);
   }
+  // 3b. Housing market, rent, mortgages, savings.
+  housingDay(essDay);
   // 4. Each business sets its own price from its own day.
   const k = P.priceStep / 100;
   for (const f of S.firms) {
     if (f.closed) continue;
+    if (IND[f.g].shop === false) {   // builders price at market value; the bank at the mortgage rate
+      if (f.g === B && f.slow) f.slowDays++; else f.slowDays = 0;
+    } else {
     // Services can't stock up, so a price drops when 20%+ of today's capacity went unused;
     // goods that keep drop when more than a day's output sits unsold.
     const slow = f.stock >= 1 && f.stock > f.made * (IND[f.g].spoil >= 1 ? 0.2 : 1);
@@ -519,6 +800,7 @@ function tick() {
       if (f.dir < 0) f.price *= 1 - k;
     }
     f.price = Math.min(1e6, Math.max(0.01, f.price));
+    }
     // Layoffs: after enough slow days in a row, let the least productive worker go (keep at least one).
     if (P.layoffDays && f.slowDays >= P.layoffDays) {
       const staff = S.cit.filter(c => c.job === f.id);
@@ -535,7 +817,10 @@ function tick() {
       if (f.closed) continue;
       const staff = S.cit.filter(c => c.job === f.id);
       if (!staff.length) { f.payPerWorker = null; f.weeklyWage = null; continue; }   // dormant: nothing paid out
-      const payout = Math.floor(f.cash * (1 - P.buffer / 100));
+      // Builders get paid in lumps when a house sells, so they pay out the value of what
+      // their workers built this period (as far as their cash goes), not the whole sale.
+      const payout = f.g === B ? Math.floor(Math.min(f.cash * (1 - P.buffer / 100), staff.reduce((a, c) => a + S.mkt.price * IND[B].per * eff(c, B), 0) * P.payday))
+        : Math.floor(f.cash * (1 - P.buffer / 100));
       const div = Math.floor(payout * P.ownerCut / 100), wages = payout - div;
       payOwners(f, div);
       const totSkill = staff.reduce((s, c) => s + eff(c, f.g), 0);
@@ -558,6 +843,7 @@ function tick() {
     const g = f.g;
     // Nobody works here: a joiner would get the cash on hand plus a week of their own
     // output at today's price if people are being turned away.
+    if (counts[f.id] === 0 && g === B) return S.mkt.price * IND[B].per * eff(c, g) * 7 * (1 - P.ownerCut / 100);   // a worker's share of the homes they'd build
     if (counts[f.id] === 0) return (f.cash + (f.short > 0 ? IND[g].per * eff(c, g) * cents(f.price) * 7 : 0)) * (1 - P.buffer / 100) * (1 - P.ownerCut / 100) * 7 / P.payday;
     if (f.weeklyWage == null) return null;
     return f.weeklyWage * eff(c, g) / (effSum[f.id] / counts[f.id]);   // pay is split by productivity
@@ -609,7 +895,7 @@ function tick() {
     const c = candidates[0];
     if (c) {
       let g = -1;
-      for (let x = 0; x < NG; x++) if ((turned[x] > 0 || topPay[x] > avgWage * ENTRY_PAY) && openFirms(x).length < MAX_FIRMS && (g < 0 || topPay[x] > topPay[g])) g = x;
+      for (let x = 0; x < NG; x++) if (x !== BANK && (turned[x] > 0 || topPay[x] > avgWage * ENTRY_PAY) && openFirms(x).length < MAX_FIRMS && (g < 0 || topPay[x] > topPay[g])) g = x;
       if (g >= 0) {
         const cheapest = Math.min(...openFirms(g).map(f => f.price));   // undercut the cheapest to win customers
         const fi = addFirm(newFirm(g, `${c.name}'s ${IND[g].ind}`, cheapest * UNDERCUT, c.id, S.day));
@@ -626,6 +912,7 @@ function tick() {
   for (const f of S.firms) {
     if (f.closed || S.cit.some(c => c.job === f.id) || openFirms(f.g).length < 2) continue;
     if (f.cash > 0) payOwners(f, f.cash);
+    for (const h of S.houses) if (h.ownerF === f.id) { h.ownerF = -1; h.ownerC = f.owners[0].ci; }
     f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
     for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
   }
@@ -635,7 +922,10 @@ function tick() {
 
 // A citizen's stake in the cash their businesses are holding, and cash plus that stake.
 function shareValue(c) { let v = 0; for (const h of c.hold) v += S.firms[h.f].cash * h.shares / SHARES; return v; }
-function netWorth(c) { return c.cash + shareValue(c); }
+function homeValue(c) { return homesOf(c).reduce((a, h) => a + houseValue(h), 0); }
+// Money they hold or are owed (cash, savings, shares) minus what they owe the bank.
+function finWorth(c) { return c.cash + c.dep + shareValue(c) - loanOf(c); }
+function netWorth(c) { return finWorth(c) + homeValue(c); }
 function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares - a.shares).map(h => `${S.firms[h.f].name} ${h.shares}%`).join(", ") : null; }
 
 function gini(vals) {
@@ -650,7 +940,7 @@ function recordHistory() {
   h.unemp.push(S.cit.filter(c => c.job < 0).length);
   h.firms.push(openFirms().length);
   for (let g = 0; g < NG; g++) {
-    h.price[g].push(indPrice(g)); h.workers[g].push(counts[g]);
+    h.price[g].push(g === B ? S.mkt.price / 100 : g === BANK ? params.mortRate : indPrice(g)); h.workers[g].push(counts[g]);
     // Industry wage: weekly wage per worker averaged over its businesses' workers.
     let s = 0, n = 0;
     for (const f of openFirms(g)) { const w = S.cit.filter(c => c.job === f.id).length; if (f.weeklyWage != null && w) { s += f.weeklyWage * w; n += w; } }
@@ -658,6 +948,9 @@ function recordHistory() {
   }
   const cc = S.cit.reduce((s, c) => s + c.cash, 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);
   h.citCash.push(cc); h.firmCash.push(fc);
+  h.deps.push(S.cit.reduce((s, c) => s + c.dep, 0)); h.vault.push(S.firms[S.bank].res);
+  h.rent.push(S.mkt.rent / 100); h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
+  h.own.push(S.cit.filter(c => homeStatus(c) === "Owns").length); h.homeless.push(S.cit.filter(c => c.home < 0).length);
   h.gini.push(gini(S.cit.map(netWorth)));
   h.wb.push(S.cit.reduce((s, c) => s + c.wb, 0) / N_CIT);
 }
@@ -666,7 +959,7 @@ function workerCounts() { const a = new Array(NG).fill(0); for (const c of S.cit
 function topWant(c) {
   let best = -1, bv = 0;
   for (let g = 0; g < NG; g++) { const v = c.want[g] * IND[g].w; if (c.want[g] >= BUY_AT && v > bv) { bv = v; best = g; } }
-  return best < 0 ? null : IND[best].good;
+  return best < 0 ? null : IND[best].wantLabel || IND[best].good;
 }
 
 /* =============================================================================
@@ -763,7 +1056,7 @@ updateSettingsBtn();
    CANVAS CHART HELPERS
    ========================================================================== */
 const CSSV = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const COL = { s1: CSSV("--s1"), s2: CSSV("--s2"), grid: CSSV("--grid"), axis: CSSV("--axis"), text: CSSV("--text"), muted: CSSV("--muted") };
+const COL = { s1: CSSV("--s1"), s2: CSSV("--s2"), s3: CSSV("--s3"), grid: CSSV("--grid"), axis: CSSV("--axis"), text: CSSV("--text"), muted: CSSV("--muted") };
 const FONT = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 const FONT_B = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
@@ -814,31 +1107,40 @@ function line(ctx, data, i0, i1, px, py, color, width = 2) {
 }
 const ui = { priceMode: lsGet("econ.priceMode") || "usd", range: lsGet("econ.range") || "all", hoverDay: null, hist: null, bars: {} };
 
-/* ---- Prices: small multiples, one panel per industry ---- */
+/* ---- Prices: small multiples, one panel per good, plus home price, rent and their ratio ---- */
 const cvPrices = document.getElementById("cvPrices");
 let pricePanels = [];
+const PANELS = [0, 1, 3, 4, 5, 6, 7, 8, 9, REP].map(g => ({ label: IND[g].good, data: () => S.hist.price[g], base: () => IND[g].price, fmt: v => fmtUSD(v), axis: shortUSD }))
+  .concat([
+    { label: "Home price", data: () => S.hist.price[B], base: () => IND[B].price, fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
+    { label: "Rent per month", data: () => S.hist.rent, base: () => START_RENT / 100, fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Average monthly rent on current leases, for a home in full repair." },
+    { label: "Price ÷ yearly rent", data: () => S.hist.ratio, base: () => S.hist.ratio[0], fmt: v => v.toFixed(1) + " yrs", axis: t => String(t), tip: "Home price divided by a year's rent: how many years of rent it takes to buy. The US runs about 15-20." },
+  ]);
 function drawPrices() {
   const { ctx, w, h } = prep(cvPrices);
-  const cols = 5, rows = 2, gx = 12, gy = 10;
-  const pw = (w - gx * (cols - 1)) / cols, ph = (h - gy) / rows;
+  const cols = 5, rows = Math.ceil(PANELS.length / cols), gx = 12, gy = 8;
+  const pw = (w - gx * (cols - 1)) / cols, ph = (h - gy * (rows - 1)) / rows;
   const len = S.hist.citCash.length, [i0, i1] = rangeIdx(len);
   const pct = ui.priceMode === "pct";
-  const val = (g, i) => pct ? S.hist.price[g][i] / IND[g].price * 100 : S.hist.price[g][i];
+  const series = PANELS.map(P => P.data()), bases = PANELS.map(P => P.base());
+  const val = (g, i) => pct ? series[g][i] / bases[g] * 100 : series[g][i];
   let sharedMin = Infinity, sharedMax = -Infinity;
-  if (pct) for (let g = 0; g < NG; g++) for (let i = i0; i <= i1; i++) { const v = val(g, i); if (v < sharedMin) sharedMin = v; if (v > sharedMax) sharedMax = v; }
+  if (pct) for (let g = 0; g < PANELS.length; g++) for (let i = i0; i <= i1; i++) { const v = val(g, i); if (v < sharedMin) sharedMin = v; if (v > sharedMax) sharedMax = v; }
   pricePanels = [];
-  for (let g = 0; g < NG; g++) {
+  for (let g = 0; g < PANELS.length; g++) {
     const x = (g % cols) * (pw + gx), y = Math.floor(g / cols) * (ph + gy);
-    const bottomRow = g >= cols * (rows - 1);
-    const area = { x0: x + 30, x1: x + pw - 4, y0: y + 38, y1: y + ph - (bottomRow ? 16 : 4) };
+    const bottomRow = g + cols >= PANELS.length;
     let mn = sharedMin, mx = sharedMax;
     if (!pct) { mn = Infinity; mx = -Infinity; for (let i = i0; i <= i1; i++) { const v = val(g, i); if (v < mn) mn = v; if (v > mx) mx = v; } mn = Math.min(mn, 0); }
     if (mx - mn < 1e-9) { mx = mn + (pct ? 10 : Math.max(0.5, mx * 0.2)); }
-    const vTxt = pct ? Math.round(val(g, i1)) + "%" : fmtUSD(S.hist.price[g][i1]);
+    ctx.font = FONT;
+    const axW = Math.max(...niceTicks(mn, mx, 3).ticks.map(t => ctx.measureText(pct ? t + "%" : PANELS[g].axis(t)).width));
+    const area = { x0: x + Math.max(26, axW + 6), x1: x + pw - 4, y0: y + 36, y1: y + ph - (bottomRow ? 14 : 3) };
+    const vTxt = pct ? Math.round(val(g, i1)) + "%" : PANELS[g].fmt(series[g][i1]);
     ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.font = FONT;
-    ctx.fillText(fitText(ctx, IND[g].good, pw - 2), x, y + 6);
+    ctx.fillText(fitText(ctx, PANELS[g].label, pw - 2), x, y + 6);
     ctx.font = FONT_B; ctx.fillStyle = COL.text; ctx.fillText(vTxt, x, y + 20); ctx.font = FONT;
-    const py = yAxis(ctx, area, mn, mx, pct ? (t => t + "%") : (t => shortUSD(t)), 3);
+    const py = yAxis(ctx, area, mn, mx, pct ? (t => t + "%") : PANELS[g].axis, 3);
     const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
     if (pct) { ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); const y100 = Math.round(py(100)) + .5; ctx.beginPath(); ctx.moveTo(area.x0, y100); ctx.lineTo(area.x1, y100); ctx.stroke(); ctx.setLineDash([]); }
     if (bottomRow) {
@@ -846,7 +1148,7 @@ function drawPrices() {
       ctx.fillStyle = COL.muted; ctx.textAlign = "right"; ctx.fillText(endTxt, area.x1, area.y1 + 9);
       if (ctx.measureText(startTxt + endTxt).width + 12 < area.x1 - area.x0) { ctx.textAlign = "left"; ctx.fillText(startTxt, area.x0, area.y1 + 9); }
     }
-    line(ctx, S.hist.price[g].map((_, i) => val(g, i)), i0, i1, px, py, COL.s1);
+    line(ctx, series[g].map((_, i) => val(g, i)), i0, i1, px, py, COL.s1);
     if (ui.hoverDay != null && ui.hoverDay >= i0 && ui.hoverDay <= i1) {
       const hx = Math.round(px(ui.hoverDay)) + .5;
       ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
@@ -863,8 +1165,8 @@ cvPrices.addEventListener("mousemove", e => {
   if (!p) { ui.hoverDay = null; hideChartTip(); drawPrices(); return; }
   const f = Math.min(1, Math.max(0, (mx - p.area.x0) / (p.area.x1 - p.area.x0)));
   const day = Math.round(p.i0 + f * (p.i1 - p.i0)); ui.hoverDay = day;
-  const v = S.hist.price[p.g][day], ch = (v / IND[p.g].price - 1) * 100;
-  showChartTip(`<b>${esc(IND[p.g].good)}</b> · day ${day}<br>${fmtUSD(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>`, e.clientX, e.clientY);
+  const P = PANELS[p.g], v = P.data()[day], ch = (v / P.base() - 1) * 100;
+  showChartTip(`<b>${esc(P.label)}</b> · day ${day}<br>${P.fmt(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>${P.tip ? `<br><span style="opacity:.7">${esc(P.tip)}</span>` : ""}`, e.clientX, e.clientY);
   drawPrices();
 });
 cvPrices.addEventListener("mouseleave", () => { ui.hoverDay = null; hideChartTip(); drawPrices(); });
@@ -887,25 +1189,26 @@ function drawMoney() {
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
   const cc = smooth(S.hist.citCash, params.payday).map(v => v / 100), fc = smooth(S.hist.firmCash, params.payday).map(v => v / 100);
-  line(ctx, fc, i0, i1, px, py, COL.s2); line(ctx, cc, i0, i1, px, py, COL.s1);
-  // direct labels at line ends (nudged apart if they collide)
-  let yc = py(cc[i1]), yf = py(fc[i1]);
-  if (Math.abs(yc - yf) < 13) { const mid = (yc + yf) / 2, s = yc < yf ? -1 : 1; yc = mid + s * 7; yf = mid - s * 7; }
+  const vc = smooth(S.hist.vault, params.payday).map(v => v / 100);
+  line(ctx, vc, i0, i1, px, py, COL.s3); line(ctx, fc, i0, i1, px, py, COL.s2); line(ctx, cc, i0, i1, px, py, COL.s1);
+  // direct labels at line ends, nudged apart so they never overlap
+  const labs = [[cc[i1], py(cc[i1])], [fc[i1], py(fc[i1])], [vc[i1], py(vc[i1])]].sort((a, b) => a[1] - b[1]);
+  for (let j = 1; j < labs.length; j++) if (labs[j][1] - labs[j - 1][1] < 13) labs[j][1] = labs[j - 1][1] + 13;
   ctx.textAlign = "left"; ctx.fillStyle = COL.text;
-  ctx.fillText(shortUSD(cc[i1]), area.x1 + 6, yc); ctx.fillText(shortUSD(fc[i1]), area.x1 + 6, yf);
+  for (const [v, y] of labs) ctx.fillText(shortUSD(v), area.x1 + 6, Math.min(y, area.y1 + 4));
   if (ui.hoverMoney != null) {
     const d = ui.hoverMoney, hx = Math.round(px(d)) + .5;
     ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
-    for (const [arr, col] of [[cc, COL.s1], [fc, COL.s2]]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
+    for (const [arr, col] of [[cc, COL.s1], [fc, COL.s2], [vc, COL.s3]]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
   }
-  moneyGeom = { area, i0, i1, cc, fc };
+  moneyGeom = { area, i0, i1, cc, fc, vc };
 }
 cvMoney.addEventListener("mousemove", e => {
   if (!moneyGeom) return;
   const r = cvMoney.getBoundingClientRect(), mx = e.clientX - r.left, a = moneyGeom.area;
   const f = Math.min(1, Math.max(0, (mx - a.x0) / (a.x1 - a.x0)));
   const d = Math.round(moneyGeom.i0 + f * (moneyGeom.i1 - moneyGeom.i0)); ui.hoverMoney = d;
-  showChartTip(`Day ${d} <span style="opacity:.7">(pay-period average)</span><br><span class="sw" style="background:${COL.s1}"></span>Citizens ${fmtUSD(moneyGeom.cc[d])}<br><span class="sw" style="background:${COL.s2}"></span>Businesses ${fmtUSD(moneyGeom.fc[d])}`, e.clientX, e.clientY);
+  showChartTip(`Day ${d} <span style="opacity:.7">(pay-period average)</span><br><span class="sw" style="background:${COL.s1}"></span>Citizens ${fmtUSD(moneyGeom.cc[d])}<br><span class="sw" style="background:${COL.s2}"></span>Businesses ${fmtUSD(moneyGeom.fc[d])}<br><span class="sw" style="background:${COL.s3}"></span>Bank vault ${fmtUSD(moneyGeom.vc[d])}`, e.clientX, e.clientY);
   drawMoney();
 });
 cvMoney.addEventListener("mouseleave", () => { ui.hoverMoney = null; hideChartTip(); drawMoney(); });
@@ -924,7 +1227,7 @@ cvHist.addEventListener("mousemove", e => {
   ui.bars.rich = hit ? hit.g : null;
   if (hit) {
     const c = richest[hit.g];
-    showChartTip(`<b>${esc(c.name)}</b> · ${esc(IND[c.job].ind)}<br>Net worth ${fmtC(netWorth(c))}<br>Cash ${fmtC(c.cash)} · shares ${fmtC(shareValue(c))}${c.hold.length ? "<br>Owns " + esc(ownsText(c)) : ""}<br>Click for details`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(c.name)}</b> · ${c.job < 0 ? "Unemployed" : esc(IND[indOf(c)].ind)}<br>Net worth ${fmtC(netWorth(c))}<br>Cash ${fmtC(c.cash)} · savings ${fmtC(c.dep)} · shares ${fmtC(shareValue(c))}<br>Homes ${homesOf(c).length} worth ${fmtC(homeValue(c))}${loanOf(c) ? " · owes " + fmtC(loanOf(c)) : ""}${c.hold.length ? "<br>Owns " + esc(ownsText(c)) : ""}<br>Click for details`, e.clientX, e.clientY);
     cvHist.style.cursor = "pointer";
   } else { hideChartTip(); cvHist.style.cursor = ""; }
   drawHist();
@@ -940,7 +1243,13 @@ function drawBars(cv, key, values, fmt, axisFmt, color, labels = IND.map(g => g.
   const { hi, ticks } = niceTicks(0, max, 3);
   const px = v => area.x0 + v / hi * (area.x1 - area.x0);
   ctx.lineWidth = 1; ctx.fillStyle = COL.muted;
-  for (const t of ticks) { const x = Math.round(px(t)) + .5; ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(x, area.y0); ctx.lineTo(x, area.y1); ctx.stroke(); ctx.textAlign = t === 0 ? "left" : "center"; ctx.fillText(axisFmt(t), Math.min(x, area.x1 - 10), area.y1 + 9); }
+  let lastR = -Infinity;   // skip a tick label that would overlap the one before it
+  for (const t of ticks) {
+    const x = Math.round(px(t)) + .5; ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(x, area.y0); ctx.lineTo(x, area.y1); ctx.stroke();
+    const txt = axisFmt(t), tw = ctx.measureText(txt).width, cx = Math.min(x, area.x1 - 10), left = t === 0 ? cx : cx - tw / 2;
+    if (left < lastR + 6) continue;
+    ctx.textAlign = t === 0 ? "left" : "center"; ctx.fillText(txt, cx, area.y1 + 9); lastR = left + tw;
+  }
   const rh = (area.y1 - area.y0) / values.length, bh = Math.max(3, Math.min(14, rh - 4));
   const maxI = values.indexOf(Math.max(...values.map(v => v ?? -1)));
   const hov = ui.bars[key];
@@ -1267,14 +1576,14 @@ const tInd = new DataTable({
     { id: "ind",     label: "Industry",            type: "text", w: 100, get: r => r.g.ind, tip: "The part of the economy it's in. Shoppers buy from the cheapest business in an industry that has stock." },
     { id: "good",    label: "Makes",               type: "text", w: 108, get: r => r.g.good, tip: "The good it produces and sells to citizens." },
     { id: "kind",    label: "Kind",                type: "text", w: 82,  get: r => r.g.kind, tip: "How much citizens prioritize it. Essentials come first; extras are bought only if cash is left for essentials until payday." },
-    { id: "price",   label: "Price",               type: "num",  w: 70,  get: r => r.f.price, fmt: v => fmtUSD(v), tip: "This business's price for one unit today." },
+    { id: "price",   label: "Price",               type: "num",  w: 70,  get: r => r.f.price, fmt: (v, r) => r.f.g === BANK ? v + "%/yr" : fmtUSD(v, r.f.g === B ? 0 : 2), tip: "This business's price for one unit today. Builders sell homes at market value; the bank's price is its mortgage rate." },
     { id: "pvi",     label: "Price vs industry",   type: "num",  w: 74,  get: r => (r.f.price / indPrice(r.f.g) - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far its price is from its industry's average today. Cheapest sells first." },
     { id: "workers", label: "Workers",             type: "num",  w: 70,  get: r => bizCount(r.f), drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
     { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's wages divided by the workers, scaled to a 7-day week. Blank until its first payday." },
     { id: "founded", label: "Opened on day",       type: "num",  w: 66,  get: r => r.f.founded, tip: "Day it opened. Founding businesses opened on day 0." },
     { id: "founder", label: "Founder",             type: "text", w: 90,  get: r => r.f.founder ? S.cit[r.f.founder - 1].name : null, tip: "Who started it. Blank for founding businesses." },
     { id: "stock",   label: "Stock",               type: "num",  w: 60,  get: r => Math.floor(r.f.stock), fmt: v => fmtNum(v), tip: "Units made but not yet sold." },
-    { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Housing and power are sold by the day, so they count as services. Clothing and household goods barely spoil." },
+    { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Power is sold by the day, so it counts as a service. Clothing and household goods barely spoil." },
     { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: the sum of each worker's productivity × output per worker." },
     { id: "sold",    label: "Sold today",          type: "num",  w: 60,  get: r => r.f.sold, tip: "Units bought today." },
     { id: "short",   label: "Turned away today",   type: "num",  w: 72,  get: r => r.f.short, tip: "Shoppers who could have paid but found every business in the industry sold out. Any at all pushes its price up tomorrow." },
@@ -1305,13 +1614,18 @@ const tCit = new DataTable({
     { id: "founded",  label: "Businesses started", type: "num", w: 70, get: c => c.founded, tip: "Businesses they've opened themselves after a stretch of low pay." },
     { id: "idle",     label: "Days unemployed", type: "num", w: 74,  get: c => c.job < 0 ? c.idleDays : null, tip: "How long they've been out of work this time. Blank if they have a job." },
     { id: "laid",     label: "Times laid off", type: "num",  w: 62,  get: c => c.laidOff, tip: "How many times an industry has let them go." },
-    { id: "cash",     label: "Cash",           type: "num",  w: 78,  get: c => c.cash / 100, fmt: v => fmtUSD(v), tip: "Money in their pocket right now." },
+    { id: "home",     label: "Home",           type: "text", w: 74,  get: c => homeStatus(c), tip: "Owns the home they live in, rents it, or has none." },
+    { id: "nhomes",   label: "Homes owned",    type: "num",  w: 62,  get: c => homesOf(c).length, tip: "Homes they own, including ones they rent out." },
+    { id: "hcost",    label: "Rent or mortgage", type: "num", w: 80, get: c => c.home < 0 ? null : housingCost(c) / 100, fmt: v => fmtUSD(v, 0), tip: "What they pay each month for the home they live in. Zero for owners with no mortgage." },
+    { id: "cash",     label: "Cash",           type: "num",  w: 78,  get: c => c.cash / 100, fmt: v => fmtUSD(v), tip: "Money in their pocket right now. About a month of living costs; the rest goes in the bank." },
+    { id: "dep",      label: "Savings",        type: "num",  w: 82,  get: c => c.dep / 100, fmt: v => fmtUSD(v), tip: "Money in the bank, earning the savings rate." },
+    { id: "debt",     label: "Mortgage left",  type: "num",  w: 84,  get: c => loanOf(c) ? loanOf(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What they still owe the bank. Blank if nothing." },
+    { id: "hval",     label: "Homes value",    type: "num",  w: 86,  get: c => homesOf(c).length ? homeValue(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Market value of the homes they own." },
     { id: "shares",   label: "Shares value",   type: "num",  w: 78,  get: c => c.hold.length ? shareValue(c) / 100 : null, fmt: v => fmtUSD(v), tip: "Their stake in the cash their industries are holding right now. Blank if they own nothing." },
-    { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v), tip: "Cash plus shares value." },
+    { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v, 0), tip: "Cash, savings, shares and homes, minus mortgage owed." },
     { id: "owns",     label: "Owns",           type: "text", w: 130, get: c => ownsText(c), tip: "Businesses they own a stake in, with the share of each they own." },
     { id: "pay",      label: "Last paycheck",  type: "num",  w: 76,  get: c => c.lastPay == null ? null : c.lastPay / 100, fmt: v => fmtUSD(v), tip: "What they got on the most recent payday. Blank before their first one." },
-    { id: "skill",    label: "Skill",          type: "num",  w: 52,  get: c => c.skill, fmt: v => v.toFixed(2) + "×", tip: "Education. Starts at 1×; each class adds 0.02×, up to 2×. Counts in every industry." },
-    { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => c.job < 0 ? null : eff(c, indOf(c)), fmt: v => v.toFixed(2) + "×", tip: "Skill × the experience bonus in their current job. Sets their output and their share of wages, and who gets hired first." },
+    { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => c.job < 0 ? c.skill / (1 + params.expBonus / 100) : eff(c, indOf(c)), fmt: v => v.toFixed(2) + "×", tip: "Goes up with education (each class +0.02×) and with experience in their current industry (full after a year). Sets their output, their share of wages, and who gets hired first. For the unemployed: what they'd bring to a new industry." },
     { id: "expd",     label: "Days in this industry", type: "num", w: 74, get: c => c.job < 0 ? null : c.exp[indOf(c)], tip: "Days of experience in their current industry, including earlier stints. The bonus is full after 365." },
     { id: "denied",   label: "Turned down",    type: "num",  w: 60,  get: c => c.turnedDown, tip: "Applications rejected because the industry wasn't hiring or picked someone more productive." },
     { id: "wb",       label: "Wellbeing",      type: "num",  w: 70,  get: c => c.wb, fmt: v => fmtNum(v), tip: "0 to 100. High when their wants are met, especially essentials." },
@@ -1327,30 +1641,136 @@ const tCit = new DataTable({
   onRender: () => updateToolbar(),
 });
 
+/* ---- Homes table ---- */
+const STREETS = ["Oak", "Maple", "Pine", "Cedar", "Elm", "Birch", "Ash", "Willow", "Spruce", "Aspen", "Hickory", "Juniper"];
+const address = h => `${(h.x + 1) * 10 + 100} ${STREETS[h.y % STREETS.length]} St`;
+function houseStatus(h) {
+  if (h.sale) return h.fore ? "Foreclosed, for sale" : h.ownerF >= 0 ? "New, for sale" : "For sale";
+  if (h.occ < 0) return "Empty";
+  return h.occ === h.ownerC ? "Owner lives here" : "Rented";
+}
+const ownerName = h => h.ownerF >= 0 ? S.firms[h.ownerF].name : h.ownerC >= 0 ? S.cit[h.ownerC].name : null;
+const tHome = new DataTable({
+  key: "home", el: document.getElementById("hostHome"), rowKey: h => h.id,
+  defaultSort: { id: "id", dir: "asc" }, getRows: () => liveHouses(),
+  columns: [
+    { id: "id",     label: "#",              type: "num",  w: 40,  get: h => h.id + 1, tip: "Home number." },
+    { id: "addr",   label: "Address",        type: "text", w: 110, get: h => address(h), tip: "Where it sits on the map." },
+    { id: "status", label: "Status",         type: "text", w: 120, get: h => houseStatus(h), tip: "For sale, rented, lived in by its owner, or empty." },
+    { id: "owner",  label: "Owner",          type: "text", w: 120, get: h => ownerName(h), drill: h => h.ownerC >= 0 && (setTab("cit"), openDetail(h.ownerC + 1)), tip: "Who owns it. A builder owns a new home until it sells. Click to open the owner." },
+    { id: "occ",    label: "Lives here",     type: "text", w: 90,  get: h => h.occ >= 0 ? S.cit[h.occ].name : null, drill: h => h.occ >= 0 && (setTab("cit"), openDetail(h.occ + 1)), tip: "Who lives in it. Blank if empty. Click to open them." },
+    { id: "value",  label: "Value",          type: "num",  w: 84,  get: h => houseValue(h) / 100, fmt: v => fmtUSD(v, 0), tip: "Market value: recent sale prices, scaled by its condition." },
+    { id: "ask",    label: "Asking price",   type: "num",  w: 84,  get: h => h.sale ? h.sale.ask / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What the seller wants. Starts 5% over value and drops 2% each week unsold." },
+    { id: "rent",   label: "Rent per month", type: "num",  w: 76,  get: h => h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 100 : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk / 100 : null, fmt: v => fmtUSD(v, 0), tip: "The tenant's rent, or the asking rent if it's empty. Blank if the owner lives there." },
+    { id: "ratio",  label: "Price ÷ yearly rent", type: "num", w: 80, get: h => { const r = h.occ >= 0 && h.occ !== h.ownerC ? h.rent : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk : S.mkt.rent * condF(h); return r ? houseValue(h) / (r * 12) : null; }, fmt: v => v.toFixed(1), tip: "Value divided by a year of its rent (market rent if the owner lives there): years of rent to buy it." },
+    { id: "cond",   label: "Condition",      type: "num",  w: 70,  get: h => h.cond, fmt: v => fmtNum(v), tip: "0 to 100. Drops about 12 a year; each repair adds 1. A home at 0 is torn down. Half value at 0, full at 100." },
+    { id: "loan",   label: "Mortgage left",  type: "num",  w: 84,  get: h => h.loan != null ? S.loans[h.loan].bal / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What its owner still owes the bank on it." },
+    { id: "lsale",  label: "Last sold for",  type: "num",  w: 84,  get: h => h.lastSale != null ? h.lastSale / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Price at its most recent sale. Blank if never sold." },
+    { id: "lday",   label: "Last sold on day", type: "num", w: 70, get: h => h.lastSaleDay, tip: "Day of its most recent sale." },
+    { id: "built",  label: "Built on day",   type: "num",  w: 64,  get: h => h.built, tip: "Day it was built. 0 for homes there at the start." },
+  ],
+  rowMenu: h => [{ label: "Open owner", run: () => { if (h.ownerC >= 0) { setTab("cit"); openDetail(h.ownerC + 1); } } }, { label: "Copy address", run: () => navigator.clipboard?.writeText(address(h)) }],
+  onRowClick: h => { const ci = h.occ >= 0 ? h.occ : h.ownerC; if (ci >= 0) { setTab("cit"); openDetail(ci + 1); } },
+  onRender: () => updateToolbar(),
+});
+
+/* ---- Map: a top-down street map with a price tag on every home ---- */
+const cvMap = document.getElementById("cvMap");
+ui.mapLabel = lsGet("econ.mapLabel") || "value";
+let mapGeom = [];
+const MAP_COL = { sale: "#d92d5b", rent: "#2a78d6", own: "#3f4a5c", empty: "#b9c0cc" };
+const kUSD = c => { const d = c / 100; return d >= 1e6 ? "$" + (d / 1e6).toFixed(1) + "M" : d >= 1000 ? "$" + Math.round(d / 1000) + "K" : "$" + Math.round(d); };
+function drawMap() {
+  if (tab !== "map") return;
+  const { ctx, w, h } = prep(cvMap);
+  const road = 14, avenueEvery = 4;
+  const nAve = Math.floor((MAP_W - 1) / avenueEvery);
+  const cw = (w - road - nAve * road) / MAP_W, rowH = (h - 4) / MAP_H;
+  // land, blocks, roads
+  ctx.fillStyle = "#e9efe3"; ctx.fillRect(0, 0, w, h);
+  const xOf = x => road / 2 + x * cw + Math.floor(x / avenueEvery) * road;
+  for (let y = 0; y < MAP_H; y++) { const ry = y * rowH + rowH - 4; ctx.fillStyle = "#fbfbf8"; ctx.fillRect(0, ry, w, 7); }
+  for (let a = 1; a <= nAve; a++) { const ax = xOf(a * avenueEvery) - road; ctx.fillStyle = "#fbfbf8"; ctx.fillRect(ax, 0, road, h); }
+  ctx.strokeStyle = "#dfe3d6"; ctx.lineWidth = 1;
+  for (let y = 0; y < MAP_H; y++) { const ry = Math.round(y * rowH + rowH - 4) + .5; ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(w, ry); ctx.stroke(); }
+  // street names on the avenues' left
+  ctx.font = '9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = "#9aa3b2"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  for (let y = 0; y < MAP_H; y++) ctx.fillText(STREETS[y % STREETS.length] + " St", 3, y * rowH + rowH - 0.5);
+  mapGeom = [];
+  const font = '600 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+  ctx.font = font; ctx.textAlign = "center";
+  let shown = 0;
+  for (const hs of liveHouses()) {
+    const cx = xOf(hs.x) + cw / 2, cy = hs.y * rowH + rowH / 2 - 4;
+    const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
+    const amount = ui.mapLabel === "rent"
+      ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * condF(hs))
+      : (hs.sale ? hs.sale.ask : houseValue(hs));
+    const txt = kUSD(amount) + (ui.mapLabel === "rent" ? "/mo" : "");
+    const tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
+    const hov = ui.mapHover === hs.id;
+    // little house footprint under the tag
+    ctx.fillStyle = "#d8dccf"; ctx.fillRect(cx - cw * 0.32, cy - rowH * 0.32, cw * 0.64, rowH * 0.5);
+    ctx.fillStyle = hov ? "#111827" : MAP_COL[st];
+    ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 8); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 4, cy + th / 2 - 1); ctx.lineTo(cx + 4, cy + th / 2 - 1); ctx.lineTo(cx, cy + th / 2 + 4); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillText(fitText(ctx, txt, tw - 4), cx, cy + 0.5);
+    mapGeom.push({ id: hs.id, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
+    shown++;
+  }
+  ctx.textBaseline = "alphabetic";
+  const forSale = liveHouses().filter(x => x.sale).length;
+  document.getElementById("mapCount").textContent = `${shown} homes · ${forSale} for sale`;
+}
+cvMap.addEventListener("mousemove", e => {
+  const r = cvMap.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const hit = mapGeom.find(g => mx >= g.x0 && mx < g.x1 && my >= g.y0 && my < g.y1);
+  ui.mapHover = hit ? hit.id : null;
+  if (hit) {
+    const h = S.houses[hit.id];
+    const rentTxt = h.occ >= 0 && h.occ !== h.ownerC ? `Rent ${fmtC(h.rent, 0)}/mo` : h.occ < 0 && h.ownerC >= 0 ? `Asking rent ${fmtC(h.rentAsk, 0)}/mo` : "";
+    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}${rentTxt ? "<br>" + rentTxt : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
+    cvMap.style.cursor = "pointer";
+  } else { hideChartTip(); cvMap.style.cursor = ""; }
+  drawMap();
+});
+cvMap.addEventListener("mouseleave", () => { ui.mapHover = null; hideChartTip(); drawMap(); });
+cvMap.addEventListener("click", () => { if (ui.mapHover == null) return; const h = S.houses[ui.mapHover]; const ci = h.occ >= 0 ? h.occ : h.ownerC; if (ci >= 0) { hideChartTip(); setTab("cit"); openDetail(ci + 1); } });
+{
+  const seg = document.getElementById("segMapLabel");
+  const sync = () => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === ui.mapLabel));
+  seg.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; ui.mapLabel = b.dataset.v; lsSet("econ.mapLabel", ui.mapLabel); sync(); drawMap(); });
+  sync();
+}
+
 let tab = lsGet("econ.tab") || "ind";
-const activeTable = () => tab === "ind" ? tInd : tCit;
+const TABLES = { ind: tInd, cit: tCit, home: tHome };
+const activeTable = () => TABLES[tab] || null;
 function setTab(t) {
   tab = t; lsSet("econ.tab", t);
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   document.getElementById("hostInd").hidden = t !== "ind";
   document.getElementById("hostCit").hidden = t !== "cit";
+  document.getElementById("hostHome").hidden = t !== "home";
+  document.getElementById("hostMap").hidden = t !== "map";
+  document.getElementById("tableBar").hidden = t === "map";
   if (t !== "cit") closeDetail();
-  activeTable().renderBody(); updateToolbar();
+  if (activeTable()) { activeTable().renderBody(); updateToolbar(); } else drawMap();
 }
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 function updateToolbar() {
   const T = activeTable(); if (!T || T.shown == null) return;
-  const noun = tab === "ind" ? "businesses" : "citizens";
+  const noun = { ind: "businesses", cit: "citizens", home: "homes" }[tab];
   document.getElementById("count").textContent = T.shown === T.total ? `${T.total} ${noun}` : `Showing ${T.shown} of ${T.total} ${noun}`;
   document.getElementById("bClear").disabled = !T.anyFilter();
 }
-document.getElementById("bCols").onclick = e => { const r = e.target.getBoundingClientRect(); if (openPopEl) { closePop(); return; } activeTable().openColumns(r.left, r.bottom + 4); };
+document.getElementById("bCols").onclick = e => { const r = e.target.getBoundingClientRect(); if (openPopEl) { closePop(); return; } activeTable()?.openColumns(r.left, r.bottom + 4); };
 document.getElementById("bClear").onclick = () => activeTable().clearFilters();
 function download(name, text) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-document.getElementById("bCsv").onclick = () => download(`econ-${tab === "ind" ? "businesses" : "citizens"}-seed${S.seed}-day${S.day}.csv`, activeTable().csv().text);
+document.getElementById("bCsv").onclick = () => download(`econ-${{ ind: "businesses", cit: "citizens", home: "homes" }[tab]}-seed${S.seed}-day${S.day}.csv`, activeTable().csv().text);
 function showWorkersOf(fi) { tCit.clearFilters(); tCit.setFilter("biz", { values: [S.firms[fi].name] }); setTab("cit"); }
 function showOwnersOf(g) { tCit.clearFilters(); tCit.setFilter("owns", { values: [...new Set(S.firms[g].owners.map(o => ownsText(S.cit[o.ci])))] }); setTab("cit"); }
 
@@ -1364,10 +1784,14 @@ function renderDetail() {
   if (ui.detailId == null) return;
   const c = S.cit.find(x => x.id === ui.detailId); if (!c) { closeDetail(); return; }
   document.getElementById("dName").textContent = c.name;
-  document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works at ${S.firms[c.job].name}`) + (c.hold.length ? ` · owns ${ownsText(c)}` : "");
-  const stats = [["Cash", fmtC(c.cash)], ["Shares value", c.hold.length ? fmtC(shareValue(c)) : DASH], ["Net worth", fmtC(netWorth(c))], ["Last paycheck", fmtC(c.lastPay)], ["Last dividend", fmtC(c.lastDiv)], ["Productivity", c.job < 0 ? DASH : eff(c, indOf(c)).toFixed(2) + "×"], ["Wellbeing", fmtNum(c.wb)]];
+  const hm = c.home >= 0 ? S.houses[c.home] : null;
+  document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works at ${S.firms[c.job].name}`) + (hm ? ` · ${homeStatus(c) === "Owns" ? "owns" : "rents"} ${address(hm)}` : " · homeless") + (c.hold.length ? ` · owns ${ownsText(c)}` : "");
+  const stats = [["Cash", fmtC(c.cash)], ["Savings", fmtC(c.dep)], ["Net worth", fmtC(netWorth(c), 0)],
+    ["Shares value", c.hold.length ? fmtC(shareValue(c)) : DASH], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH],
+    ["Last paycheck", fmtC(c.lastPay)], [homeStatus(c) === "Rents" ? "Rent per month" : "Mortgage per month", hm ? fmtC(housingCost(c), 0) : DASH], ["Productivity", (c.job < 0 ? c.skill / (1 + params.expBonus / 100) : eff(c, indOf(c))).toFixed(2) + "×"],
+    ["Last dividend", fmtC(c.lastDiv)], ["Wellbeing", fmtNum(c.wb)]];
   document.getElementById("dStats").innerHTML = stats.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
-  document.getElementById("dWants").innerHTML = IND.map((g, i) => `<div class="want-row"><span class="nm">${esc(g.good)}</span><span class="bar"><i style="width:${Math.min(100, c.want[i]).toFixed(1)}%"></i></span><span class="n">${Math.round(c.want[i])}</span></div>`).join("");
+  document.getElementById("dWants").innerHTML = IND.map((g, i) => g.w === 0 ? "" : `<div class="want-row"><span class="nm">${esc(g.wantLabel || g.good)}</span><span class="bar"><i style="width:${Math.min(100, c.want[i]).toFixed(1)}%"></i></span><span class="n">${Math.round(c.want[i])}</span></div>`).join("");
   document.getElementById("dBuys").innerHTML = c.log.length ? c.log.map(b => `<div><span class="d">Day ${b.day}</span><span>${esc(IND[b.g].good)}${b.f != null ? ` <span class="d">(${esc(S.firms[b.f].name)})</span>` : ""}</span><span>${fmtC(b.p)}</span></div>`).join("") : `<div><span class="d">${DASH}</span></div>`;
   drawCitizen(c);
 }
@@ -1382,21 +1806,24 @@ const TILES = [
   ["nb", "Businesses", "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close."],
   ["un", "Unemployed", "Citizens without a job today. They earn nothing and apply somewhere every day."],
   ["wb", "Avg wellbeing", "Average citizen wellbeing, 0 to 100."],
-  ["gini", "Inequality", "Gini score of citizens' net worth (cash plus shares): 0 means everyone has the same, 1 means one person has it all."],
+  ["own", "Own their home", "Share of citizens living in a home they own. The US is about 65%."],
+  ["hl", "Homeless", "Citizens with no home: evicted, or couldn't pay the cheapest empty rent."],
+  ["gini", "Inequality", "Gini score of citizens' net worth (cash, savings, shares and homes, minus mortgages): 0 means everyone has the same, 1 means one person has it all."],
 ];
 document.getElementById("tiles").innerHTML = TILES.map(([k, l, t]) => `<div class="tile" data-tip="${esc(t)}"><div class="k">${l}</div><div class="v" id="tile-${k}"></div></div>`).join("");
 function renderTiles() {
   const h = S.hist, i = h.citCash.length - 1;
   const set = (k, v, cls) => { const el = document.getElementById("tile-" + k); el.textContent = v; el.className = "v" + (cls ? " " + cls : ""); };
-  set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i])); set("fc", fmtC(h.firmCash[i]));
+  set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i], 0)); set("fc", fmtC(h.firmCash[i], 0));
   set("un", fmtNum(h.unemp[i])); set("nb", fmtNum(h.firms[i])); set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
+  set("own", h.own[i] + "%"); set("hl", fmtNum(h.homeless[i]));
 }
 
 let dirty = true, lastTable = 0;
 function renderAll(forceTables) {
   renderTiles(); drawPrices(); drawMoney(); drawHist(); drawWorkers(); drawWages();
   const now = performance.now();
-  if (forceTables || now - lastTable > 250) { activeTable().renderBody(); renderDetail(); lastTable = now; }
+  if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }
 
 let playing = false, acc = 0, lastT = 0;
@@ -1455,14 +1882,18 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   reset(7); let conserved = true, valid = true;
   for (let d = 0; d < 1500; d++) {
     tick();
-    const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0);
+    const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
     if (sum !== S.total) conserved = false;
     if (S.firms.some(f => !isFinite(f.price) || f.price <= 0 || !isFinite(f.stock))) valid = false;
-    if (S.cit.some(c => !Number.isInteger(c.cash) || c.cash < 0 || !isFinite(c.wb))) valid = false;
+    if (S.cit.some(c => !Number.isInteger(c.cash) || c.cash < 0 || !Number.isInteger(c.dep) || c.dep < 0 || !isFinite(c.wb))) valid = false;
+    if (S.firms[S.bank].res < 0 || S.houses.some(h => !h.gone && (!isFinite(h.cond) || (h.sale && !(h.sale.ask > 0))))) valid = false;
+    const D = S.cit.reduce((a, c) => a + c.dep, 0), L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
+    if (Math.abs(D - (S.firms[S.bank].res + L)) > 2 * N_CIT) valid = false;   // savings = vault + loans (rounding)
   }
   out.moneyConserved = conserved; out.valuesValid = valid;
   out.sharesSum100 = S.firms.every(f => f.owners.reduce((a, o) => a + o.shares, 0) === SHARES && f.owners.every(o => o.shares >= 1));
-  out.netWorthEqualsTotal = Math.abs(S.cit.reduce((a, c) => a + netWorth(c), 0) - S.total) < 0.01;
+  out.netWorthEqualsTotal = Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * N_CIT;   // cash+savings+shares-loans = all money
+  out.housing = { homes: liveHouses().length, own: S.hist.own.at(-1), homeless: S.hist.homeless.at(-1), price: Math.round(S.mkt.price / 100), rent: Math.round(S.mkt.rent / 100), loans: S.loans.filter(l => !l.closed).length, sales: S.sales, built: S.built, demolished: S.demolished };
   out.divsPaid = S.firms.reduce((a, f) => a + f.divTotal, 0) === S.cit.reduce((a, c) => a + c.divs, 0);
   out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
   // Determinism.
@@ -1473,6 +1904,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // Layout, both tabs + detail.
   out.fitsInd = (setTab("ind"), fits());
   setTab("cit"); out.fitsCit = fits();
+  setTab("home"); out.fitsHome = fits();
+  setTab("map"); out.fitsMap = fits(); out.mapDrawn = mapGeom.length === liveHouses().length;
   openDetail(5); out.fitsDetail = fits(); closeDetail();
   toggleSettings(true); const sr = settingsPop.getBoundingClientRect();
   out.settingsFits = sr.bottom <= innerHeight && sr.left >= 0;
@@ -1483,7 +1916,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.headerWraps = [...document.querySelectorAll(".tile .v, .btn, .value-badge")].filter(el => el.offsetParent && el.getClientRects().length > 1 || el.offsetHeight > 28).map(el => el.textContent);
   // Table: every column sorts both ways.
   const sortOk = {};
-  for (const T of [tInd, tCit]) for (const c of T.o.columns) {
+  for (const T of [tInd, tCit, tHome]) for (const c of T.o.columns) {
     for (const dir of ["asc", "desc"]) {
       T.st.sort = { id: c.id, dir }; T.refresh();
       const vals = T.lastRows.map(r => c.get(r)).filter(v => !T.isBlank(v));
@@ -1493,10 +1926,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     }
   }
   out.sortFailures = Object.keys(sortOk);
-  tCit.st.sort = { id: "id", dir: "asc" }; tCit.setFilter("cash", { min: 100 });
-  out.filterNarrows = tCit.shown < tCit.total && tCit.lastRows.every(c => c.cash >= 10000);
-  out.csvRowsMatch = tCit.csv(false).count === tCit.shown;
-  tCit.clearFilters(); tInd.st.sort = null; tInd.save(); tCit.save(); setTab("ind");
+  const medCash = S.cit.map(c => c.cash).sort((a, b) => a - b)[N_CIT / 2] / 100;
+  tCit.st.sort = { id: "id", dir: "asc" }; tCit.setFilter("cash", { min: medCash });
+  out.filterNarrows = tCit.shown < tCit.total && tCit.lastRows.every(c => c.cash / 100 >= medCash);
+  out.csvRowsMatch = tCit.csv().count === tCit.shown;
+  tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   document.getElementById("selftest").textContent = JSON.stringify(out);
   } catch (err) { document.getElementById("selftest").textContent = "ERROR " + err.message + " " + err.stack; }
 }, 300);
