@@ -36,3 +36,8 @@
 - Unsold stock lost per day: Groceries 15%, Clothing and Household goods 2%, everything else 100% (services; Housing and Power count as sold by the day). Replaces one 30% rate. Why: Nathan pointed out a doctor visit doesn't "spoil" like food; unused service time is simply lost.
 - Services' prices drop when 20%+ of the day's capacity goes unused (they can't build stock). A part-finished unit carries over so small industries can still sell.
 - "Turned away" now counts only shoppers who could have paid. Why: otherwise a price nobody can afford kept rising forever (Healthcare hit the $10,000 cap).
+
+## 2026-11-29 — Layoffs and unemployment
+- An industry with unsold output (the same test that lowers its price) for "Layoffs after" days in a row (default 7; off/3/7/14/30) lets its least productive worker go, keeping at least one.
+- Unemployed citizens earn nothing, spend savings, and apply to one random industry every day; they're hired only into openings, most productive first. No unemployment benefits.
+- Result over 6 seeds × 5,000 days: no days at the $0.01 floor; ~100 layoffs per run; unemployment is usually 0–1 people, peaking at 3–7.
