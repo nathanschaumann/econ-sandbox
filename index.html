@@ -3366,7 +3366,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.startupCostScales = startupTerms(rich, H, avgWage, essDay).cost > 5 * t1.cost;   // a clinic costs far more than a repair shop
     // 2. A founder with no savings (their money handed to the richest, so none is lost) gets a loan.
     const poor = S.cit.filter(c => c !== rich && owes(c) === 0 && !(c.bkUntil > S.day) && bizLoanOf(c) === 0 && c.job >= 0 && S.firms[c.job].founder !== c.id)[0];
-    const g2 = [7, 4, 0].find(g => openFirms(g).length < MAX_FIRMS) ?? 0;
+    // The industry with the most workers among these, so its other business survives the 65 days below (step 3 needs it open).
+    const g2 = [7, 4, 0].filter(g => openFirms(g).length < MAX_FIRMS).sort((a, b) => workerCounts()[b] - workerCounts()[a])[0] ?? 0;
     const keep = 30 * essDay + housingCost(poor) + Math.round(0.15 * IND[g2].capWk * avgWage * params.startCostX);   // enough for the 10% down payment, not the rest
     if (poor.cash + poor.dep > keep) { const x = Math.min(poor.dep, poor.cash + poor.dep - keep); poor.dep -= x; rich.dep += x; const y = Math.max(0, poor.cash - (keep - poor.dep)); poor.cash -= y; rich.cash += y; }
     const t2 = startupTerms(poor, g2, avgWage, essDay), vault0 = S.firms[S.bank].res, fromDep = Math.max(0, t2.own - poor.cash);
