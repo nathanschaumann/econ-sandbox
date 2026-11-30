@@ -351,6 +351,7 @@ const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
   RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, ASK_START = 1.05, ASK_CUT = 0.02, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85, VACANCY = 0.05,
+  BUILD_DAYS = 270, BUILD_EFF = 1.5, BUILD_MAX = 10,   // builders' crew: sized to finish the homes the town is short of in about BUILD_DAYS (BUILD_EFF output units a worker), at most BUILD_MAX in all
   GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, WALK_LTV = 1.2, WALK_CHANCE = 0.002, FORE_COST = 0.08;   // debt collection, bankruptcy, walking away
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
 const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
@@ -801,10 +802,15 @@ function housingDay(essDay) {
   let ws = 0, wn = 0;
   for (const f of S.firms) if (!f.closed && f.weeklyWage != null && f.g !== B) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
   const pays = wn > 0 && S.mkt.price * IND[B].per * 7 * (1 - P.ownerCut / 100) > 1.2 * ws / wn;
-  const tight = (vacant().length + liveHouses().filter(h => h.sale && h.occ < 0 && h.ownerF >= 0).length - seekers()) / liveHouses().length < VACANCY;
+  // Homes short = how many more it would take to get back to VACANCY empty; the crew is sized to
+  // build them in about BUILD_DAYS, split across builders (a few workers; more in a boom).
+  const gap = VACANCY * liveHouses().length - (vacant().length + liveHouses().filter(h => h.sale && h.occ < 0 && h.ownerF >= 0).length - seekers());
+  const tight = gap > 0;
   const builders = openFirms(B);
+  const crew = Math.min(BUILD_MAX, Math.ceil(Math.ceil(gap) / (IND[B].per * BUILD_DAYS * BUILD_EFF)));
   for (const f of builders) {
     f.short = tight && (pays || wanted > 0 || seekers() > 0) ? 1 : 0; f.price = S.mkt.price / 100;
+    f.crew = f.short ? Math.ceil(crew / builders.length) : 0;
     f.slow = !tight || liveHouses().some(h => h.ownerF === f.id && h.sale && S.day - h.sale.since > 30);
   }
   // Bank: one worker per 20 open loans, plus one.
@@ -1213,7 +1219,8 @@ function tick() {
   // openings with their own job and applies to the best-paying one if it would pay
   // 20%+ more, or any amount more on a day they're restless (Job-switch chance).
   // The unemployed apply to the best one there is.
-  const hiring = S.firms.filter(f => !f.closed && (f.short > 0 || counts[f.id] === 0));
+  // A builder with its full crew isn't hiring, so job seekers try the next-best opening instead.
+  const hiring = S.firms.filter(f => !f.closed && (counts[f.id] === 0 || (f.g === B ? (f.crew || 0) > counts[f.id] : f.short > 0)));
   const apps = S.firms.map(() => []);
   if (hiring.length) for (const c of S.cit) {
     const mine = c.job < 0 ? 0 : expected(c, S.firms[c.job]);
@@ -1224,7 +1231,7 @@ function tick() {
   }
   for (const f of S.firms) {
     if (f.closed) continue;
-    const need = Math.ceil(f.short / IND[f.g].per);
+    const need = f.g === B ? Math.max(0, (f.crew || 0) - counts[f.id]) : Math.ceil(f.short / IND[f.g].per);   // builders hire up to their crew size
     f.openings = Math.min(HIRE_CAP, counts[f.id] === 0 ? Math.max(1, need) : need);
     f.applicants = apps[f.id].length; f.hired = 0;
     apps[f.id].sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
@@ -2374,6 +2381,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.prodValid = S.cit.every(c => IND.every((_, g) => isFinite(prodRel(c, g)) && prodRel(c, g) > 0 && isFinite(eff(c, g)) && eff(c, g) > 0) && prodShown(c) > 0);
   const hi = S.cit.filter(c => c.job >= 0 && IND[indOf(c)].top >= 5).map(c => prodRel(c, indOf(c)));
   out.highSkillTop = +Math.max(0, ...hi).toFixed(2); out.highSkillPast3x = out.highSkillTop > 3;
+  // Construction hires a crew sized to the homes the town is short of, never a rush of most of the town.
+  out.constructionCrew = Math.max(...S.hist.workers[B]) <= BUILD_MAX + MAX_FIRMS;
   out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
   // Leftover debt and bankruptcy: tear down a mortgaged home so its whole loan becomes the
   // owner's debt, then follow them until they pay it off or file.
