@@ -77,6 +77,15 @@
   .control-label span:first-child { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .value-badge { font-weight: 700; color: var(--accent); background: #eaf0ff; padding: 1px 8px;
     border-radius: 999px; font-size: 12px; white-space: nowrap; }
+  .toggle-row { cursor: pointer; margin-bottom: 0; }
+  .toggle-row .spacer { flex: 1; }
+  .switch { appearance: none; -webkit-appearance: none; flex: none; width: 34px; height: 20px; border-radius: 999px; background: #c9d1e2;
+    position: relative; cursor: pointer; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left .15s; }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { left: 16px; }
+  .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .slider-track { position: relative; }
   .slider-track input[type="range"] { position: relative; z-index: 2; width: 100%; margin: 0; }
   .tick-notches { position: absolute; left: 0; right: 0; top: 50%; height: 10px;
@@ -397,8 +406,9 @@ const PARAM_DEFS = [
   { id: "mortRate",   label: "Mortgage rate",           tip: "Yearly interest the bank charges on 30-year home loans. 6.5% is about the 2026 US average.", stops: [3,4.5,6.5,8,10], def: 6.5, badge: v => `${v}%/yr`, tick: v => `${v}` },
   { id: "saveRate",   label: "Savings rate",            tip: "Yearly interest the bank pays on savings, out of what it earns on loans. If it can't afford it, it pays what it can.", stops: [0,0.5,2,4], def: 2, badge: v => `${v}%/yr`, tick: v => `${v}` },
   { id: "downPct",    label: "Down payment",            tip: "Share of a home's price a buyer must pay up front; the bank lends the rest. Buyers also need monthly payments under 35% of their income.", stops: [3.5,5,10,20], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
-  { id: "startCash",  label: "Starting cash",           tip: "What each citizen starts with. Takes effect when you press Reset.", stops: [1000,2500,5000,10000,25000,50000], def: 10000, badge: v => `${fmtUSD(v, 0)} on reset`, tick: v => shortUSD(v) },
-  { id: "owners",     label: "Industry owners",     tip: "How many citizens own each industry, picked at random with random stakes. At 100 everyone owns 1% of everything. Takes effect when you press Reset.", stops: [1,2,3,5,10,100], def: 10, badge: v => `${v} on reset`, tick: v => `${v}` },
+  { id: "coldStart",  label: "Start from scratch",      toggle: true, tip: "On: everyone starts with the same cash, new homes, no mortgages and guessed share prices, so the first 1-3 years are a settling-in period (prices fall, then catch up; the stock index halves, then booms). Off: the town starts the way a typical economy looks after about 10 years. Takes effect when you press Reset.", stops: [false, true], def: false, badge: v => v ? "on reset" : "off" },
+  { id: "startCash",  label: "Starting cash",           tip: "Money per citizen: all the money in town is 100 × this. From scratch, everyone starts with exactly this; otherwise it's the average, spread the way wealth ends up (prices, wages and homes scale with it). Takes effect when you press Reset.", stops: [1000,2500,5000,10000,25000,50000], def: 10000, badge: v => `${fmtUSD(v, 0)} on reset`, tick: v => shortUSD(v) },
+  { id: "owners",     label: "Industry owners",     tip: "Start from scratch only: how many citizens own each industry, picked at random with random stakes. At 100 everyone owns 1% of everything. The usual start spreads shares the way they end up after years of trading (about 75 owners each). Takes effect when you press Reset.", stops: [1,2,3,5,10,100], def: 10, badge: v => `${v} on reset`, tick: v => `${v}` },
 ];
 
 function lsGet(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } }
@@ -430,7 +440,33 @@ function newFirm(g, name, price, founder, foundedDay) {
 }
 function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
 
+// Two ways to start (Settings > "Start from scratch", applies on Reset):
+// - Calibrated (default): the town as a typical run of the from-scratch start looks around year 10,
+//   so the first years look like any later ones (see calibratedStart and CAL).
+// - From scratch: equal cash, new owners, guessed share prices; the first 1-3 years settle (see coldStart).
 function newSim(seed) {
+  if (params.coldStart) coldStart(seed); else calibratedStart(seed);
+  recordHistory();
+}
+function makeState(seed, rng, cit, total, mkt) {
+  return { seed, rng, day: 0, fi: 0, fo: 0, sp: 0, cit, firms: [], total, startups: 0, closures: 0,
+    houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
+    hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
+            citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
+            index: [], trades: [], vol: [], homesVal: [], bizVal: [], cpi: [] },
+    mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {} };
+}
+function newCitizen(i, name, job, cash) {
+  return { id: i + 1, name, job, cash, taste: null, want: null,
+    wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
+    lowDays: 0, founded: 0, raiseBlock: 0, dep: 0, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
+    exp: IND.map(() => 0), lastG: job, talent: 1, cashHist: [cash], log: [] };
+}
+const randName = (rng, names) => { let name; do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name)); names.add(name); return name; };
+// Innate talent: lognormal, median 1, so a few people are far better than the rest.
+const randTalent = rng => Math.min(3, Math.max(0.35, Math.exp(TALENT_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng()))));
+
+function coldStart(seed) {
   const rng = mulberry32(seed);
   const startCents = params.startCash * 100;
   const names = new Set(); const cit = [];
@@ -445,28 +481,14 @@ function newSim(seed) {
   const jobs = []; slots.forEach((n, g) => { for (let k = 0; k < n; k++) jobs.push(g); });
   for (let i = jobs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [jobs[i], jobs[j]] = [jobs[j], jobs[i]]; }
   for (let i = 0; i < N_CIT; i++) {
-    let name;
-    do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name));
-    names.add(name);
-    cit.push({
-      id: i + 1, name, job: jobs[i], cash: startCents,       // job = index into S.firms, or -1
-      taste: IND.map(() => 0.5 + rng()),
-      want: IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50),
-      wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
-      lowDays: 0, founded: 0, raiseBlock: 0, dep: 0, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
-      exp: IND.map(() => 0), lastG: jobs[i],
-      // Innate talent: lognormal, median 1, so a few people are far better than the rest.
-      talent: Math.min(3, Math.max(0.35, Math.exp(TALENT_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng())))),
-      cashHist: [startCents], log: [],
-    });
-    cit[i].exp[jobs[i]] = Math.floor(rng() * 3651);   // 0-10 years in their starting industry
+    const c = newCitizen(i, randName(rng, names), jobs[i], startCents);
+    c.taste = IND.map(() => 0.5 + rng());
+    c.want = IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50);
+    c.talent = randTalent(rng);
+    cit.push(c);
+    c.exp[jobs[i]] = Math.floor(rng() * 3651);   // 0-10 years in their starting industry
   }
-  S = { seed, rng, day: 0, fi: 0, fo: 0, sp: 0, cit, firms: [], total: startCents * N_CIT, startups: 0, closures: 0,
-    houses: [], loans: [], mkt: { price: IND[B].price * 100, rent: START_RENT }, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
-    hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
-            citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bizVal: [], cpi: [] },
-    mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {} };
+  S = makeState(seed, rng, cit, startCents * N_CIT, { price: IND[B].price * 100, rent: START_RENT });
   // One founding business per industry (business i = industry i at the start).
   IND.forEach((g, gi) => addFirm(newFirm(gi, `${g.ind} Co.`, g.price, null, 0)));
   // Ownership: each founding business's SHARES shares go to a few random citizens, in random
@@ -499,7 +521,143 @@ function newSim(seed) {
     h.rent = Math.round(START_RENT * condF(h)); h.due = 1 + Math.floor(rng() * LEASE_DAYS);
   }
   for (const h of S.houses) if (h.occ < 0) { h.rentAsk = Math.round(START_RENT * condF(h)); h.vacantSince = 0; }
-  recordHistory();
+}
+
+// Calibrated start. Measured over 48 seeds of the from-scratch start, days 3,650-4,380 (years 10-12),
+// default settings, $10,000 starting cash; money amounts scale with the Starting cash setting.
+// Medians unless noted; [u, x] tables are quantiles (u = share of people/homes/loans at or below x).
+const CAL = {
+  // Price-like amounts are medians of (amount ÷ that run's CPI level) × the median CPI level (1.65), so they fit together.
+  price: [2.03, 1.61, 1.22, 1.29, 1.28, 1.42, 1.66, 1.29, 2.22, 1.66, 1.49, 1],   // × each industry's IND price (Construction: the home price)
+  rent: 0.95,                                                                       // market rent × START_RENT
+  rev: [362000, 114000, 0, 25000, 200000, 147000, 218000, 89000, 370000, 208000, 83000, 0],   // daily sales per industry, cents (builders and the bank: see below)
+  workers: [15, 6, 2, 2, 12, 9, 11, 6, 17, 11, 7, 2],                               // mean staffing, sums to N_CIT
+  builderCash: 0.07,                                                                // a builder holds ~7% of all money (lumpy home sales)
+  liqSD: 0.75,                                                                      // wealth spread around income (lognormal), so net worth inequality is ~0.43
+  jobYears: [[0, 0], [0.1, 3.8], [0.25, 9.3], [0.5, 13.9], [0.75, 17.3], [0.9, 19.3], [1, 21]],
+  classes: [[0, 0], [0.1, 7], [0.25, 111], [0.5, 461], [0.75, 837], [0.9, 1199], [1, 1600]],
+  cond: [[0, 12], [0.05, 21], [0.1, 34], [0.25, 63], [0.5, 92], [0.75, 100], [1, 100]],
+  ltv: [[0, 0.15], [0.1, 0.4], [0.25, 0.51], [0.5, 0.65], [0.75, 0.77], [0.9, 0.89], [1, 1]],
+  bankrupt: 3,                                                                      // renters still barred from a mortgage after a bankruptcy
+  holdP: 0.8, nonHolders: 6,                                                      // ~94 shareholders, ~75 owners per business
+};
+const fromTable = (tbl, u) => { for (let i = 1; i < tbl.length; i++) if (u <= tbl[i][0]) { const [a, x0] = tbl[i - 1], [b, x1] = tbl[i]; return x0 + (x1 - x0) * (u - a) / (b - a); } return tbl.at(-1)[1]; };
+
+function calibratedStart(seed) {
+  const rng = mulberry32(seed), P = params, cut = P.ownerCut / 100;
+  const T = P.startCash * 100 * N_CIT, k$ = P.startCash / 10000;   // all money; money amounts scale with Starting cash
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+  // People: steady-state staffing, years in their current industry and a little elsewhere, classes taken.
+  const jobs = []; CAL.workers.forEach((n, g) => { for (let k = 0; k < n; k++) jobs.push(g); });
+  for (let i = jobs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [jobs[i], jobs[j]] = [jobs[j], jobs[i]]; }
+  const names = new Set(), cit = [];
+  for (let i = 0; i < N_CIT; i++) {
+    const c = newCitizen(i, randName(rng, names), jobs[i], 0);
+    c.taste = IND.map(() => 0.5 + rng());
+    // Wants spread over their buying cycle (essentials mostly just met), not all due on day 1.
+    c.want = IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : g.kind === "Essential" ? -50 + rng() * 40 : -50 + rng() * 80);
+    c.talent = randTalent(rng);
+    c.exp[jobs[i]] = Math.round(365 * fromTable(CAL.jobYears, rng()));
+    for (let k = 3 + Math.floor(rng() * 3); k > 0; k--) { const g = Math.floor(rng() * NG); if (g !== jobs[i]) c.exp[g] += Math.floor(rng() * 365); }
+    c.classes = Math.round(fromTable(CAL.classes, rng()));
+    cit.push(c);
+  }
+  S = makeState(seed, rng, cit, T, { price: Math.round(IND[B].price * 100 * CAL.price[B] * k$), rent: Math.round(START_RENT * CAL.rent * k$) });
+  IND.forEach((g, gi) => { const f = S.firms[addFirm(newFirm(gi, `${g.ind} Co.`, g.price * CAL.price[gi] * k$, null, 0))]; f.age0 = 3650; });
+  S.bank = BANK;
+  const bank = S.firms[BANK], builder = S.firms[B];
+  builder.price = S.mkt.price / 100; builder.stock = rng();   // a home part-built
+  // Expected daily sales and each worker's share of the wages (pay is split by productivity).
+  const staff = g => cit.filter(c => c.job === g), effSum = g => staff(g).reduce((a, c) => a + eff(c, g), 0);
+  const R = IND.map((g, gi) => CAL.rev[gi] * k$);
+  R[B] = S.mkt.price * IND[B].per * effSum(B);   // builders pay out the value of what's built
+  const wageOf = c => c.job === BANK ? 0 : (1 - cut) * R[c.job] * eff(c, c.job) / effSum(c.job);
+  // Wealth rank: income times a lognormal spread (savers and spenders, luck). It decides who
+  // rents, who owns several homes, and how many shares and savings each person has.
+  const medWage = cit.map(wageOf).sort((a, b) => a - b)[N_CIT / 2];
+  const score = cit.map(c => (c.job === BANK ? medWage : wageOf(c)) * Math.exp(CAL.liqSD * gauss()));
+  const byScore = cit.map((c, i) => i).sort((a, b) => score[a] * Math.exp(0.3 * gauss()) - score[b] * Math.exp(0.3 * gauss()) || a - b);
+  // Homes: ~89% own, the poorest rent; ~11 landlords (the richest owners) hold 2-3 homes each; 1-3 sit empty.
+  const nRent = 9 + Math.floor(rng() * 5), nVac = Math.floor(rng() * 3), rentals = nRent + nVac;
+  const nLand = Math.min(rentals, 9 + Math.floor(rng() * 5));
+  const renters = byScore.slice(0, nRent), landlords = byScore.slice(-nLand);
+  // About 3 people went bankrupt in the last 7 years (mostly over unpaid rent) and can't get a mortgage yet; they rent.
+  for (const ci of renters.slice(0, CAL.bankrupt)) { cit[ci].bks = 1; cit[ci].bkUntil = 1 + Math.floor(rng() * BK_DAYS); }
+  const extra = landlords.map(() => 1);
+  for (let left = rentals - nLand; left > 0; ) { const k = Math.floor(rng() * nLand); if (extra[k] < 2) { extra[k]++; left--; } }
+  const lots = shuffledOrder(MAP_W * MAP_H, rng); let lot = 0;
+  const build = ci => { const h = newHouse(lots[lot++], 100, 0); h.ownerC = ci; S.houses.push(h); return h; };
+  for (const ci of byScore.slice(nRent)) { const h = build(ci); h.occ = ci; cit[ci].home = h.id; }
+  const toLet = []; landlords.forEach((ci, k) => { for (let n = 0; n < extra[k]; n++) toLet.push(build(ci)); });
+  // Condition: landlords keep rentals up (drawn from the better half); among owner-occupiers the
+  // least wealthy have the most run-down homes, which is how homes reach 0 and get torn down.
+  const conds = S.houses.map(() => fromTable(CAL.cond, rng())).sort((a, b) => a - b);
+  for (const h of toLet) h.cond = conds.splice(conds.length - 1 - Math.floor(rng() * conds.length / 2), 1)[0];
+  const occNoise = cit.map(() => Math.exp(0.2 * gauss()));
+  S.houses.filter(h => h.occ === h.ownerC).sort((x, y) => score[x.ownerC] * occNoise[x.ownerC] - score[y.ownerC] * occNoise[y.ownerC] || x.id - y.id).forEach((h, k) => { h.cond = conds[k]; });
+  for (const i of shuffledOrder(toLet.length, rng)) {
+    const h = toLet[i], ci = renters.pop();
+    if (ci == null) { h.rentAsk = Math.round(S.mkt.rent * condF(h)); h.vacantSince = 0; continue; }
+    h.occ = ci; cit[ci].home = h.id; h.rent = Math.round(S.mkt.rent * condF(h) * (0.94 + 0.12 * rng())); h.due = 1 + Math.floor(rng() * LEASE_DAYS);
+  }
+  // Mortgages: ~40% of owner-occupiers (more often the less wealthy), 0.4-0.9 of the home's value,
+  // taken out 6 months to 10 years ago; landlords' rentals are owned outright. The bank lent
+  // from deposits, so savings = vault + mortgages (see the money split below).
+  const occOwners = byScore.slice(nRent).filter(ci => !landlords.includes(ci));
+  occOwners.forEach((ci, k) => {
+    if (rng() >= (k < occOwners.length / 2 ? 0.6 : 0.2)) return;
+    const h = S.houses[cit[ci].home], bal = Math.round(fromTable(CAL.ltv, rng()) * houseValue(h));
+    const r = P.mortRate / 1200, n = 6 + Math.floor(rng() * 115), N = 360;   // months paid so far, of 360
+    const amt = r === 0 ? Math.round(bal * N / (N - n)) : Math.round(bal * (Math.pow(1 + r, N) - 1) / (Math.pow(1 + r, N) - Math.pow(1 + r, n)));
+    const l = { id: S.loans.length, h: h.id, ci, bal, amt, rate: P.mortRate, pay: mortgagePay(amt, P.mortRate), due: 1 + Math.floor(rng() * 30), missed: 0, closed: false, start: -n * 30 };
+    S.loans.push(l); h.loan = l.id;
+  });
+  // Shares: ~94 people hold some (all but the poorest few), each in ~80% of businesses, stakes in
+  // proportion to wealth, so the richest tenth holds ~30% of the market.
+  const nonHolders = new Set(byScore.slice(0, CAL.nonHolders));
+  S.firms.forEach((f, fi) => {
+    const who = cit.map((c, i) => i).filter(i => !nonHolders.has(i) && rng() < CAL.holdP);
+    const wts = who.map(i => score[i] * (0.5 + rng())), wsum = wts.reduce((a, b) => a + b, 0);
+    const sh = wts.map(w => 1 + Math.floor((SHARES - who.length) * w / wsum));
+    for (let r = 0, left = SHARES - sh.reduce((a, b) => a + b, 0); left > 0; r++, left--) sh[r % who.length]++;
+    f.owners = who.map((ci, k) => ({ ci, shares: sh[k] })).sort((a, b) => b.shares - a.shares || a.ci - b.ci);
+    for (const o of f.owners) cit[o.ci].hold.push({ f: fi, shares: o.shares });
+  });
+  // Business cash: what's left just after a payday (the "kept back" share), except builders,
+  // who sit on home-sale money. The bank has just paid out.
+  const b = P.buffer / 100;
+  for (const f of S.firms) f.cash = f.g === B ? Math.round(CAL.builderCash * T) : f.g === BANK ? 0 : Math.round(R[f.g] * P.payday * b / Math.max(0.01, 1 - b));
+  // Money: all money (T) = pocket cash + business cash + bank vault, and savings = vault + loans,
+  // so cash + savings = T - business cash + loans. That total is split by wealth rank; each person
+  // keeps about 1.5 months of costs in pocket and banks the rest.
+  const F = S.firms.reduce((a, f) => a + f.cash, 0), Lo = S.loans.reduce((a, l) => a + l.bal, 0), Q = T - F + Lo;
+  const sSum = score.reduce((a, b) => a + b, 0), liq = score.map(s => Math.floor(Q * s / sSum));
+  liq[byScore.at(-1)] += Q - liq.reduce((a, b) => a + b, 0);
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  cit.forEach((c, i) => { c.cash = Math.min(liq[i], Math.round(1.5 * (30 * essDay + housingCost(c)))); c.dep = liq[i] - c.cash; c.cashHist = [c.cash]; });
+  bank.res = cit.reduce((a, c) => a + c.dep, 0) - Lo;
+  // The bank earns mortgage interest and pays savings interest; its staff and owners share the rest.
+  R[BANK] = Math.max(0, (Lo * P.mortRate - cit.reduce((a, c) => a + c.dep, 0) * P.saveRate) / 36500);
+  // Income history (last 28 days): wages, dividends, rent and savings interest at the expected rates.
+  const divOf = c => c.hold.reduce((a, h) => a + R[h.f] * cut * h.shares / S.firms[h.f].shares, 0);
+  const rentOf = c => S.houses.filter(h => h.ownerC === c.id - 1 && h.occ >= 0 && h.occ !== h.ownerC).reduce((a, h) => a + h.rent, 0) / 30;
+  for (const c of cit) {
+    const w = c.job === BANK ? (1 - cut) * R[BANK] * eff(c, BANK) / effSum(BANK) : wageOf(c);
+    const day = Math.round(w + divOf(c) + rentOf(c) + c.dep * P.saveRate / 36500);
+    c.incRing.fill(day); c.inc = day * INC_DAYS; c.lastPay = Math.round(w * P.payday);
+    let num = 0, den = 0; for (let g = 0; g < NG; g++) { num += IND[g].w * Math.min(100, Math.max(0, c.want[g])); den += IND[g].w; } c.wb = 100 - num / den;
+  }
+  // Each business: a year of dividends already paid (so buyers value it on dividends, as later),
+  // today's wage rate, and a share price of what those dividends and its cash are worth.
+  for (const f of S.firms) {
+    const n = staff(f.g).length;
+    f.revEma = f.g === BANK ? 0 : R[f.g];
+    if (n) { f.payPerWorker = (1 - cut) * R[f.g] * P.payday / n; f.weeklyWage = f.payPerWorker * 7 / P.payday; }
+    if (R[f.g] > 0) for (let d = P.payday; d < 365; d += P.payday) f.divLog.unshift({ day: -d, ps: R[f.g] * P.payday * cut / f.shares });
+    f.sp = Math.max(1, Math.round(fundPS(f)));
+  }
+  // Repairs: owners are somewhere in their upkeep cycle.
+  for (const c of cit) if (homesOf(c).length) c.want[REP] = -50 + rng() * 90;
 }
 
 /* ---- Houses, rent, sales, mortgages and savings ---- */
@@ -900,7 +1058,7 @@ const reqYield = () => Math.max(INVEST_YIELD, params.saveRate / 100 + REQ_PREMIU
 // paid; before a business has paid anything, a guess from its sales (the owners' cut of them).
 function divYear(f) {
   let s = 0; for (const d of f.divLog) if (d.day > S.day - 365) s += d.ps;
-  const age = S.day - f.founded;
+  const age = S.day - f.founded + (f.age0 || 0);   // age0: years a calibrated-start business has already been running
   if (age >= 365) return s;
   if (age >= 2 * params.payday && s > 0) return s * 365 / age;
   return f.revEma * 365 * params.ownerCut / 100 * (1 - params.buffer / 100) / f.shares;
@@ -1483,6 +1641,14 @@ function renderTicks(stops, notches, ticks, labelFn) {
 const controlsEl = document.getElementById("controls"), sliderRefreshers = [];
 for (const d of PARAM_DEFS) {
   const row = document.createElement("div"); row.className = "control-row";
+  if (d.toggle) {   // on/off setting: a switch instead of a slider
+    row.innerHTML = `<label class="control-label toggle-row"><span data-tip="${esc(d.tip)}">${esc(d.label)}</span><span class="spacer"></span><span class="value-badge"></span><input type="checkbox" class="switch" id="set-${d.id}"></label>`;
+    controlsEl.appendChild(row);
+    const input = row.querySelector("input"), badge = row.querySelector(".value-badge");
+    const refresh = () => { input.checked = !!params[d.id]; badge.textContent = d.badge(params[d.id]); };
+    input.addEventListener("change", () => { params[d.id] = input.checked; lsSet("econ.params", params); refresh(); updateSettingsBtn(); });
+    refresh(); sliderRefreshers.push(refresh); continue;
+  }
   row.innerHTML = `<div class="control-label"><span data-tip="${esc(d.tip)}">${esc(d.label)}</span><span class="value-badge"></span></div>
     <div class="slider-track"><div class="tick-notches"></div><input type="range" min="0" max="${d.stops.length - 1}" step="1"></div>
     <div class="slider-ticks"></div>`;
@@ -1570,10 +1736,10 @@ const ui = { priceMode: lsGet("econ.priceMode") || "usd", range: lsGet("econ.ran
 /* ---- Prices: small multiples, one panel per good, plus home price, rent and their ratio ---- */
 const cvPrices = document.getElementById("cvPrices");
 let pricePanels = [];
-const PANELS = [0, 1, 3, 4, 5, 6, 7, 8, 9, REP].map(g => ({ label: IND[g].good, data: () => S.hist.price[g], base: () => IND[g].price, fmt: v => fmtUSD(v), axis: shortUSD }))
+const PANELS = [0, 1, 3, 4, 5, 6, 7, 8, 9, REP].map(g => ({ label: IND[g].good, data: () => S.hist.price[g], base: () => S.hist.price[g][0], fmt: v => fmtUSD(v), axis: shortUSD }))
   .concat([
-    { label: "Home price", data: () => S.hist.price[B], base: () => IND[B].price, fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
-    { label: "Rent per month", data: () => S.hist.rent, base: () => START_RENT / 100, fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Average monthly rent on current leases, for a home in full repair." },
+    { label: "Home price", data: () => S.hist.price[B], base: () => S.hist.price[B][0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
+    { label: "Rent per month", data: () => S.hist.rent, base: () => S.hist.rent[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Average monthly rent on current leases, for a home in full repair." },
     { label: "Price ÷ yearly rent", data: () => S.hist.ratio, base: () => S.hist.ratio[0], fmt: v => v.toFixed(1) + " yrs", axis: t => String(t), tip: "Home price divided by a year's rent: how many years of rent it takes to buy. The US runs about 15-20." },
   ]);
 function drawPrices() {
@@ -2538,7 +2704,20 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   const sharesConsistent = () => S.firms.every(f => f.closed || (f.owners.reduce((a, o) => a + o.shares, 0) === f.shares && f.owners.every(o => Number.isInteger(o.shares) && o.shares >= 1 && holdOf(S.cit[o.ci], f)?.shares === o.shares)))
     && S.cit.every(c => new Set(c.hold.map(h => h.f)).size === c.hold.length && c.hold.every(h => !S.firms[h.f].closed && S.firms[h.f].owners.find(o => o.ci === c.id - 1)?.shares === h.shares));
   // Money is conserved every day (stock trades and new shares included), prices stay valid.
-  reset(7); let conserved = true, valid = true, sharesOk = true, pricesOk = true;
+  // Day 0 of the calibrated start: money adds up and savings = vault + mortgages + debt, before any tick.
+  const cold0 = params.coldStart; params.coldStart = false; reset(7);
+  { const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
+    const D = S.cit.reduce((a, c) => a + c.dep, 0), L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
+    out.day0MoneyConserved = sum === S.total && S.total === params.startCash * 100 * N_CIT && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * N_CIT;
+    out.day0SavingsIdentity = depositsBacked() && D === S.firms[S.bank].res + L && L > 0 && S.firms[S.bank].res >= RESERVE * D;
+    out.day0SharesConsistent = sharesConsistent() && S.firms.every(f => Number.isInteger(f.sp) && f.sp > 1 && isFinite(divYear(f)) && divYear(f) > 0);
+    const own = S.cit.filter(c => homeStatus(c) === "Owns").length, ll = S.cit.filter(c => homesOf(c).length > 1).length;
+    out.day0Start = { own, landlords: ll, loans: S.loans.length, homes: S.houses.length, homeless: S.cit.filter(c => c.home < 0).length, gini: +S.hist.gini[0].toFixed(2), cash$: [Math.min(...S.cit.map(c => c.cash + c.dep)), Math.max(...S.cit.map(c => c.cash + c.dep))].map(v => Math.round(v / 100)) };
+    out.day0Calibrated = own >= 80 && own <= 95 && ll >= 5 && S.loans.length >= 15 && out.day0Start.homeless === 0 && new Set(S.cit.map(c => c.cash + c.dep)).size > 50; }
+  // Money is conserved every day under both starts (from scratch first, then the default calibrated
+  // start, whose day-1500 state the checks below use).
+  let conserved = true, valid = true, sharesOk = true, pricesOk = true;
+  for (const mode of [true, false]) { params.coldStart = mode; reset(7);
   for (let d = 0; d < 1500; d++) {
     tick();
     const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
@@ -2550,6 +2729,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     if (openFirms().some(f => !Number.isInteger(f.sp) || f.sp <= 0 || !isFinite(divYear(f)) || !isFinite(f.mom))) pricesOk = false;
     if (d % 50 === 0 && !sharesConsistent()) sharesOk = false;
   }
+  if (mode) out.coldDay1500 = { cpi: Math.round(S.hist.cpi.at(-1)), index: Math.round(S.idx), own: S.hist.own.at(-1) }; }
   out.moneyConserved = conserved; out.valuesValid = valid; out.sharePricesValid = pricesOk;
   out.sharesConsistent = sharesOk && sharesConsistent();
   // finWorth counts shares at book value (business cash), so it adds up to all money; net worth
@@ -2570,8 +2750,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.constructionCrew = Math.max(...S.hist.workers[B]) <= BUILD_MAX + MAX_FIRMS;
   out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
   // Leftover debt and bankruptcy: tear down a mortgaged home so its whole loan becomes the
-  // owner's debt, then follow them until they pay it off or file.
-  reset(7); for (let d = 0; d < 600; d++) tick();
+  // owner's debt, then follow them until they pay it off or file. Pinned to the start from scratch:
+  // in the calibrated start nearly every mortgage holder also owns shares, which pay the debt off.
+  params.coldStart = true; reset(7); for (let d = 0; d < 600; d++) tick();
   const l0 = S.loans.filter(l => !l.closed && homesOf(S.cit[l.ci]).length === 1).sort((a, b) => b.bal / (S.cit[b.ci].inc + 1) - a.bal / (S.cit[a.ci].inc + 1))[0];
   const bc = S.cit[l0.ci]; S.houses[l0.h].cond = 0.001;
   let debtSeen = false, negSeen = false, debtOk = true, bkDay = null;
@@ -2588,6 +2769,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.debtStaysAfterLoss = debtSeen; out.negativeNetWorth = negSeen; out.debtConserved = debtOk;
   out.bankruptcyResets = bkDay != null && bc.debt === 0 && bc.debtInt === 0 && bc.bkUntil === bkDay + BK_DAYS && S.bankruptcies >= 1;
   out.noMortgageAfterBankruptcy = !S.loans.some(l => l.ci === bc.id - 1 && l.start >= (bkDay ?? Infinity));
+  params.coldStart = false;
   // Unpaid rent: evict two tenants who are behind. A owes a month and pays it off to the landlord
   // out of paychecks; B owes two years' income and goes bankrupt, which wipes the landlord's claim.
   reset(7); for (let d = 0; d < 400; d++) tick();
@@ -2618,13 +2800,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.rentDebtWipedByBankruptcy = bkB != null && tB.rentDebt === 0 && claimFrom(tB, llB) === 0 && tB.bkUntil === bkB + BK_DAYS;
   out.rentDebt = { owedA: owedA / 100, paidDay: paidDay && paidDay - 400, owedB: owedB / 100, bankruptDay: bkB && bkB - 400 };
   // Bankruptcy sells shares on the market: give a shareholder a big unpaid-rent debt and file.
-  reset(7); for (let d = 0; d < 600; d++) tick();
+  // Pinned to the start from scratch (calibrated: the biggest holder's stakes are too large for anyone to absorb in one go).
+  params.coldStart = true; reset(7); for (let d = 0; d < 600; d++) tick();
   { const c = S.cit.filter(c => c.hold.length && !owes(c)).sort((a, b) => stocksOf(b) - stocksOf(a))[0], ll = S.cit.find(x => x !== c);
     const n0 = c.hold.length, forced0 = S.soldBy.forced || 0, essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     addRentDebt(c, ll, 2 * stocksOf(c)); fileBankruptcy(c, essDay);
     const sum = S.cit.reduce((s, x) => s + x.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
     out.bankruptcySellsShares = n0 > 0 && c.hold.length === 0 && (S.soldBy.forced || 0) > forced0 && sum === S.total && sharesConsistent() && c.rentDebt === 0;
     out.forcedSale = { holdings: n0, viaMarket$: Math.round(((S.soldBy.forced || 0) - forced0) / 100) }; }
+  params.coldStart = false;
   // Determinism.
   const snap = () => S.cit.map(c => c.cash + ":" + c.job).join(",");
   reset(42); for (let i = 0; i < 300; i++) tick(); const a = snap();
@@ -2724,6 +2908,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   tCit.st.sort = { id: "id", dir: "asc" }; tCit.setFilter("cash", { min: medCash });
   out.filterNarrows = tCit.shown < tCit.total && tCit.lastRows.every(c => c.cash / 100 >= medCash);
   out.csvRowsMatch = tCit.csv().count === tCit.shown;
+  { const t = document.getElementById("set-coldStart"); out.coldStartToggle = !!t && t.type === "checkbox" && t.checked === !!params.coldStart; }
+  params.coldStart = cold0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   const fails = Object.entries(out).filter(([, v]) => v === false || (Array.isArray(v) && v.length)).map(([k]) => k);
   document.getElementById("selftest").textContent = (fails.length ? "FAIL " + fails.join(",") : "ALL PASS") + " " + JSON.stringify(out);
