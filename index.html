@@ -32,6 +32,7 @@
   header { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
   h1 { font-size: 1.25rem; letter-spacing: -0.4px; white-space: nowrap; }
   .tiles { display: flex; gap: 6px; flex: 1; min-width: 0; }
+  .tiles .tile { flex: 0 0 96px; }
   .tile { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
     padding: 5px 7px; flex: 1 1 0; min-width: 0; }
   .tile .k { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -473,7 +474,7 @@ function makeState(seed, rng, cit, total, mkt) {
     houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [] },
+            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [] },
     rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
     bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, startCosts: 0,
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0 };
@@ -1674,7 +1675,10 @@ function recordHistory() {
   h.deps.push(S.cit.reduce((s, c) => s + c.dep, 0)); h.vault.push(S.firms[S.bank].res);
   h.rent.push(S.mkt.rent / 100); h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
   h.own.push(S.cit.filter(c => homeStatus(c) === "Owns").length); h.homeless.push(S.cit.filter(c => c.home < 0).length);
-  h.gini.push(gini(S.cit.map(netWorth)));
+  { const nw = S.cit.map(netWorth); h.gini.push(gini(nw));
+    // Top 10% of citizens' share of all net worth, in %; Gini of each citizen's income over the last INC_DAYS days.
+    const tot = nw.reduce((a, b) => a + b, 0), top = nw.slice().sort((a, b) => b - a).slice(0, Math.round(N_CIT / 10)).reduce((a, b) => a + b, 0);
+    h.top10.push(tot > 0 ? top / tot * 100 : 0); h.giniInc.push(gini(S.cit.map(c => c.inc))); h.bkCum.push(S.bankruptcies); }
   h.index.push(S.idx); h.trades.push(S.tradesDay); h.vol.push(S.volDay);
   h.wb.push(S.cit.reduce((s, c) => s + c.wb, 0) / N_CIT);
   // Saving rate: share of the last ~30 days' income not spent. Blank until a full window exists.
@@ -2288,6 +2292,92 @@ cvRate.addEventListener("mousemove", e => {
 });
 cvRate.addEventListener("mouseleave", () => { ui.hoverRate = null; hideChartTip(); drawRate(); });
 
+
+/* ---- Small line charts that used to be header tiles (one generic drawer) ----
+   Each: title with tooltip, one line (Gini has two on the same 0-1 axis), current value at the line's end, hover crosshair + tooltip. */
+const inflSeries = () => S.hist.cpi.map((_, i) => inflation(i));
+const bkYear = () => S.hist.bkCum.map((v, i) => v - S.hist.bkCum[Math.max(0, i - 365)]);
+const MINIS = [
+  { id: "firms", title: "Businesses", tip: "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close.",
+    series: [{ d: () => S.hist.firms }], fmt: v => fmtNum(v), int: true, lo: 0 },
+  { id: "unemp", title: "Unemployed", tip: "Citizens without a job today. They earn nothing and apply somewhere every day.",
+    series: [{ d: () => S.hist.unemp }], fmt: v => fmtNum(v), int: true },
+  { id: "wb", title: "Avg wellbeing", tip: "Average citizen wellbeing, 0 to 100.",
+    series: [{ d: () => S.hist.wb }], fmt: v => fmtNum(v), axis: v => String(Math.round(v)), pad: true, hi: 100 },
+  { id: "own", title: "Homeowners", tip: () => "Share of citizens living in a home they own. The US is about 65%." + ` The bank's rate on new mortgages today: ${S.rate.toFixed(2)}%/yr (it sets it for the most profit). Business loans: ${bizRateAvg().toFixed(2)}%/yr on average (mortgage rate + its risk premium), ${fmtC(bizLoanTotal(), 0)} owed on ${S.bl.filter(l => !l.closed).length} loans; ${S.bizDefaults} have closed owing.`,
+    series: [{ d: () => S.hist.own }], fmt: v => v + "%", axis: v => v + "%", lo: 0, hi: 100 },
+  { id: "homeless", title: "Homeless", tip: "Citizens with no home: evicted, or couldn't pay the cheapest empty rent.",
+    series: [{ d: () => S.hist.homeless }], fmt: v => fmtNum(v), int: true },
+  { id: "bk", title: "Bankruptcies per year", tip: "Bankruptcy filings in the past 365 days (since day 0 during the first year). Each wipes the citizen's debt: the bank loses what's left after a lost home, landlords lose unpaid rent. No mortgage for 7 years.",
+    series: [{ d: bkYear }], fmt: v => fmtNum(v), int: true,
+    extra: d => `<br><span style="opacity:.7">${fmtNum(S.hist.bkCum[d])} filed in total since day 0</span>` },
+  { id: "infl", title: "Inflation (1 yr)", tip: "How much the consumer price index (the CPI chart: a fixed basket of everyday goods plus rent) rose over the past 365 days. Blank for the first year. Dashed line = 0%.",
+    series: [{ d: inflSeries }], fmt: v => fmtPct(v, 1), axis: v => `${+v.toFixed(1)}%`, ref: 0, pad: true },
+  { id: "top10", title: "Top 10% share of wealth", tip: "Share of all citizens' net worth held by the richest 10% of citizens (the top 10 of 100). 10% would be perfectly equal; 100% means they hold everything.",
+    series: [{ d: () => S.hist.top10 }], fmt: v => v.toFixed(0) + "%", axis: v => v + "%", lo: 0 },
+  { id: "gini", title: "Inequality (Gini)", full: true, tip: "Gini score: 0 means everyone has the same, 1 means one person has it all. Net worth counts cash, savings, shares at market price, homes and rent owed to them, minus mortgages and debt. Income is what each citizen received over the last 28 days (wages, dividends, rent, interest).",
+    series: [{ d: () => S.hist.gini, name: "Net worth" }, { d: () => S.hist.giniInc, name: "Income (28 days)" }], fmt: v => v.toFixed(2), axis: v => v.toFixed(1), lo: 0, hi: 1, legend: true },
+];
+{
+  const host = document.getElementById("cvWorkers").closest(".row2");
+  for (let i = 0; i < MINIS.length;) {
+    const full = MINIS[i].full, grp = full ? [MINIS[i]] : MINIS.slice(i, i + 2).filter(m => !m.full);
+    i += grp.length;
+    const row = document.createElement("div"); row.className = "row2"; row.style.cssText = "flex: 1.2 1 0; margin-top: 10px" + (grp.length === 1 ? "; grid-template-columns: 1fr" : "");
+    row.innerHTML = grp.map(m => `<div class="sec"><div class="sec-h"><b data-tip="${esc(typeof m.tip === "function" ? "Share of citizens living in a home they own. The US is about 65%." : m.tip)}">${esc(m.title)}</b>${m.legend ? `<span class="spacer"></span><span class="legend">${m.series.map((x, k) => `<span><i style="background:var(--s${k + 1})"></i>${x.name}</span>`).join("")}</span>` : ""}</div><div class="cv-wrap"><canvas id="cvMini_${m.id}"></canvas></div></div>`).join("");
+    host.parentNode.insertBefore(row, host);
+  }
+}
+const MINI_COLS = [COL.s1, COL.s2];
+for (const m of MINIS) {
+  m.cv = document.getElementById("cvMini_" + m.id); m.geom = null; m.hover = null;
+  m.cv.addEventListener("mousemove", e => {
+    if (!m.geom) return;
+    const r = m.cv.getBoundingClientRect(), a = m.geom.area, f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
+    const d = Math.round(m.geom.i0 + f * (m.geom.i1 - m.geom.i0)); m.hover = d;
+    const vs = m.series.map(x => x.d()[d]);
+    if (vs[0] == null) hideChartTip();
+    else showChartTip(`Day ${d}: ` + (m.series.length === 1 ? `<b>${m.fmt(vs[0])}</b>` : "") + (m.series.length > 1 ? m.series.map((x, k) => `<br><span class="sw" style="background:${MINI_COLS[k]}"></span>${x.name} <b>${vs[k] == null ? DASH : m.fmt(vs[k])}</b>`).join("") : "") + (m.extra ? m.extra(d) : ""), e.clientX, e.clientY);
+    drawMini(m);
+  });
+  m.cv.addEventListener("mouseleave", () => { m.hover = null; hideChartTip(); drawMini(m); });
+}
+function drawMini(m) {
+  const { ctx, w, h } = prep(m.cv);
+  const ds = m.series.map(x => x.d()), len = ds[0].length, [i0, i1] = rangeIdx(len);
+  const area = { x0: 36, x1: w - 50, y0: 6, y1: h - 16 };
+  let mn = Infinity, mx = -Infinity;
+  for (const dd of ds) for (let i = i0; i <= i1; i++) if (dd[i] != null) { mn = Math.min(mn, dd[i]); mx = Math.max(mx, dd[i]); }
+  if (!(mn <= mx)) { mn = 0; mx = 1; }
+  if (m.ref != null) { mn = Math.min(mn, m.ref); mx = Math.max(mx, m.ref); }
+  if (m.int) mx = Math.max(mx, 3);
+  if (m.lo != null) mn = m.lo; else if (m.pad) { const p = (mx - mn) * 0.1 || 1; mn -= p; mx += p; }
+  if (m.hi != null) mx = m.hi; else if (m.lo != null) mx *= 1.08;
+  const py = yAxis(ctx, area, mn, mx, m.axis || (v => fmtNum(v)), 3);
+  const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
+  if (m.ref != null) { const y = Math.round(py(m.ref)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  for (let k = ds.length - 1; k >= 0; k--) line(ctx, ds[k], i0, i1, px, py, MINI_COLS[k]);
+  const labs = ds.map((dd, k) => dd[i1] == null ? null : [m.fmt(dd[i1]), py(dd[i1])]).filter(Boolean).sort((a, b) => a[1] - b[1]);
+  for (let j = 1; j < labs.length; j++) if (labs[j][1] - labs[j - 1][1] < 13) labs[j][1] = labs[j - 1][1] + 13;
+  ctx.textAlign = "left"; ctx.fillStyle = COL.text;
+  for (const [t, y] of labs) ctx.fillText(t, area.x1 + 6, Math.min(y, area.y1 + 4));
+  const d = m.hover;
+  if (d != null && d >= i0 && d <= i1 && ds[0][d] != null) {
+    const hx = Math.round(px(d)) + .5;
+    ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+    ds.forEach((dd, k) => { if (dd[d] == null) return; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(dd[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = MINI_COLS[k]; ctx.beginPath(); ctx.arc(hx, py(dd[d]), 4, 0, 7); ctx.fill(); });
+  }
+  m.geom = { area, i0, i1 };
+}
+function drawMinis() {
+  for (const m of MINIS) {
+    drawMini(m);
+    if (typeof m.tip === "function") { const b = m.cv.closest(".sec").querySelector(".sec-h b"), t = m.tip(); if (b.dataset.tip !== t) b.dataset.tip = t; }
+  }
+}
+
 /* ---- Histogram: citizens by cash ---- */
 /* ---- Richest 5 citizens by net worth ---- */
 const cvHist = document.getElementById("cvHist");
@@ -2896,30 +2986,15 @@ function renderDetail() {
    ========================================================================== */
 const TILES = [
   ["day", "Day", "Days simulated so far."],
-  ["cc", "Citizens' cash", "All the money in citizens' pockets."],
-  ["fc", "Business cash", "All the money businesses are holding (mostly waiting for payday). It belongs to their owners."],
-  ["nb", "Businesses", "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close."],
-  ["un", "Unemployed", "Citizens without a job today. They earn nothing and apply somewhere every day."],
-  ["wb", "Avg wellbeing", "Average citizen wellbeing, 0 to 100."],
-  ["own", "Homeowners", "Share of citizens living in a home they own. The US is about 65%."],
-  ["hl", "Homeless", "Citizens with no home: evicted, or couldn't pay the cheapest empty rent."],
-  ["bk", "Bankruptcies", "Citizens who have gone bankrupt since day 0. Their debt is wiped: the bank loses what's left after a lost home, landlords lose unpaid rent. No mortgage for 7 years."],
-  ["infl", "Inflation (1 yr)", "How much the consumer price index (the CPI chart: a fixed basket of everyday goods plus rent) rose over the past 365 days. Blank for the first year."],
-  ["gini", "Inequality", "Gini score of citizens' net worth (cash, savings, shares at market price, homes and rent owed to them, minus mortgages and debt): 0 means everyone has the same, 1 means one person has it all."],
 ];
 document.getElementById("tiles").innerHTML = TILES.map(([k, l, t]) => `<div class="tile" data-tip="${esc(t)}"><div class="k">${l}</div><div class="v" id="tile-${k}"></div></div>`).join("");
 function renderTiles() {
-  const h = S.hist, i = h.citCash.length - 1;
-  const set = (k, v, cls) => { const el = document.getElementById("tile-" + k); el.textContent = v; el.className = "v" + (cls ? " " + cls : ""); };
-  set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i], 0)); set("fc", fmtC(h.firmCash[i], 0));
-  set("un", fmtNum(h.unemp[i])); set("nb", fmtNum(h.firms[i])); set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
-  set("own", h.own[i] + "%"); { const f = inflation(i); set("infl", f == null ? DASH : fmtPct(f, 1)); } set("hl", fmtNum(h.homeless[i])); set("bk", fmtNum(S.bankruptcies));
-  { const el = document.getElementById("tile-own").parentNode, t = TILES.find(x => x[0] === "own")[2] + ` The bank's rate on new mortgages today: ${S.rate.toFixed(2)}%/yr (it sets it for the most profit). Business loans: ${bizRateAvg().toFixed(2)}%/yr on average (mortgage rate + its risk premium), ${fmtC(bizLoanTotal(), 0)} owed on ${S.bl.filter(l => !l.closed).length} loans; ${S.bizDefaults} have closed owing.`; if (el.dataset.tip !== t) el.dataset.tip = t; }
+  const el = document.getElementById("tile-day"); el.textContent = fmtNum(S.day); el.className = "v";
 }
 
 let dirty = true, lastTable = 0;
 function renderAll(forceTables) {
-  renderTiles(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawRate(); drawHist(); drawWorkers(); drawWages();
+  renderTiles(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
   const now = performance.now();
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }
@@ -3210,7 +3285,16 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)")); out.bigMacTitleFits = one(ttl("Hours to buy the basket")); out.rateTitleFits = one(ttl("Mortgage rate"));
     out.bigMacRange = { lo: +Math.min(...H.bigmac.filter(v => v != null)).toFixed(1), hi: +Math.max(...H.bigmac.filter(v => v != null)).toFixed(1) };
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
-    out.inflationTile = document.getElementById("tile-infl").textContent !== "" && (S.day < 365 || /%$/.test(document.getElementById("tile-infl").textContent));
+    out.onlyDayTile = document.querySelectorAll(".tile").length === 1 && document.getElementById("tile-day").textContent === fmtNum(S.day);
+    drawMinis();
+    out.miniSeries = ["bkCum", "giniInc", "top10"].every(k => H[k].length === n && H[k].every(Number.isFinite)) && H.giniInc.every(v => v >= -0.01 && v <= 1.01) && H.top10.every(v => v >= 0 && v <= 150) && H.bkCum.at(-1) === S.bankruptcies;
+    out.miniChartsDrawn = MINIS.map(m => [m.id, ink(m.cv) > 200 && m.geom != null]).filter(x => !x[1]).map(x => x[0]);
+    out.miniTitlesFit = MINIS.filter(m => !one(m.cv.closest(".sec").querySelector(".sec-h b"))).map(m => m.id);
+    out.miniLegendFits = MINIS.filter(m => { const h = m.cv.closest(".sec").querySelector(".sec-h"); return h.scrollWidth > h.clientWidth + 1 || h.getClientRects().length !== 1 || h.offsetHeight > 24; }).map(m => m.id);
+    out.miniEndLabelsFit = MINIS.every(m => { const c2 = m.cv.getContext("2d"); c2.font = FONT; const wd = Math.max(...m.series.map(x => { const v = x.d()[n - 1]; return v == null ? 0 : c2.measureText(m.fmt(v)).width; })); return m.geom && m.geom.area.x1 + 6 + wd <= m.cv.getBoundingClientRect().width; });
+    out.miniTipsMoved = MINIS.every(m => m.cv.closest(".sec").querySelector(".sec-h b").dataset.tip.length > 20);
+    out.miniEnd = MINIS.map(m => m.id + "=" + m.series.map(x => { const v = x.d()[n - 1]; return v == null ? "-" : +v.toFixed(2); }).join("/")).join(" ");
+    out.miniHeightsOk = MINIS.every(m => m.cv.parentElement.getBoundingClientRect().height >= 150);
     const hts = [...document.querySelectorAll("#mid-card .cv-wrap")].map(e => Math.round(e.getBoundingClientRect().height));
     out.chartHeightsOk = hts.every(v => v >= 150);
     out.priceAxisOk = pricePanels.length > 0 && pricePanels.every(p => p.area.y1 - p.area.y0 >= 85);
