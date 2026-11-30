@@ -1777,9 +1777,13 @@ function topWant(c) {
    FORMATTING
    ========================================================================== */
 const DASH = "–";
-const fmtUSD = (dollars, dp = 0) => dollars == null || !isFinite(dollars) ? DASH :
-  (dollars < 0 ? "-$" : "$") + Math.abs(dollars).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
-const fmtC = (c, dp = 0) => c == null ? DASH : fmtUSD(c / 100, dp);
+// Money everywhere: cents under $1,000 ($1.01, $999.99), whole dollars from $1,000 up ($1,000, $12,345).
+const fmtUSD = dollars => {
+  if (dollars == null || !isFinite(dollars)) return DASH;
+  const a = Math.round(Math.abs(dollars) * 100) / 100, dp = a < 1000 ? 2 : 0;
+  return (dollars < 0 && a > 0 ? "-$" : "$") + a.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+};
+const fmtC = c => c == null ? DASH : fmtUSD(c / 100);
 const fmtNum = (v, dp = 0) => v == null || !isFinite(v) ? DASH : v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
 const fmtPct = (v, dp = 0) => { if (v == null || !isFinite(v)) return DASH; const s = Math.abs(v).toFixed(dp); return (+s === 0 ? "" : v > 0 ? "+" : "-") + s + "%"; };
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
