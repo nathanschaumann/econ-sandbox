@@ -293,6 +293,12 @@
       </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
         <div class="sec">
+          <div class="sec-h"><b id="techTitle" data-tip="Output per worker from research, 1.0 on day 0, for the three industries furthest ahead and the average of all 11 (banking does no research). Businesses spend some of their workers' time on research; breakthroughs raise output per worker 5-15% for good, and rivals copy them over a few years. Hover for every industry.">Technology by industry</b></div>
+          <div class="cv-wrap"><canvas id="cvTech"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
+        <div class="sec">
           <div class="sec-h"><b data-tip="The bank's yearly rate on new 30-year mortgages, which it sets itself for the most profit (loans keep the rate they were made at), and the average rate it offers on new business loans: the mortgage rate plus a risk premium per industry from its own record of defaults and write-offs.">Mortgage rate</b><span class="spacer"></span>
             <span class="legend"><span><i style="background:var(--s1)"></i>Mortgages</span><span><i style="background:var(--s2)"></i>Business loans (avg offer)</span></span></div>
           <div class="cv-wrap"><canvas id="cvRate"></canvas></div>
@@ -376,18 +382,18 @@ if (location.hash.includes("selftest")) addEventListener("error", e => { documen
    MODEL
    ========================================================================== */
 const IND = [
-  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2, capWk: 16 },
-  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40 },
-  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8 },
-  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30 },
-  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8 },
-  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12 },
-  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3, capWk: 10 },
-  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4, capWk: 24 },
-  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8, capWk: 20 },
-  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8, capWk: 6 },
-  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4 },
-  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 0 },
+  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2, capWk: 16, rd: 1 },
+  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40, rd: 0.75 },
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5 },
+  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30, rd: 0.3 },
+  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8, rd: 0.8 },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7 },
+  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3, capWk: 10, rd: 0.5 },
+  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4, capWk: 24, rd: 1 },
+  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8, capWk: 20, rd: 0.3 },
+  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8, capWk: 6, rd: 0.7 },
+  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4 },
+  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 0, rd: 0 },
 ];
 const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, SAVE_DAYS = 30, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, PROBE_DAYS = 7, HOLD_WEEKS = 4;
@@ -408,6 +414,16 @@ const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K =
 // rate per loan-year, per industry shrunk toward all industries, shrunk toward BL_PRIOR_DR; times the share of a default it
 // ended up writing off, prior BL_PRIOR_LGD). Payments must fit in BL_DTI of what workers earn in that industry.
 const FOUNDER_DAYS = 365, BL_DOWN = 0.1, BL_MONTHS = 84, BL_DTI = 0.3, BL_MARGIN = 1.5, BL_PRIOR_DR = 0.08, BL_PRIOR_LGD = 0.5, BL_PW = 10, BL_IW = 5, BL_LW = 2, BL_KEEP = 1 - 1 / (5 * 365), BL_PREM_MAX = 25;
+// Research (see researchDay). Each business sends a share of its workers (f.rs, 0-RS_MAX) to research instead of
+// producing. Its yearly chance of a breakthrough is RD_P × the industry's payoff (IND[g].rd) × the "Research payoff" setting
+// × √(rs × its share of the industry's workforce / RS_MAX) (diminishing returns); a breakthrough multiplies its technology
+// (f.tech, output per worker) by 1 + RD_GAIN_LO..RD_GAIN_HI. Rivals copy: each closes RD_DIFFUSE of the gap to the industry's
+// best a year. Once a year each business estimates what its research has earned (each breakthrough's gain × RD_HORIZON years
+// of output) per unit of effort, over a memory of ~RD_MEM years, shrunk toward its industry's record (as if RD_SHRINK_F more
+// years of full effort), which is shrunk toward a guess of RD_PRIOR (RD_SHRINK_I years), and moves its share up to RS_STEP
+// toward the one that earns the most net of the output it gives up.
+const RS_MAX = 0.3, RS_START = 0.05, RS_STEP = 0.02, RD_P = 0.5, RD_GAIN_LO = 0.05, RD_GAIN_HI = 0.15, RD_DIFFUSE = 0.1, RD_HORIZON = 10,
+  RD_MEM = 10, RD_SHRINK_F = 3, RD_SHRINK_I = 5, RD_PRIOR = 0.3;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
@@ -418,6 +434,7 @@ const PARAM_DEFS = [
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away or paying 50%+ above the average wage, priced 5% under the cheapest there. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startCostX", label: "Startup costs",           tip: "Scales what opening a business costs: premises and equipment, paid to the builders. Normally 4 weeks of the average wage for a repair shop, 6 for entertainment, 10 for a restaurant, 20 for a school, 30 for a clinic, 40 for a utility. Founders pay what they can and borrow the rest from the bank, if it will lend.", stops: [0,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "free", tick: v => `${v}` },
+  { id: "research",   label: "Research payoff",         tip: "How easily research pays off. Each business sends some of its workers to research instead of producing (it learns how many from what past research earned); research brings breakthroughs that raise output per worker 5-15% for good, and rivals slowly copy them. Farming and manufacturing gain the most, healthcare and education the least, banking nothing. Off = no research at all.", stops: [0,0.25,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "off", tick: v => v ? `${v}` : "off" },
   { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "ownerCut",   label: "Owners' cut of payday", tip: "Share of each payday's payout that goes to the industry's owners as dividends. Workers split the rest as wages.", stops: [0,10,20,30,50,80], def: 30, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
@@ -456,7 +473,14 @@ const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 function newFirm(g, name, price, founder, foundedDay) {
   return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
     totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0, dir: 0, hold: 0, weekStart: price, weekRev: 0, lastWeekRev: null, probeDays: 0, res: 0,
-    shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, mom: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0 };
+    shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, mom: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0,
+    ...techStart(g), rdExp: 0, rdVal: 0, rdHits: 0, rdEst: null };
+}
+// A new business starts at its industry's average technology and research share (1× and RS_START when it's the first).
+function techStart(g) {
+  const fs = S && S.firms ? openFirms(g) : [], on = params.research > 0 && IND[g].rd > 0;
+  if (!fs.length) return { tech: 1, rs: on ? RS_START : 0 };
+  return { tech: fs.reduce((a, f) => a + f.tech, 0) / fs.length, rs: on ? fs.reduce((a, f) => a + f.rs, 0) / fs.length : 0 };
 }
 function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
 
@@ -474,10 +498,11 @@ function makeState(seed, rng, cit, total, mkt) {
     houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [] },
+            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [] },
     rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
     bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, startCosts: 0,
-    mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0 };
+    mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
+    rrng: mulberry32((seed * 2654435761) ^ 0x5eed), rd: { exp: IND.map(() => 0), val: IND.map(() => 0) }, breakthroughs: 0 };
 }
 function newCitizen(i, name, job, cash) {
   return { id: i + 1, name, job, cash, taste: null, want: null,
@@ -1397,6 +1422,55 @@ function foundBusiness(c, g, t) {
   c.job = fi; c.lowDays = 0; c.founded++; S.startups++;
   return f;
 }
+// An industry's technology: its open businesses' tech weighted by their workers' output units (plain average when nobody works).
+function indTech(g) {
+  const fs = openFirms(g); if (!fs.length) return null;
+  let s = 0, n = 0; for (const c of S.cit) if (c.job >= 0 && S.firms[c.job].g === g) { const e = eff(c, g); s += S.firms[c.job].tech * e; n += e; }
+  return n > 0 ? s / n : fs.reduce((a, f) => a + f.tech, 0) / fs.length;
+}
+// Share of all workers' output units sent to research (payroll is split by output units).
+function rsAvg() {
+  let s = 0, n = 0; for (const c of S.cit) if (c.job >= 0) { const f = S.firms[c.job], e = eff(c, f.g); s += f.rs * e; n += e; }
+  return n > 0 ? s / n : 0;
+}
+// Research (constants and rules: see RS_MAX). Uses its own random stream (S.rrng) so the rest of the run's draws don't move.
+function researchDay() {
+  const X = params.research, keep = 1 - 1 / (RD_MEM * 365);
+  if (!X) { for (const f of S.firms) f.rs = 0; return; }
+  for (let g = 0; g < NG; g++) { S.rd.exp[g] *= keep; S.rd.val[g] *= keep; }
+  // Each business's share of its industry's workforce (in output units). Effort = √(its researchers as a share of the
+  // industry's workforce, ÷ RS_MAX): diminishing returns, and an industry's progress depends on how much of its labor
+  // researches, not on how many businesses it's split into.
+  const units = S.firms.map(() => 0), indUnits = IND.map(() => 0);
+  for (const c of S.cit) if (c.job >= 0) { const f = S.firms[c.job], e = eff(c, f.g); units[f.id] += e; indUnits[f.g] += e; }
+  const best = IND.map((_, g) => Math.max(1, ...openFirms(g).map(f => f.tech))), diffuse = 1 - Math.pow(1 - RD_DIFFUSE, 1 / 365);
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    const g = f.g, pay = IND[g].rd, share = indUnits[g] > 0 ? units[f.id] / indUnits[g] : 0;
+    f.rdExp *= keep; f.rdVal *= keep;
+    if (!pay) { f.rs = 0; continue; }
+    // Effort today, in "full-effort years" (the whole industry researching RS_MAX of its time = 1 a year). Earned: a
+    // breakthrough's gain on all of its output for RD_HORIZON years.
+    const effort = Math.sqrt(f.rs * share / RS_MAX);
+    f.rdExp += effort / 365; S.rd.exp[g] += effort / 365;
+    if (effort > 0 && S.rrng() < RD_P * pay * X * effort / 365) {
+      const gain = RD_GAIN_LO + (RD_GAIN_HI - RD_GAIN_LO) * S.rrng(), val = gain * RD_HORIZON;
+      f.tech *= 1 + gain; f.rdHits++; S.breakthroughs++;
+      f.rdVal += val; S.rd.val[g] += val;
+    }
+    if (f.tech < best[g]) f.tech += (best[g] - f.tech) * diffuse;   // copying the industry's best
+    // Once a year (on its founding date): estimate what research earns per full-effort year from its own record, shrunk
+    // toward its industry's (shrunk toward a guess of RD_PRIOR), and move toward the share that earns the most net of the
+    // output it gives up: earned × √(rs × share / RS_MAX) − rs is highest at rs = earned² × share / (4 RS_MAX).
+    if (S.day > f.founded && (S.day - f.founded) % 365 === 0) {
+      const ind = (S.rd.val[g] + RD_SHRINK_I * RD_PRIOR) / (S.rd.exp[g] + RD_SHRINK_I), est = (f.rdVal + RD_SHRINK_F * ind) / (f.rdExp + RD_SHRINK_F);
+      const want = Math.min(RS_MAX, est * est * share / (4 * RS_MAX));
+      f.rs = Math.round(Math.max(0, Math.min(RS_MAX, f.rs + Math.max(-RS_STEP, Math.min(RS_STEP, want - f.rs)))) * 1000) / 1000;
+      f.rdEst = est;
+    }
+  }
+}
+
 function tick() {
   const rng = S.rng, P = params; S.day++;
   // 1. Wants grow; some people fall sick.
@@ -1406,10 +1480,13 @@ function tick() {
   const slot = S.day % INC_DAYS;
   for (const c of S.cit) { c.inc -= c.incRing[slot]; c.incRing[slot] = 0; }   // income older than INC_DAYS drops out
   const ownedCount = new Array(N_CIT).fill(0); for (const h of S.houses) if (!h.gone && h.ownerC >= 0) ownedCount[h.ownerC]++;
+  // Better technology makes more of a good per worker; people want more of it in proportion (yesterday's industry
+  // tech level), so the extra output is bought rather than leaving workers idle. Repairs and homes are tied to the homes.
+  const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
   for (const c of S.cit) {
     if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; } else c.idleDays++;
     const rich = Math.min(RICH_CAP, Math.max(0.5, (c.cash + c.dep) / Math.max(1, RICH_DAYS * essDay)));
-    for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich));
+    for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * techW[g]);
     const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
     c.want[REP] = owned ? Math.min(200, c.want[REP] + REPAIR_RATE * owned * P.wantMult) : 0;
     c.want[B] = c.home >= 0 ? 0 : 100;     // housing: met while they have a home
@@ -1425,7 +1502,7 @@ function tick() {
   for (const c of S.cit) if (c.job >= 0) { effSum[c.job] += eff(c, indOf(c)); counts[c.job]++; }
   for (const f of S.firms) {
     if (f.closed) continue;
-    f.made = effSum[f.id] * IND[f.g].per; f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0;
+    f.made = effSum[f.id] * IND[f.g].per * f.tech * (1 - f.rs); f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0;
   }
   // 3. Shopping, in a random order each day. Each citizen spreads their cash over the
   //    days until payday (a daily budget). Essentials come first and may go over budget;
@@ -1520,7 +1597,7 @@ function tick() {
       // wages over FUND_PAYDAYS paydays, so a growing business can outbid others for workers.
       const base = f.cash - f.fund, draw = Math.min(f.fund, Math.ceil(f.fund / FUND_PAYDAYS));
       // Startup fit-outs (f.fit) are paid out with the next payday, like any other business's sales.
-      const payout = f.g === B ? Math.floor(Math.min(base * (1 - P.buffer / 100), staff.reduce((a, c) => a + S.mkt.price * IND[B].per * eff(c, B), 0) * P.payday + f.fit))
+      const payout = f.g === B ? Math.floor(Math.min(base * (1 - P.buffer / 100), staff.reduce((a, c) => a + S.mkt.price * IND[B].per * f.tech * (1 - f.rs) * eff(c, B), 0) * P.payday + f.fit))
         : Math.floor(base * (1 - P.buffer / 100));
       f.fit = 0;
       const div = Math.floor(payout * P.ownerCut / 100), wages = payout - div + draw;
@@ -1540,6 +1617,8 @@ function tick() {
   bizLoanDay();
   // 5b. Stock market: one call auction per business.
   stockDay(essDay);
+  // 5c. Research: breakthroughs, rivals copying, and once a year each business resets how much it researches.
+  researchDay();
   // 6. Job market. Some workers look at one other industry and apply to its best-paying
   //    business if it would pay them 20%+ more, counting what they'd make as a newcomer.
   //    The unemployed apply somewhere every day. A business hires only when it's
@@ -1551,8 +1630,8 @@ function tick() {
     const g = f.g;
     // Nobody works here: a joiner would get the cash on hand plus a week of their own
     // output at today's price if people are being turned away.
-    if (counts[f.id] === 0 && g === B) return S.mkt.price * IND[B].per * eff(c, g) * 7 * (1 - P.ownerCut / 100);   // a worker's share of the homes they'd build
-    if (counts[f.id] === 0) return (f.cash + (f.short > 0 ? IND[g].per * eff(c, g) * cents(f.price) * 7 : 0)) * (1 - P.buffer / 100) * (1 - P.ownerCut / 100) * 7 / P.payday;
+    if (counts[f.id] === 0 && g === B) return S.mkt.price * IND[B].per * f.tech * (1 - f.rs) * eff(c, g) * 7 * (1 - P.ownerCut / 100);   // a worker's share of the homes they'd build
+    if (counts[f.id] === 0) return (f.cash + (f.short > 0 ? IND[g].per * f.tech * (1 - f.rs) * eff(c, g) * cents(f.price) * 7 : 0)) * (1 - P.buffer / 100) * (1 - P.ownerCut / 100) * 7 / P.payday;
     if (f.weeklyWage == null) return null;
     return f.weeklyWage * eff(c, g) / (effSum[f.id] / counts[f.id]);   // pay is split by productivity
   };
@@ -1581,7 +1660,7 @@ function tick() {
   }
   for (const f of S.firms) {
     if (f.closed) continue;
-    const need = f.g === B ? Math.max(0, (f.crew || 0) - counts[f.id]) : Math.ceil(f.short / IND[f.g].per);   // builders hire up to their crew size
+    const need = f.g === B ? Math.max(0, (f.crew || 0) - counts[f.id]) : Math.ceil(f.short / (IND[f.g].per * f.tech * (1 - f.rs)));   // builders hire up to their crew size
     f.openings = Math.min(HIRE_CAP, counts[f.id] === 0 ? Math.max(1, need) : need);
     f.applicants = apps[f.id].length; f.hired = 0;
     apps[f.id].sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
@@ -1697,6 +1776,8 @@ function recordHistory() {
   h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
   h.netWorth.push(S.cit.reduce((a, c) => a + netWorth(c), 0));   // all citizens' market-value net worth, in cents
   h.bmPay.push(S.bmP); h.bmHead.push(S.bmH); S.bmP = 0; S.bmH = 0;
+  for (let g = 0; g < NG; g++) h.tech[g].push(indTech(g));   // technology per industry (1 = day 0)
+  h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());
   h.rate.push(S.rate); h.bizRate.push(bizRateAvg());                   // %/yr on new mortgages; average business-loan offer
   recordCpi(h);
   recordBigMac(h);
@@ -2254,6 +2335,56 @@ cvBigMac.addEventListener("mousemove", e => {
 });
 cvBigMac.addEventListener("mouseleave", () => { ui.hoverBigMac = null; hideChartTip(); drawBigMac(); });
 
+/* ---- Technology by industry: the three furthest ahead (at the range's last day) plus the average of all 11 ---- */
+const TECH_G = IND.map((_, g) => g).filter(g => g !== BANK);
+const techAvg = () => { const t = S.hist.tech; return t[0].map((_, i) => { let s = 0, n = 0; for (const g of TECH_G) if (t[g][i] != null) { s += t[g][i]; n++; } return n ? s / n : null; }); };
+const cvTech = document.getElementById("cvTech");
+let techGeom = null;
+function drawTech() {
+  const { ctx, w, h } = prep(cvTech);
+  const t = S.hist.tech, avg = techAvg(), len = avg.length, [i0, i1] = rangeIdx(len);
+  const top = TECH_G.slice().sort((a, b) => (t[b][i1] || 0) - (t[a][i1] || 0) || a - b).slice(0, 3), cols = [COL.s1, COL.s2, COL.s3];
+  const area = { x0: 36, x1: w - 44, y0: 20, y1: h - 16 };
+  let mx = 1; for (const g of top) for (let i = i0; i <= i1; i++) if (t[g][i] > mx) mx = t[g][i];
+  const py = yAxis(ctx, area, 1, Math.max(1.1, 1 + (mx - 1) * 1.08), v => v.toFixed(v < 2 ? 2 : 1) + "×", 3);
+  const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
+  ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  ctx.setLineDash([4, 3]); line(ctx, avg, i0, i1, px, py, COL.muted, 1.5); ctx.setLineDash([]);
+  for (let k = top.length - 1; k >= 0; k--) line(ctx, t[top[k]], i0, i1, px, py, cols[k]);
+  { const items = top.map((g, k) => [IND[g].ind, cols[k], false]).concat([["Average of all 11", COL.muted, true]]), gap = 14, sw = 14;   // legend row along the top
+    let x = area.x0; ctx.textAlign = "left";
+    for (const [n, c, dash] of items) {
+      ctx.fillStyle = c; if (dash) { ctx.fillRect(x, 6, 5, 2); ctx.fillRect(x + 8, 6, 6, 2); } else ctx.fillRect(x, 6, sw, 3);
+      x += sw + 4; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + gap;
+    }
+    techGeom = { legendEnd: x - gap }; }
+  const labs = top.map((g, k) => [t[g][i1], cols[k]]).concat([[avg[i1], COL.muted]]).filter(l => l[0] != null).map(([v, c]) => [v, py(v), c]).sort((a, b) => a[1] - b[1]);
+  for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 12) labs[k][1] = labs[k - 1][1] + 12;
+  ctx.textAlign = "left";
+  for (const [v, y, c] of labs) { ctx.fillStyle = c === COL.muted ? COL.muted : COL.text; ctx.fillText(v.toFixed(2) + "×", area.x1 + 6, Math.min(y, area.y1 + 4)); }
+  const d = ui.hoverTech;
+  if (d != null && d >= i0 && d <= i1) {
+    const hx = Math.round(px(d)) + .5;
+    ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+    for (const [v, col] of top.map((g, k) => [t[g][d], cols[k]]).concat([[avg[d], COL.muted]])) if (v != null) {
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(v), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(v), 4, 0, 7); ctx.fill();
+    }
+  }
+  Object.assign(techGeom, { area, i0, i1, top, avg, w });
+}
+cvTech.addEventListener("mousemove", e => {
+  if (!techGeom) return;
+  const r = cvTech.getBoundingClientRect(), a = techGeom.area;
+  const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
+  const d = Math.round(techGeom.i0 + f * (techGeom.i1 - techGeom.i0)), t = S.hist.tech; ui.hoverTech = d;
+  const rows = TECH_G.filter(g => t[g][d] != null).sort((a, b) => t[b][d] - t[a][d] || a - b).map(g => `${esc(IND[g].ind)} ${t[g][d].toFixed(2)}×`);
+  const bt = S.hist.btCum, yr = bt[d] - bt[Math.max(0, d - 365)];
+  showChartTip(`Day ${d}: average <b>${techGeom.avg[d] == null ? DASH : techGeom.avg[d].toFixed(2) + "×"}</b> output per worker vs day 0<br>${rows.join(" · ")}<br><span style="opacity:.7">Breakthroughs in the past year: ${yr}; share of payroll on research: ${(S.hist.rsAvg[d] * 100).toFixed(1)}%</span>`, e.clientX, e.clientY);
+  drawTech();
+});
+cvTech.addEventListener("mouseleave", () => { ui.hoverTech = null; hideChartTip(); drawTech(); });
+
 /* ---- Mortgage rate and the average business-loan offer, %/yr ---- */
 const cvRate = document.getElementById("cvRate");
 let rateGeom = null;
@@ -2753,7 +2884,9 @@ const tInd = new DataTable({
     { id: "bloan",   label: "Loan owed",           type: "num",  w: 80,  get: r => r.f.g === BANK ? bizLoanTotal() / 100 : r.f.loan != null ? S.bl[r.f.loan].bal / 100 : null, fmt: (v, r) => fmtUSD(v, 0) + (r.f.g !== BANK && r.f.loan != null ? ` · ${S.bl[r.f.loan].rate.toFixed(1)}%` : ""), tip: "What the founder still owes the bank on the loan that paid for opening it, and its yearly rate. The bank's row: all business loans it has out. If a business closes owing, the rest becomes the founder's debt." },
     { id: "stock",   label: "Stock",               type: "num",  w: 60,  get: r => Math.floor(r.f.stock), fmt: v => fmtNum(v), tip: "Units made but not yet sold." },
     { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Power is sold by the day, so it counts as a service. Clothing and household goods barely spoil." },
-    { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: the sum of each worker's productivity × output per worker." },
+    { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: the sum of each worker's productivity × output per worker × its technology, minus what its researchers didn't make." },
+    { id: "rs",      label: "Research",            type: "num",  w: 64,  get: r => r.f.g === BANK ? null : r.f.rs * 100, fmt: v => fmtNum(v, 1) + "%", tip: "Share of its payroll (its workers' time) spent on research instead of producing. It learns how much from what its past research earned: more when breakthroughs paid back the lost output, less when they didn't. Up to 30%." },
+    { id: "tech",    label: "Tech",                type: "num",  w: 56,  get: r => r.f.tech, fmt: v => v.toFixed(2) + "×", tip: "Its technology: output per worker vs day 0 (1.00×). Each research breakthrough adds 5-15% for good; behind its industry's best, it copies about 10% of the gap a year. New businesses start at their industry's average." },
     { id: "sold",    label: "Sold today",          type: "num",  w: 60,  get: r => r.f.sold, tip: "Units bought today." },
     { id: "short",   label: "Turned away today",   type: "num",  w: 72,  get: r => r.f.short, tip: "Shoppers who could have paid but found every business in the industry sold out. Any at all pushes its price up tomorrow." },
     { id: "cash",    label: "Business cash",       type: "num",  w: 86,  get: r => r.f.cash / 100, fmt: v => fmtUSD(v), tip: "Money the business is holding. Most goes out on payday; it belongs to the owners (their shares' book value). Cash from new shares goes to wages, not dividends." },
@@ -2994,7 +3127,7 @@ function renderTiles() {
 
 let dirty = true, lastTable = 0;
 function renderAll(forceTables) {
-  renderTiles(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
+  renderTiles(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
   const now = performance.now();
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }
@@ -3280,9 +3413,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.rateSeries = H.rate.length === n && H.bizRate.length === n && H.rate.every(v => Number.isFinite(v) && v >= RATE_MIN && v <= RATE_MAX)
       && H.bizRate.every((v, i) => Number.isFinite(v) && v >= H.rate[i] + BL_MARGIN - 0.01 && v <= H.rate[i] + BL_PREM_MAX + 0.01) && H.rate.at(-1) === S.rate;
     out.rateChartDrawn = ink(cvRate) > 200 && rateGeom != null;
+    drawTech();
+    out.techSeries = TECH_G.every(g => H.tech[g].length === n && H.tech[g].every(v => Number.isFinite(v) && v >= 1 - 1e-9)) && H.tech[BANK].every(v => v === 1)
+      && H.btCum.length === n && H.btCum.at(-1) === S.breakthroughs && H.rsAvg.every(v => v >= 0 && v <= RS_MAX);
+    out.techChartDrawn = ink(cvTech) > 200 && techGeom != null && techGeom.top.length === 3;
+    out.techLegendFits = !!techGeom && techGeom.legendEnd <= techGeom.area.x1;
+    out.techEnd = { avg: +techGeom.avg.at(-1).toFixed(3), top: techGeom.top.map(g => IND[g].id + " " + H.tech[g].at(-1).toFixed(2)).join(", "), breakthroughs: S.breakthroughs, research: +(H.rsAvg.at(-1) * 100).toFixed(1) };
     const one = el => !!el && el.scrollWidth <= el.clientWidth + 1 && el.getClientRects().length === 1;
     const ttl = t => [...document.querySelectorAll("#mid-card .sec-h b")].find(b => b.textContent === t);
-    out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)")); out.bigMacTitleFits = one(ttl("Hours to buy the basket")); out.rateTitleFits = one(ttl("Mortgage rate"));
+    out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)")); out.bigMacTitleFits = one(ttl("Hours to buy the basket")); out.rateTitleFits = one(ttl("Mortgage rate")); out.techTitleFits = one(ttl("Technology by industry"));
     out.bigMacRange = { lo: +Math.min(...H.bigmac.filter(v => v != null)).toFixed(1), hi: +Math.max(...H.bigmac.filter(v => v != null)).toFixed(1) };
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
     out.onlyDayTile = document.querySelectorAll(".tile").length === 1 && document.getElementById("tile-day").textContent === fmtNum(S.day);
@@ -3310,7 +3449,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.netWorthEnd$M = +(H.netWorth.at(-1) / 1e8).toFixed(1); }
   // New Businesses columns: headers and cells not clipped.
   { setTab("ind"); tInd.renderHead(); tInd.renderBody(); const bad = [];
-    for (const id of ["sp", "nshares", "mcap", "dy", "issued", "topown", "cost", "bloan"]) {
+    for (const id of ["sp", "nshares", "mcap", "dy", "issued", "topown", "cost", "bloan", "rs", "tech"]) {
       const th = document.querySelector(`#hostInd th[data-id="${id}"]`); if (!th) { bad.push(id + ":missing"); continue; }
       const lbl = th.querySelector(".lbl"); if (lbl.scrollHeight > lbl.clientHeight + 1 || lbl.scrollWidth > lbl.clientWidth + 1) bad.push(id + ":header");
       for (const tr of document.querySelectorAll("#hostInd tbody tr")) { const td = tr.cells[th.cellIndex]; if (td && td.scrollWidth > td.clientWidth + 1) { bad.push(id + ":cell " + td.textContent); break; } }
@@ -3338,6 +3477,34 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.filterNarrows = tCit.shown < tCit.total && tCit.lastRows.every(c => c.cash / 100 >= medCash);
   out.csvRowsMatch = tCit.csv().count === tCit.shown;
   { const t = document.getElementById("set-coldStart"); out.coldStartToggle = !!t && t.type === "checkbox" && t.checked === !!params.coldStart; }
+  // Research. Labor: the same run with one business researching 20% for a day makes exactly 80% of the units it would have.
+  { const X0 = params.research, money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + S.firms[S.bank].res === S.total;
+    params.coldStart = false; params.research = 0;
+    const madeAfter = rs => { newSim(11); for (let d = 0; d < 30; d++) tick(); const f = S.firms[0]; f.rs = rs; tick(); return f.made; };
+    const without = madeAfter(0), withR = madeAfter(0.2);
+    out.researchDivertsLabor = without > 0 && withR < without && Math.abs(withR - 0.8 * without) < 1e-9 * without;
+    // Off: no research, no breakthroughs, tech stays 1×.
+    newSim(11); for (let d = 0; d < 200; d++) tick();
+    out.researchOffIsOff = S.breakthroughs === 0 && S.firms.every(f => f.rs === 0 && f.tech === 1);
+    // A breakthrough raises tech (forced with a stand-in random stream: every draw 0 = a sure hit at the smallest gain).
+    params.research = 1; newSim(11); let ok = true;
+    for (let d = 0; d < 400; d++) { tick(); if (!money()) ok = false; }
+    const two = () => IND.some((_, k) => k !== BANK && openFirms(k).length >= 2);
+    for (let d = 0; d < 3000 && !two(); d++) { tick(); if (!money()) ok = false; }   // run on until some industry has two businesses (for diffusion below)
+    out.researchMoneyConserved = ok && S.breakthroughs > 0 && S.firms.some(f => !f.closed && f.rs > 0);
+    const live = openFirms().filter(f => f.g !== BANK && S.cit.some(c => c.job === f.id)), f = live[0], rr = S.rrng;
+    for (const x of S.firms) { x.rs = 0; x.tech = 1; }
+    f.rs = 0.2; const bt = S.breakthroughs; S.rrng = () => 0; researchDay();
+    out.breakthroughRaisesTech = Math.abs(f.tech - (1 + RD_GAIN_LO)) < 1e-12 && S.breakthroughs === bt + 1 && S.firms.every(x => x === f || x.tech === 1);
+    // Diffusion: a business behind its industry's best closes RD_DIFFUSE of the gap in a year (no breakthroughs: every draw 0.999999).
+    const g = IND.map((_, k) => k).find(k => k !== BANK && openFirms(k).length >= 2);
+    if (g == null) out.diffusionClosesGap = false;   // needs an industry with 2 businesses
+    else { const [a, b] = openFirms(g); for (const x of S.firms) { x.rs = 0; x.tech = 1; } a.tech = 2; S.rrng = () => 0.999999;
+      for (let d = 0; d < 365; d++) researchDay();
+      out.diffusionClosesGap = Math.abs((a.tech - b.tech) - (1 - RD_DIFFUSE)) < 1e-6 && a.tech === 2;
+      // A startup enters at its industry's average tech.
+      out.startupAtAvgTech = Math.abs(techStart(g).tech - openFirms(g).reduce((t, x) => t + x.tech, 0) / openFirms(g).length) < 1e-12; }
+    S.rrng = rr; params.research = X0; }
   params.coldStart = cold0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   const fails = Object.entries(out).filter(([, v]) => v === false || (Array.isArray(v) && v.length)).map(([k]) => k);
