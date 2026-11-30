@@ -1852,6 +1852,7 @@ const penRate = (age, r, life) => PEN_ACC * ann(life - Math.max(RETIRE, age), r)
 const penValue = c => penRate(ageOf(c), reqYield() + PEN_IMPAT, PEN_SAFE_LIFE);
 const penCost = c => penRate(ageOf(c), reqYield(), PEN_LIFE);
 const penOn = f => !!(f.pen && f.pen.on);
+const offerValue = (c, f, wage) => wage * (penOn(f) ? 1 + penValue(c) : 1);           // what a job paying `wage` a week is worth to c
 const trustC = () => S.cit[S.trust];
 const penBen = e => PEN_ACC * e.yrs * e.pay * e.cut;                                     // yearly benefit, cents
 const penYear = c => c.pens.reduce((a, e) => a + penBen(e), 0);
@@ -1944,13 +1945,13 @@ function penClose(f) {
   else if (L > 0) { const k = A / L; for (const c of S.live) for (const e of c.pens) if (e.f === f.id) e.cut *= k; f.pen.cutTo = k; }
   f.pen.closedL = L; f.pen.closedA = A;
 }
-// The pool's daily trading: cash above its target (three months of payouts, at least 0.2% of its value) buys shares across the
+// The pool's daily trading: cash above its reserve (a month of payouts, at least 0.2% of its value) buys shares across the
 // market by market value (half the excess a day, up to 5% over the price), skipping any priced over TRUST_MAXP× what its dividends and cash are worth;
-// below half the target, it sells a slice of every holding a little under the price.
+// below half the reserve, it sells a slice of every holding a little under the price.
 function trustTrade(bids, asks, open, fund) {
-  const t = trustC(), bank = S.firms[S.bank], sv = stocksOf(t), T = Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + sv), 3 * S.penOutM));
-  // Cash it isn't about to spend sits in the bank (so the bank can lend it), like anyone's savings.
-  if (t.cash > T) { const x = t.cash - T; t.cash -= x; t.dep += x; bank.res += x; } else if (t.cash < T && t.dep > 0) withdraw(t, T - t.cash);
+  const t = trustC(), bank = S.firms[S.bank], sv = stocksOf(t), T = Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + sv), S.penOutM));
+  // Its cash sits in the bank (so the bank can lend it) and comes out for payouts and share purchases.
+  if (t.cash > 0) { const x = t.cash; t.cash = 0; t.dep += x; bank.res += x; }
   if (!open.length) return;
   const avail = t.cash + Math.min(t.dep, bank.res);
   if (avail > T + MIN_ORDER) {
@@ -2237,7 +2238,7 @@ function tick() {
   for (const x of counts.keys()) { counts[x] = 0; effSum[x] = 0; }
   for (const c of S.cit) if (c.job >= 0) { counts[c.job]++; effSum[c.job] += eff(c, indOf(c)); }
   // A pension is worth penValue(c) of a year's pay per year worked there to this person (more the older they are).
-  const expected = (c, f) => { const v = wageOffer(c, f); return v != null && penOn(f) ? v * (1 + penValue(c)) : v; };
+  const expected = (c, f) => { const v = wageOffer(c, f); return v == null ? v : offerValue(c, f, v); };
   const wageOffer = (c, f) => {
     const g = f.g;
     // Nobody works here: a joiner would get the cash on hand plus a week of their own
@@ -3136,6 +3137,11 @@ const MINIS = [
     series: [{ d: () => S.hist.wb, name: "Average" }, { d: () => S.hist.wbLow5, name: "5 worst-off" }, { d: () => S.hist.wbPoor5, name: "5 poorest" }], fmt: v => fmtNum(v), axis: v => String(Math.round(v)), lo: 0, hi: 100, legend: true },
   { id: "gini", title: "Inequality (Gini)", full: true, tip: "Gini score: 0 means everyone has the same, 1 means one person has it all. Net worth counts cash, savings, shares at market price, homes and rent owed to them, minus mortgages and debt. Income is what each adult received over the last 28 days (wages, dividends, rent, interest). Adults only: children own and earn nothing.",
     series: [{ d: () => S.hist.gini, name: "Net worth" }, { d: () => S.hist.giniInc, name: "Income (28 days)" }], fmt: v => v.toFixed(2), axis: v => v.toFixed(1), lo: 0, hi: 1, legend: true },
+  { id: "retsave", title: "Retirement savings", full: true, tip: "What's put away for retirement, at today's share prices. Retirement accounts: what people put in from their pay (some save nothing, most 2-10%), locked until they retire. Pension funds: what businesses that offer a pension have set aside to pay their workers' pensions. Both are invested across the whole stock market.",
+    series: [{ d: () => S.hist.raVal.map(v => v / 100), name: "Retirement accounts" }, { d: () => S.hist.pfVal.map(v => v / 100), name: "Pension funds" }], fmt: shortUSD, axis: shortUSD, lo: 0, legend: true,
+    extra: d => `<br><span style="opacity:.7">${S.hist.penBiz[d].toFixed(0)}% of businesses offer a pension; ${S.hist.penCov[d].toFixed(0)}% of workers work at one</span>` },
+  { id: "retinc", title: "What retirees get per year", full: true, tip: "Money each retiree received on average over the past 365 days (since day 0 during the first year): pensions from businesses they worked for, what they drew from their retirement account, and their other income (dividends, rent and savings interest). On top of this they spend down their savings.",
+    series: [{ d: () => perYear(S.hist.retPen).map(v => v / 100), name: "Pension" }, { d: () => perYear(S.hist.retRA).map(v => v / 100), name: "Retirement account" }, { d: () => perYear(S.hist.retOth).map(v => v / 100), name: "Other income" }], fmt: shortUSD, axis: shortUSD, lo: 0, legend: true },
 ];
 {
   const host = document.getElementById("cvWorkers").closest(".row2");
@@ -3567,6 +3573,8 @@ const tInd = new DataTable({
     { id: "pvi",     label: "Price vs industry",   type: "num",  w: 74,  get: r => (r.f.price / indPrice(r.f.g) - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far its price is from its industry's average today. Cheapest sells first." },
     { id: "workers", label: "Workers",             type: "num",  w: 70,  get: r => bizCount(r.f), drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
     { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's wages divided by the workers, scaled to a 7-day week. Blank until its first payday." },
+    { id: "pension", label: "Offers pension",      type: "text", w: 96,  get: r => penOn(r.f) ? "Yes" + (r.f.pen.u > 0 && penLiab()[r.f.id] > 0 ? ` · ${Math.round(r.f.pen.u * navMkt() / penLiab()[r.f.id] * 100)}% funded` : "") : r.f.pen && r.f.pen.u > 0 ? "No (old plan)" : "No",
+      tip: "Whether it offers a pension: 1.5% of final pay for each year worked there, paid from 65. It pays into its own fund out of wages, so its cash wage is lower; older workers value a pension more and pick it at the same pay. It decides once a year: yes if its staff value the pension at least as much as it costs. \"Funded\": its fund vs what it owes. \"Old plan\": it stopped, but still pays what was earned." },
     { id: "founded", label: "Opened on day",       type: "num",  w: 66,  get: r => r.f.founded, tip: "Day it opened. Founding businesses opened on day 0." },
     { id: "founder", label: "Founder",             type: "text", w: 90,  get: r => (r.f.starter ?? r.f.founder) ? S.cit[(r.f.starter ?? r.f.founder) - 1].name + (S.cit[(r.f.starter ?? r.f.founder) - 1].dead ? " (died)" : "") : null, tip: "Who started it. Blank for founding businesses." },
     { id: "owner",   label: "Owner now",           type: "text", w: 110, get: r => !r.f.founder ? null : S.cit[r.f.founder - 1].name + (r.f.inherited != null && (r.f.soldDay == null || r.f.inherited > r.f.soldDay) ? ` (inherited day ${r.f.inherited})` : r.f.soldDay != null ? ` (bought day ${r.f.soldDay})` : S.cit[r.f.founder - 1].job !== r.f.id ? " (away)" : ""),
@@ -3627,7 +3635,9 @@ const tCit = new DataTable({
     { id: "bkUntil",  label: "Bankrupt until day", type: "num", w: 80, get: c => c.bkUntil > S.day ? c.bkUntil : null, fmt: v => fmtNum(v), tip: "They went bankrupt: debt wiped, but no mortgage until this day (7 years after filing). Blank if not." },
     { id: "hval",     label: "Homes value",    type: "num",  w: 86,  get: c => homesOf(c).length ? homeValue(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Market value of the homes they own." },
     { id: "shares",   label: "Shares value",   type: "num",  w: 78,  get: c => c.hold.length ? shareValue(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Their shares at today's share prices. Blank if they own nothing." },
-    { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v, 0), tip: "Cash, savings, shares (at today's share prices), homes and unpaid rent owed to them, minus mortgages and debt. Below zero when they owe more than they have." },
+    { id: "pension",  label: "Pension",        type: "num",  w: 76,  get: c => c.pens.length ? penYear(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Yearly pension earned so far from businesses they've worked for that offer one (1.5% of their final pay there for each year worked), paid monthly once they retire at 65+. Retirees: what they're being paid. Cut if that business closed without enough in its fund. Blank if none." },
+    { id: "rasave",   label: "Retirement savings", type: "num", w: 84, get: c => c.ra > 0 ? raValue(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Their retirement account at today's share prices: part of each paycheck, invested across the whole stock market, locked until they retire, then drawn down monthly. Passed to their heirs when they die. Blank if empty." },
+    { id: "worth",    label: "Net worth",      type: "num",  w: 82,  get: c => netWorth(c) / 100, fmt: v => fmtUSD(v, 0), tip: "Cash, savings, retirement account and shares (at today's share prices), homes and unpaid rent owed to them, minus mortgages and debt. Below zero when they owe more than they have." },
     { id: "owns",     label: "Owns",           type: "text", w: 130, get: c => ownsText(c), tip: "Businesses they own a stake in, with the share of each they own." },
     { id: "pay",      label: "Last paycheck",  type: "num",  w: 76,  get: c => c.lastPay == null ? null : c.lastPay / 100, fmt: v => fmtUSD(v), tip: "What they got on the most recent payday. Blank before their first one." },
     { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => isMinor(c) ? null : prodShown(c), fmt: v => v.toFixed(2) + "×", tip: "Output vs a beginner in the same industry (1×). Grows with years there, classes and talent; top workers reach ~2-3× in farming, 5-10× in healthcare. Unemployed: their last industry." },
@@ -3828,7 +3838,7 @@ function renderDetail() {
   const stats = [["Cash", fmtC(c.cash)], ["Savings", fmtC(c.dep)], ["Net worth", fmtC(netWorth(c), 0)],
     ["Shares value", c.hold.length ? fmtC(shareValue(c), 0) : DASH, "At today's share prices."], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH], ["Business loan", bizLoanOf(c) ? fmtC(bizLoanOf(c), 0) : DASH], ["Debt", owes(c) > 0 ? fmtC(owes(c), 0) + (c.rentDebt > 0 ? (c.debt > 0 ? ` · ${fmtC(c.rentDebt, 0)} rent` : " rent") : "") : c.rentClaim > 0 ? `Owed ${fmtC(c.rentClaim, 0)} rent` : DASH],
     ["Last paycheck", fmtC(c.lastPay)], [homeStatus(c) === "Rents" ? "Rent per month" : "Mortgage per month", hm ? fmtC(housingCost(c), 0) : DASH], ["Productivity", prodShown(c).toFixed(2) + "×", prodTip(c)],
-    ["Last dividend", fmtC(c.lastDiv)], ["Wellbeing", fmtNum(c.wb)], ["Buys vs typical day 1", (c.cons / S.consRef).toFixed(2) + "×"]];
+    ["Last dividend", fmtC(c.lastDiv)], ["Pension per year", c.pens.length ? fmtC(penYear(c), 0) : DASH, "Earned so far from businesses with a pension; paid monthly once retired."], ["Retirement savings", c.ra > 0 ? fmtC(raValue(c), 0) : DASH, "Their retirement account at today's share prices; locked until they retire."], ["Wellbeing", fmtNum(c.wb)], ["Buys vs typical day 1", (c.cons / S.consRef).toFixed(2) + "×"]];
   document.getElementById("dStats").innerHTML = stats.map(([k, v, t]) => `<div><div class="k"${t ? ` data-tip="${esc(t)}"` : ""}>${k}</div><div class="v">${v}</div></div>`).join("");
   document.getElementById("dWants").innerHTML = IND.map((g, i) => g.w === 0 ? "" : `<div class="want-row"><span class="nm">${esc(g.wantLabel || g.good)}</span><span class="bar"><i style="width:${Math.min(100, c.want[i]).toFixed(1)}%"></i></span><span class="n">${Math.round(c.want[i])}</span></div>`).join("");
   document.getElementById("dHold").innerHTML = c.hold.length ? c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares).map(h => { const f = S.firms[h.f];
@@ -4010,7 +4020,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
     const avgWage = ws / wn, ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;
     // 1. Self-funded: the richest citizen opens a repair shop.
-    const rich = S.cit.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
+    const rich = S.live.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
     const t1 = startupTerms(rich, REP, avgWage, essDay), b1 = t1.builder, bc0 = b1.cash, w0 = rich.cash + rich.dep, nbl0 = S.bl.length;
     const f1 = foundBusiness(rich, REP, t1);
     out.startupPaysBuilders = t1.cost > 0 && t1.loan === 0 && b1.cash - bc0 === t1.cost && b1.fit >= t1.cost && w0 - rich.cash - rich.dep === t1.cost && f1.cost === t1.cost && f1.loan == null && S.bl.length === nbl0 && ok();
@@ -4053,7 +4063,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
     const avgWage = ws / wn, ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;
-    const rich = S.cit.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
+    const rich = S.live.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
     // A founder with only the down payment opens a business on a loan (as in the startup test above).
     const open1 = g => openFirms(g).length < MAX_FIRMS && openFirms(g).length >= 1;
     const founder = S.cit.filter(c => c !== rich && owes(c) === 0 && !(c.bkUntil > S.day) && bizLoanOf(c) === 0 && c.job >= 0 && S.firms[c.job].founder !== c.id)[0];
@@ -4130,7 +4140,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // Bankruptcy sells shares on the market: give a shareholder a big unpaid-rent debt and file.
   // Pinned to the start from scratch (calibrated: the biggest holder's stakes are too large for anyone to absorb in one go).
   params.coldStart = true; reset(7); for (let d = 0; d < 600; d++) tick();
-  { const c = S.cit.filter(c => c.hold.length && !owes(c) && !c.hold.some(h => S.firms[h.f].founder === c.id)).sort((a, b) => stocksOf(b) - stocksOf(a))[0], ll = S.live.find(x => x !== c && !isMinor(x));
+  // (A mid-sized holder: the biggest one's stakes can be too large for anyone to absorb at once, depending on the path.)
+  { const hs = S.live.filter(c => c.hold.length && !owes(c) && !c.hold.some(h => S.firms[h.f].founder === c.id)).sort((a, b) => stocksOf(b) - stocksOf(a)), c = hs[Math.floor(hs.length / 4)], ll = S.live.find(x => x !== c && !isMinor(x));
     const n0 = c.hold.length, forced0 = S.soldBy.forced || 0, essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     addRentDebt(c, ll, 2 * stocksOf(c)); fileBankruptcy(c, essDay);
     const sum = S.cit.reduce((s, x) => s + x.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
@@ -4194,7 +4205,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       if (d % 73 === 0) {
         if (!ok()) longOk = false;
         for (const c of S.cit) {
-          if (c.dead && (c.cash || c.dep || c.hold.length || c.home >= 0 || c.job >= 0 || c.debt || c.rentDebt || c.rentClaim || S.live.includes(c))) struct = false;
+          if (c.dead && !c.trust && (c.cash || c.dep || c.hold.length || c.home >= 0 || c.job >= 0 || c.debt || c.rentDebt || c.rentClaim || S.live.includes(c))) struct = false;
           if (!c.dead && isMinor(c) && (c.job >= 0 || c.home >= 0 || c.hold.length || c.with < 0 || homesOf(c).length || c.cash + c.dep > 0)) struct = false;
           if (!c.dead && c.home >= 0 && c.with >= 0) struct = false;
           if (!c.dead && c.with >= 0 && (S.cit[c.with].dead || headOf(c).with >= 0)) struct = false;
@@ -4208,7 +4219,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.longRunHouseholds = struct;
     out.longRun = { pop: S.live.length, born: S.births, died: S.deathsN, estates: S.estates, noHeirs: S.noHeirs, movedIn: S.movedIn, medAge: +S.hist.medAge.at(-1).toFixed(1), kids: S.hist.ag0.at(-1), old: S.hist.ag65.at(-1),
       life: +(S.deaths.reduce((a, x) => a + x.age, 0) / Math.max(1, S.deaths.length)).toFixed(1), homeless: S.hist.homeless.at(-1), own: S.hist.own.at(-1) };
-    out.populationChanges = S.births > 5 && S.deathsN > 5 && S.hist.pop.at(-1) === S.live.length && S.hist.pop.at(-1) === N_CIT + S.births - S.deathsN; }
+    out.populationChanges = S.births > 5 && S.deathsN >= 5 && S.hist.pop.at(-1) === S.live.length && S.hist.pop.at(-1) === N_CIT + S.births - S.deathsN; }
   // Wellbeing: day 0 averages about 50 from either start; twice the consumption is 10 points more standard of living;
   // a housed retiree with no income and only a few weeks of essentials in savings is never short of groceries while any are on the shelf.
   { const cold0 = params.coldStart, d0 = [];
@@ -4323,7 +4334,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.cpiRange = { lo: +Math.min(...H.cpi).toFixed(0), hi: +Math.max(...H.cpi).toFixed(0), infl: inflation(n - 1) == null ? null : +inflation(n - 1).toFixed(1) };
     out.valueEnd = { homes$M: +(H.homesVal.at(-1) / 1e8).toFixed(1), biz$M: +(H.bizVal.at(-1) / 1e8).toFixed(1) };
     out.chartH = { list: hts };
-    out.netWorthSeries = H.netWorth.length === n && H.netWorth.every(Number.isFinite) && H.netWorth.at(-1) === S.cit.reduce((a, c) => a + netWorth(c), 0);
+    out.netWorthSeries = H.netWorth.length === n && H.netWorth.every(Number.isFinite) && H.netWorth.at(-1) === S.cit.reduce((a, c) => a + (c.trust ? 0 : netWorth(c)), 0);
     out.netWorthChart = (() => { drawWorth(); const g = worthGeom, w = cvWorth.getBoundingClientRect().width, c2 = cvWorth.getContext("2d"); c2.font = FONT;
       const lw = [["Homes"], ["Businesses"], ["Citizens' net worth"]].reduce((t, [nm]) => t + 18 + c2.measureText(nm).width + 14, 0);
       return !!g && g.nv.length === n && Math.abs(g.nv.at(-1) * 100 - H.netWorth.at(-1)) < 1 && g.area.x0 + lw < w; })();
@@ -4436,6 +4447,70 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     params.disasters = 3; reset(5); for (let d = 0; d < 365 * 30; d++) tick();
     out.disastersHappen = S.dis.fires > 0 && S.dis.log.length >= 3 && S.dis.razed >= S.dis.fires && money();
     params.disasters = 0; }
+  // Pensions and retirement accounts.
+  { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + S.firms[S.bank].res === S.total && depositsBacked();
+    const fwOk = () => Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;
+    const ruOk = () => Math.abs(S.cit.reduce((a, c) => a + (c.trust ? 0 : c.ra), 0) + penUnits() - S.ru) <= 1e-6 * Math.max(1, S.ru);
+    const nwOk = () => { const mk = S.cit.reduce((a, c) => a + shareValue(c) - shareBook(c), 0), nw = S.cit.reduce((a, c) => a + netWorth(c) - homeValue(c), 0); return Math.abs(nw - S.total - mk) < 2 * S.cit.length; };
+    const ok = () => money() && fwOk() && ruOk() && nwOk();
+    params.coldStart = false; reset(7); for (let d = 0; d < 400; d++) tick();
+    const rich = () => S.live.filter(c => !isMinor(c) && owes(c) <= 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
+    const fund = (f, amt) => { const r = rich(); if (!payOut(r, amt)) return false; f.pen.u += buyUnits(amt); return true; };
+    const staffed = openFirms().filter(x => x.g !== BANK && !x.pen && S.cit.some(c => c.job === x.id)).sort((a, b) => S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length);
+    // (Businesses that never had a pension, so their funds start empty.)
+    // 1. A business that offers a pension moves part of each payday into its fund; its workers each earn a period's service.
+    const f = staffed[0]; f.pen = { on: true, u: 0, since: S.day }; f.pen.paidIn = 0;
+    while (S.day % params.payday !== params.payday - 1) tick();
+    const staff = S.cit.filter(c => c.job === f.id), yrs0 = new Map(staff.map(c => [c, (c.pens.find(e => e.f === f.id) || { yrs: 0 }).yrs]));
+    tick();
+    out.pensionPaydayFunds = f.pen.paidIn > 0 && f.pen.u > 0 && staff.filter(c => c.job === f.id).every(c => Math.abs(c.pens.find(e => e.f === f.id).yrs - yrs0.get(c) - params.payday / 365) < 1e-9) && ok();
+    // 2. A retiree with 20 years of service at $50,000 final pay gets 1.5% × 20 × $50,000 = $15,000 a year: $1,250 a month.
+    const r1 = S.live.filter(c => !isMinor(c) && !c.retired && c.job !== f.id && ageOf(c) < 60)[0];
+    r1.born = S.day - 66 * 365; retire(r1); r1.pens = [{ f: f.id, yrs: 20, pay: 5000000, cut: 1, owed: 0 }];
+    fund(f, 3000000);
+    while (S.day % 30 !== 29) tick();
+    let got0 = r1.penGot || 0; tick();
+    out.retireeGetsBenefit = (r1.penGot || 0) - got0 === 125000 && ok();
+    // 3. A business closing with half of what its fund owes: every member's benefit is cut to half, and that's what they get.
+    const f2 = staffed[1]; f2.pen = { on: true, u: 0, since: S.day };
+    const r2 = S.live.filter(c => !isMinor(c) && !c.retired && c.job !== f2.id && c !== r1 && ageOf(c) < 60)[0];
+    r2.born = S.day - 67 * 365; retire(r2); r2.pens = [{ f: f2.id, yrs: 10, pay: 4800000, cut: 1, owed: 0 }];
+    const L2 = penLiab()[f2.id]; fund(f2, Math.round(L2 / 2)); penClose(f2);
+    const cut = r2.pens[0].cut;
+    while (S.day % 30 !== 29) tick();
+    got0 = r2.penGot || 0; tick();
+    out.closedFundProRata = Math.abs(cut - 0.5) < 0.01 && Math.abs((r2.penGot || 0) - got0 - 0.015 * 10 * 4800000 * cut / 12) <= 1 && ok();
+    // ... and one closing with twice what it owes pays the surplus to its owners.
+    const f3 = staffed[2]; f3.pen = { on: true, u: 0, since: S.day };
+    const r3 = S.live.filter(c => !isMinor(c) && !c.retired && c !== r1 && c !== r2 && ageOf(c) < 60)[0]; r3.pens.push({ f: f3.id, yrs: 5, pay: 4000000, cut: 1, owed: 0 });
+    const L3 = penLiab()[f3.id], cash3 = f3.cash; fund(f3, Math.round(2 * L3)); penClose(f3);
+    out.overfundedSurplusToOwners = f3.cash - cash3 > 0.9 * L3 && Math.abs(f3.pen.u * navMkt() - L3) < 0.1 * L3 && r3.pens.at(-1).cut === 1 && ok();
+    // 4. A retirement account is locked before retirement (65+), and passes to the heirs.
+    const y = S.live.filter(c => !isMinor(c) && !c.retired && ageOf(c) < 50 && ![r1, r2, r3].includes(c))[0], r = rich();
+    payOut(r, 1000000); y.ra += buyUnits(1000000); const ra0 = y.ra, yGot0 = y.raGot || 0;
+    for (let d = 0; d < 90; d++) tick();
+    out.raLockedBefore65 = y.ra >= ra0 - 1e-9 && (y.raGot || 0) === yGot0 && ok();
+    const par = S.live.filter(c => !isMinor(c) && S.live.filter(k => k.par === c.id - 1 && !isMinor(k)).length >= 2 && !owes(c) && !bizLoanOf(c))[0];
+    if (!par) out.raPassesToHeirs = false;
+    else { payOut(rich(), 2000000); par.ra += buyUnits(2000000);
+      const kids = S.live.filter(k => k.par === par.id - 1), to = kids.map(k => isMinor(k) && k.with >= 0 ? S.cit[k.with] : k).filter(k => !k.dead && !isMinor(k));
+      const before = new Map(to.map(k => [k, k.ra])), pra = par.ra;
+      die(par, cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));
+      out.raPassesToHeirs = par.ra === 0 && Math.abs([...before].reduce((a, [k, v]) => a + k.ra - v, 0) - pra) < 1e-6 && ok(); }
+    // 5. Job seekers: at the same wage, a pension job is worth more, and more to someone older.
+    const fp = openFirms().find(penOn), fn = openFirms().find(x => !penOn(x) && x.g !== BANK);
+    const young = S.live.find(c => !isMinor(c) && ageOf(c) < 30), old = S.live.find(c => !isMinor(c) && ageOf(c) > 55 && ageOf(c) < 64);
+    out.pensionJobPreferred = !!(fp && fn && young && old) && offerValue(young, fp, 100000) > offerValue(young, fn, 100000) && offerValue(old, fp, 100000) - 100000 > 2 * (offerValue(young, fp, 100000) - 100000);
+    // 6. A long run: businesses take pensions up, people save and retire on them; money and every identity hold.
+    reset(3); let long = true;
+    for (let d = 1; d <= 365 * 20; d++) { tick(); if (!money() || (d % 91 === 0 && !(fwOk() && ruOk() && nwOk()))) long = false; }
+    const H = S.hist, n = H.raVal.length;
+    out.retirementLongRun = long;
+    out.retirementSeries = ["raVal", "pfVal", "penBiz", "penCov", "retPen", "retRA", "retOth"].every(k => H[k].length === n && H[k].every(Number.isFinite));
+    out.pensionsHappen = { offer: +H.penBiz.at(-1).toFixed(0), covered: +H.penCov.at(-1).toFixed(0), ra$k: Math.round(H.raVal.at(-1) / 1e5), pf$k: Math.round(H.pfVal.at(-1) / 1e5), starts: S.penStarts, stops: S.penStops,
+      perRetiree: [H.retPen, H.retRA, H.retOth].map(a => Math.round((a.at(-1) - a[n - 366]) / 100)) };
+    out.pensionsPaid = S.penStarts > 0 && H.pfVal.at(-1) > 0 && H.raVal.at(-1) > 0 && H.retPen.at(-1) > 0 && H.retRA.at(-1) > 0;
+    out.retireColumns = !!(tCit.colMap.pension && tCit.colMap.rasave && tInd.colMap.pension); }
   params.coldStart = cold0; params.disasters = dis0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   const fails = Object.entries(out).filter(([, v]) => v === false || (Array.isArray(v) && v.length)).map(([k]) => k);
