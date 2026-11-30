@@ -499,7 +499,7 @@ function makeState(seed, rng, cit, total, mkt) {
     houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [] },
+            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], wbLow5: [], wbPoor5: [], tech: IND.map(() => []), btCum: [], rsAvg: [] },
     rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
     bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
@@ -1836,6 +1836,10 @@ function recordHistory() {
     h.top10.push(tot > 0 ? top / tot * 100 : 0); h.giniInc.push(gini(S.cit.map(c => c.inc))); h.bkCum.push(S.bankruptcies); }
   h.index.push(S.idx); h.trades.push(S.tradesDay); h.vol.push(S.volDay);
   h.wb.push(S.cit.reduce((s, c) => s + c.wb, 0) / N_CIT);
+  { // The 5 worst-off (lowest wellbeing) and the 5 poorest (lowest net worth): their average wellbeing.
+    const avg5 = a => a.slice(0, 5).reduce((s, c) => s + c.wb, 0) / Math.min(5, a.length);
+    h.wbLow5.push(avg5(S.cit.slice().sort((a, b) => a.wb - b.wb)));
+    h.wbPoor5.push(avg5(S.cit.map(c => [c, netWorth(c)]).sort((a, b) => a[1] - b[1]).map(x => x[0]))); }
   // Saving rate: share of the last ~30 days' income not spent. Blank until a full window exists.
   h.flowInc.push(S.fi); h.flowOut.push(S.fo); S.fi = 0; S.fo = 0;
   const n = h.flowInc.length;
@@ -2509,8 +2513,6 @@ const MINIS = [
     series: [{ d: () => S.hist.firms }], fmt: v => fmtNum(v), int: true, lo: 0 },
   { id: "unemp", title: "Unemployed", tip: "Citizens without a job today. They earn nothing and apply somewhere every day.",
     series: [{ d: () => S.hist.unemp }], fmt: v => fmtNum(v), int: true },
-  { id: "wb", title: "Avg wellbeing", tip: "Average citizen wellbeing, 0 to 100.",
-    series: [{ d: () => S.hist.wb }], fmt: v => fmtNum(v), axis: v => String(Math.round(v)), pad: true, hi: 100 },
   { id: "own", title: "Homeowners", tip: () => "Share of citizens living in a home they own. The US is about 65%." + ` The bank's rate on new mortgages today: ${S.rate.toFixed(2)}%/yr (it sets it for the most profit). Business loans: ${bizRateAvg().toFixed(2)}%/yr on average (mortgage rate + its risk premium), ${fmtC(bizLoanTotal(), 0)} owed on ${S.bl.filter(l => !l.closed).length} loans; ${S.bizDefaults} have closed owing. Owners who left for another job kept ${S.handoffs} businesses running with their staff; ${S.bizSales} were sold to a new owner instead of closing.`,
     series: [{ d: () => S.hist.own }], fmt: v => v + "%", axis: v => v + "%", lo: 0, hi: 100 },
   { id: "homeless", title: "Homeless", tip: "Citizens with no home: evicted, or couldn't pay the cheapest empty rent.",
@@ -2522,6 +2524,8 @@ const MINIS = [
     series: [{ d: inflSeries }], fmt: v => fmtPct(v, 1), axis: v => `${+v.toFixed(1)}%`, ref: 0, pad: true },
   { id: "top10", title: "Top 10% share of wealth", tip: "Share of all citizens' net worth held by the richest 10% of citizens (the top 10 of 100). 10% would be perfectly equal; 100% means they hold everything.",
     series: [{ d: () => S.hist.top10 }], fmt: v => v.toFixed(0) + "%", axis: v => v + "%", lo: 0 },
+  { id: "wb", title: "Wellbeing", full: true, tip: "Citizen wellbeing, 0 to 100: high when their wants are met, especially essentials. Average of everyone; average of the 5 citizens with the lowest wellbeing; average wellbeing of the 5 citizens with the lowest net worth.",
+    series: [{ d: () => S.hist.wb, name: "Average" }, { d: () => S.hist.wbLow5, name: "5 worst-off" }, { d: () => S.hist.wbPoor5, name: "5 poorest" }], fmt: v => fmtNum(v), axis: v => String(Math.round(v)), lo: 0, hi: 100, legend: true },
   { id: "gini", title: "Inequality (Gini)", full: true, tip: "Gini score: 0 means everyone has the same, 1 means one person has it all. Net worth counts cash, savings, shares at market price, homes and rent owed to them, minus mortgages and debt. Income is what each citizen received over the last 28 days (wages, dividends, rent, interest).",
     series: [{ d: () => S.hist.gini, name: "Net worth" }, { d: () => S.hist.giniInc, name: "Income (28 days)" }], fmt: v => v.toFixed(2), axis: v => v.toFixed(1), lo: 0, hi: 1, legend: true },
 ];
@@ -2535,7 +2539,7 @@ const MINIS = [
     host.parentNode.insertBefore(row, host);
   }
 }
-const MINI_COLS = [COL.s1, COL.s2];
+const MINI_COLS = [COL.s1, COL.s2, COL.s3];
 for (const m of MINIS) {
   m.cv = document.getElementById("cvMini_" + m.id); m.geom = null; m.hover = null;
   m.cv.addEventListener("mousemove", e => {
@@ -3552,7 +3556,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
     out.onlyDayTile = document.querySelectorAll(".tile").length === 1 && document.getElementById("tile-day").textContent === fmtNum(S.day);
     drawMinis();
-    out.miniSeries = ["bkCum", "giniInc", "top10"].every(k => H[k].length === n && H[k].every(Number.isFinite)) && H.giniInc.every(v => v >= -0.01 && v <= 1.01) && H.top10.every(v => v >= 0 && v <= 150) && H.bkCum.at(-1) === S.bankruptcies;
+    out.miniSeries = ["bkCum", "giniInc", "top10", "wbLow5", "wbPoor5"].every(k => H[k].length === n && H[k].every(Number.isFinite)) && H.giniInc.every(v => v >= -0.01 && v <= 1.01) && H.top10.every(v => v >= 0 && v <= 150) && H.bkCum.at(-1) === S.bankruptcies;
     out.miniChartsDrawn = MINIS.map(m => [m.id, ink(m.cv) > 200 && m.geom != null]).filter(x => !x[1]).map(x => x[0]);
     out.miniTitlesFit = MINIS.filter(m => !one(m.cv.closest(".sec").querySelector(".sec-h b"))).map(m => m.id);
     out.miniLegendFits = MINIS.filter(m => { const h = m.cv.closest(".sec").querySelector(".sec-h"); return h.scrollWidth > h.clientWidth + 1 || h.getClientRects().length !== 1 || h.offsetHeight > 24; }).map(m => m.id);
