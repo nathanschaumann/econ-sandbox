@@ -409,7 +409,7 @@ const PARAM_DEFS = [
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
   { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
-  { id: "mortRate",   label: "Mortgage rate",           tip: "Yearly interest the bank charges on 30-year home loans. 6.5% is about the 2026 US average.", stops: [3,4.5,6.5,8,10], def: 6.5, badge: v => `${v}%/yr`, tick: v => `${v}` },
+  { id: "mortRate",   label: "Starting mortgage rate",  tip: "The bank's rate on new 30-year home loans on day 0. After that it sets the rate itself, for the most profit. Takes effect when you press Reset.", stops: [3,4,5,6.5,8,10], def: 5, badge: v => `${v}%/yr on reset`, tick: v => `${v}` },
   { id: "saveRate",   label: "Savings rate",            tip: "Yearly interest the bank pays on savings, out of what it earns on loans. If it can't afford it, it pays what it can.", stops: [0,0.5,2,4], def: 2, badge: v => `${v}%/yr`, tick: v => `${v}` },
   { id: "downPct",    label: "Down payment",            tip: "Share of a home's price a buyer must pay up front; the bank lends the rest. Buyers also need monthly payments under 35% of their income.", stops: [3.5,5,10,20], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "coldStart",  label: "Start from scratch",      toggle: true, tip: "On: everyone starts with the same cash, new homes, no mortgages and guessed share prices, so the first 1-3 years are a settling-in period (prices fall, then catch up; the stock index halves, then booms). Off: the town starts the way a typical economy looks after about 10 years. Takes effect when you press Reset.", stops: [false, true], def: false, badge: v => v ? "on reset" : "off" },
@@ -452,6 +452,7 @@ function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
 // - From scratch: equal cash, new owners, guessed share prices; the first 1-3 years settle (see coldStart).
 function newSim(seed) {
   if (params.coldStart) coldStart(seed); else calibratedStart(seed);
+  S.firms[S.bank].price = S.rate;
   recordHistory();
 }
 function makeState(seed, rng, cit, total, mkt) {
@@ -460,6 +461,7 @@ function makeState(seed, rng, cit, total, mkt) {
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
             index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [] },
+    rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0 };
 }
 function newCitizen(i, name, job, cash) {
@@ -676,6 +678,45 @@ const rentFloor = () => Math.round(indPrice(REP) * 100 * 1.5);         // landlo
 const houseValue = h => S.mkt.price * condF(h);                        // cents
 const liveHouses = () => S.houses.filter(h => !h.gone);
 const mortgagePay = (amt, ratePct) => { const r = ratePct / 100 / 12; return r === 0 ? Math.ceil(amt / 360) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -360))); };
+// The bank sets its own rate on new mortgages, after the most profit (see DECISIONS, "The bank
+// sets its mortgage rate"). A loan pays for up to 30 years, so a rate is judged by what the loans
+// made at it are worth over their life: interest on the expected balance, less the cost of funds
+// (lent money comes back as savings, which earn the savings rate) and the bank's own record of
+// write-offs, with loans ending early (home sold, foreclosed, torn down) as often as they have.
+// Experience (S.bx) is a ~2-year running sum: open loan balance per day, balance ended early, write-offs.
+const RATE_MIN = 1, RATE_MAX = 20, RATE_STEP = 0.5, RATE_WIN = 13 * PROBE_DAYS, BX_KEEP = 1 - 1 / 730, PRIOR_END = 0.1;
+function loanValue(r) {                                                // expected lifetime profit per dollar lent at r%/yr
+  const x = S.bx, end = x.bal > 0 ? Math.min(1, x.ended / x.bal * 365) : PRIOR_END, loss = x.bal > 0 ? x.loss / x.bal * 365 : 0;
+  const i = r / 1200, pay = i / (1 - Math.pow(1 + i, -360));
+  let bal = 1, live = 1, yrs = 0;                                      // expected dollar-years outstanding
+  for (let m = 0; m < 360 && bal > 0; m++) { yrs += bal * live / 12; bal = bal * (1 + i) - pay; live *= 1 - end / 12; }
+  return yrs * ((r - params.saveRate) / 100 - loss);
+}
+// Search, in the style of the shops' price tests: charge half a point above its rate for a quarter
+// (RATE_WIN days) and half a point below for a quarter (which goes first alternates, so a trend
+// doesn't favor one side), value the loans actually made in each at their lifetime value, and move
+// its rate toward the better one. Real loans, not applications: when nobody can afford a home at
+// the rate, its asking price falls and it sells anyway, so only signed loans show what a rate
+// earns. No loans in either quarter: no change. Turning more loans away for lack of reserves than
+// it made, it raises the rate (it can't lend more anyway).
+function bankRateDay(rationed) {
+  const x = S.bx, L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
+  if (x.bal === 0 && L > 0) { x.bal = L * 730; x.ended = L * 2 * PRIOR_END; }   // before any record: loans end at PRIOR_END a year
+  x.bal = x.bal * BX_KEEP + L; x.ended *= BX_KEEP; x.loss *= BX_KEEP;
+  const q = S.rq;
+  q.rat += rationed / RATE_WIN;                                        // rationed applicants reapply daily: about one a quarter each
+  if (++q.days >= RATE_WIN) {
+    q.w[q.k] = q.made * loanValue(S.rate); q.lent += q.made; q.made = 0; q.days = 0;
+    if (++q.k === 2) {
+      const up = q.order > 0 ? q.w[0] : q.w[1], down = q.order > 0 ? q.w[1] : q.w[0];
+      if (q.rat > q.lent) q.mid += RATE_STEP;                          // mostly turning borrowers away for lack of reserves
+      else if (up !== down) q.mid += Math.sign(up - down) * RATE_STEP;
+      q.mid = Math.round(Math.min(RATE_MAX - RATE_STEP, Math.max(RATE_MIN + RATE_STEP, q.mid)) * 100) / 100;
+      q.k = 0; q.order = -q.order; q.lent = 0; q.rat = 0;
+    }
+  }
+  S.rate = Math.round((q.mid + (q.k === 0 ? q.order : -q.order) * RATE_STEP) * 100) / 100;
+}
 const housingCost = c => {                                             // monthly rent or mortgage, cents
   if (c.home < 0) return 0;
   const h = S.houses[c.home];
@@ -705,6 +746,7 @@ function evict(h, counted) {
 function list(h, discount = 1) { if (!h.sale) h.sale = { ask: Math.round(houseValue(h) * ASK_START * discount), since: S.day }; }
 // The bank absorbs a loss from its own earnings; past that, savers take a proportional haircut.
 function bankLoss(amt) {
+  S.bx.loss += amt;
   const bank = S.firms[S.bank], fromCash = Math.min(amt, Math.max(0, bank.cash));
   bank.cash -= fromCash; bank.res += fromCash;
   let left = amt - fromCash;
@@ -792,7 +834,7 @@ function debtDay(essDay) {
   const P = params;
   for (const c of S.cit) {
     if (owes(c) <= 0) continue;
-    if (S.day % 30 === 0 && c.debt > 0) { const i = Math.round(c.debt * P.mortRate / 100 / 12); c.debt += i; c.debtInt += i; }
+    if (S.day % 30 === 0 && c.debt > 0) { const i = Math.round(c.debt * S.rate / 100 / 12); c.debt += i; c.debtInt += i; }
     if (S.day % P.payday === 0 && c.home >= 0) {                      // nothing is taken while homeless, so they can rent again
       const garnish = GARNISH * Math.max(0, c.inc / INC_DAYS - essDay - housingCost(c) / 30) * P.payday;
       const spare = c.cash + c.dep - 60 * essDay - 2 * housingCost(c);
@@ -812,6 +854,7 @@ function transfer(h, buyerCi, price, loanAmt, moveIn) {
   if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; f.cash += price; f.totalSales += price; f.sold++; proceeds = 0; }
   else {
     if (h.loan != null) {
+      S.bx.ended += S.loans[h.loan].bal;
       // A foreclosure also bills the borrower the bank's costs (legal fees, upkeep, agents), out of
       // whatever the sale left over; what that doesn't cover is added to their debt.
       const l = S.loans[h.loan], fee = h.fore ? Math.round(FORE_COST * l.bal) : 0;
@@ -825,8 +868,8 @@ function transfer(h, buyerCi, price, loanAmt, moveIn) {
   h.ownerC = buyerCi; h.ownerF = -1; h.sale = null; h.lastSale = price; h.lastSaleDay = S.day; h.fore = false;
   S.mkt.price = Math.round(0.8 * S.mkt.price + 0.2 * price / condF(h)); S.sales++;
   if (loanAmt > 0) {
-    const l = { id: S.loans.length, h: h.id, ci: buyerCi, bal: loanAmt, amt: loanAmt, rate: params.mortRate, pay: mortgagePay(loanAmt, params.mortRate), due: S.day + 30, missed: 0, closed: false, start: S.day };
-    S.loans.push(l); h.loan = l.id;
+    const l = { id: S.loans.length, h: h.id, ci: buyerCi, bal: loanAmt, amt: loanAmt, rate: S.rate, pay: mortgagePay(loanAmt, S.rate), due: S.day + 30, missed: 0, closed: false, start: S.day };
+    S.loans.push(l); h.loan = l.id; S.rq.made += loanAmt;
   }
   if (moveIn) {
     if (h.occ >= 0 && h.occ !== buyerCi) evict(h);
@@ -842,7 +885,7 @@ function housingDay(essDay) {
   for (const h of live) {
     h.cond -= DECAY;
     if (h.cond <= 0) {
-      if (h.loan != null) closeLoan(S.loans[h.loan], 0);
+      if (h.loan != null) { S.bx.ended += S.loans[h.loan].bal; closeLoan(S.loans[h.loan], 0); }
       evict(h); h.gone = true; h.sale = null; S.demolished++;
       if (h.occ >= 0) S.cit[h.occ].home = -1;
     }
@@ -924,7 +967,7 @@ function housingDay(essDay) {
   //    payment under 35% of income, reserves) and owning costs at most 1.3x their rent.
   //    Owners with lots of savings buy as landlords when the rent would earn 7%+ a year.
   //    Two or more buyers for the same home bid it up.
-  let wanted = 0;
+  let wanted = 0, rationed = 0;
   const bids = new Map();
   const D = () => S.cit.reduce((a, c) => a + c.dep, 0);
   for (const i of shuffledOrder(N_CIT, rng)) {
@@ -936,17 +979,18 @@ function housingDay(essDay) {
     const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
     if (!ownsHome) {
       const curRent = c.home >= 0 ? S.houses[c.home].rent : Infinity;
-      const ok = price => {
+      const ok = (price, rate = S.rate, anyRes = false) => {
         const own = Math.min(price, avail - cushion);
         if (own < price * P.downPct / 100) return null;
-        const loan = price - Math.max(0, own), pay = loan > 0 ? mortgagePay(loan, P.mortRate) : 0;
-        if (loan > 0 && (noLoan || pay > DTI * monthlyInc(c) || bank.res - loan < RESERVE * D())) return null;
-        if (pay + IND[REP].price * 100 > curRent * BUY_VS_RENT) return null;
+        const loan = price - Math.max(0, own), pay = loan > 0 ? mortgagePay(loan, rate) : 0;
+        if (loan > 0 && (noLoan || pay > DTI * monthlyInc(c) || (!anyRes && bank.res - loan < RESERVE * D()))) return null;
+        if (pay + cents(indPrice(REP)) > curRent * BUY_VS_RENT) return null;
         return loan;
       };
       const h = emptyFirst.find(h => ok(h.sale.ask) != null);
       if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: true }); }
       else if (ok(S.mkt.price) != null) wanted++;
+      if (!h && ok(S.mkt.price) == null) rationed += ok(S.mkt.price, S.rate, true) || 0;   // a loan turned down only for lack of reserves
     } else {
       // Their shares count too (at a 10% haircut): they'd sell some to pay for it (see below).
       const liquid = avail + Math.floor(stocksOf(c) * HOME_STOCKS);
@@ -966,7 +1010,7 @@ function housingDay(essDay) {
       const own = Math.min(price, avail - (b.moveIn ? 30 : 60) * essDay);
       const loan = price - Math.max(0, own);
       if (own < (b.moveIn ? price * P.downPct / 100 : price) || bank.res < loan || c.cash + loan + Math.min(c.dep, bank.res - loan) < price) continue;
-      if (loan > 0 && (c.bkUntil > S.day || mortgagePay(loan, P.mortRate) > DTI * monthlyInc(c))) continue;
+      if (loan > 0 && (c.bkUntil > S.day || mortgagePay(loan, S.rate) > DTI * monthlyInc(c))) continue;
       transfer(h, b.i, price, loan, b.moveIn); break;
     }
   }
@@ -1001,7 +1045,8 @@ function housingDay(essDay) {
   }
   // Bank: one worker per 20 open loans, plus one.
   const nLoans = S.loans.filter(l => !l.closed).length, bw = S.cit.filter(c => c.job === bank.id).length;
-  bank.short = Math.max(0, 1 + Math.floor(nLoans / 20) - bw); bank.price = P.mortRate; bank.stock = 0;
+  bank.short = Math.max(0, 1 + Math.floor(nLoans / 20) - bw); bank.stock = 0;
+  bankRateDay(rationed); bank.price = S.rate;
 }
 
 const cents = d => Math.max(1, Math.round(d * 100));
@@ -1506,7 +1551,7 @@ function recordHistory() {
   h.unemp.push(S.cit.filter(c => c.job < 0).length);
   h.firms.push(openFirms().length);
   for (let g = 0; g < NG; g++) {
-    h.price[g].push(g === B ? S.mkt.price / 100 : g === BANK ? params.mortRate : indPrice(g)); h.workers[g].push(counts[g]);
+    h.price[g].push(g === B ? S.mkt.price / 100 : g === BANK ? S.rate : indPrice(g)); h.workers[g].push(counts[g]);
     // Industry wage: weekly wage per worker averaged over its businesses' workers.
     let s = 0, n = 0;
     for (const f of openFirms(g)) { const w = S.cit.filter(c => c.job === f.id).length; if (f.weeklyWage != null && w) { s += f.weeklyWage * w; n += w; } }
@@ -2453,7 +2498,7 @@ const tInd = new DataTable({
     { id: "ind",     label: "Industry",            type: "text", w: 100, get: r => r.g.ind, tip: "The part of the economy it's in. Shoppers buy from the cheapest business in an industry that has stock." },
     { id: "good",    label: "Makes",               type: "text", w: 108, get: r => r.g.good, tip: "The good it produces and sells to citizens." },
     { id: "kind",    label: "Kind",                type: "text", w: 82,  get: r => r.g.kind, tip: "How much citizens prioritize it. Essentials come first; extras are bought only if cash is left for essentials until payday." },
-    { id: "price",   label: "Price",               type: "num",  w: 86,  get: r => r.f.price, fmt: (v, r) => r.f.g === BANK ? v + "%/yr" : fmtUSD(v), tip: "This business's price for one unit today. Builders sell homes at market value; the bank's price is its mortgage rate." },
+    { id: "price",   label: "Price",               type: "num",  w: 86,  get: r => r.f.price, fmt: (v, r) => r.f.g === BANK ? v + "%/yr" : fmtUSD(v), tip: "This business's price for one unit today. Builders sell homes at market value; the bank's price is its rate on new mortgages, which it sets itself for the most profit." },
     { id: "pvi",     label: "Price vs industry",   type: "num",  w: 74,  get: r => (r.f.price / indPrice(r.f.g) - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far its price is from its industry's average today. Cheapest sells first." },
     { id: "workers", label: "Workers",             type: "num",  w: 70,  get: r => bizCount(r.f), drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
     { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's wages divided by the workers, scaled to a 7-day week. Blank until its first payday." },
@@ -2711,6 +2756,7 @@ function renderTiles() {
   set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i], 0)); set("fc", fmtC(h.firmCash[i], 0));
   set("un", fmtNum(h.unemp[i])); set("nb", fmtNum(h.firms[i])); set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
   set("own", h.own[i] + "%"); { const f = inflation(i); set("infl", f == null ? DASH : fmtPct(f, 1)); } set("hl", fmtNum(h.homeless[i])); set("bk", fmtNum(S.bankruptcies));
+  { const el = document.getElementById("tile-own").parentNode, t = TILES.find(x => x[0] === "own")[2] + ` The bank's rate on new mortgages today: ${S.rate.toFixed(2)}%/yr (it sets it for the most profit).`; if (el.dataset.tip !== t) el.dataset.tip = t; }
 }
 
 let dirty = true, lastTable = 0;
@@ -2786,10 +2832,16 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.day0Calibrated = own >= 80 && own <= 95 && ll >= 5 && S.loans.length >= 15 && out.day0Start.homeless === 0 && new Set(S.cit.map(c => c.cash + c.dep)).size > 50; }
   // Money is conserved every day under both starts (from scratch first, then the default calibrated
   // start, whose day-1500 state the checks below use).
-  let conserved = true, valid = true, sharesOk = true, pricesOk = true;
+  let conserved = true, valid = true, sharesOk = true, pricesOk = true, rateOk = true, loansAtRate = true, newLoans = 0;
+  const rates = new Set();
   for (const mode of [true, false]) { params.coldStart = mode; reset(7);
   for (let d = 0; d < 1500; d++) {
+    const rate0 = S.rate, n0 = S.loans.length;
     tick();
+    // The bank's rate stays in its bounds; loans made today carry the rate it charged today.
+    if (!(S.rate >= RATE_MIN && S.rate <= RATE_MAX) || S.firms[S.bank].price !== S.rate) rateOk = false;
+    rates.add(S.rate);
+    for (const l of S.loans.slice(n0)) { newLoans++; if (l.rate !== rate0 || l.pay !== mortgagePay(l.amt, rate0)) loansAtRate = false; }
     const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
     if (sum !== S.total) conserved = false;
     if (S.firms.some(f => !isFinite(f.price) || f.price <= 0 || !isFinite(f.stock))) valid = false;
@@ -2801,6 +2853,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   }
   if (mode) out.coldDay1500 = { cpi: Math.round(S.hist.cpi.at(-1)), index: Math.round(S.idx), own: S.hist.own.at(-1) }; }
   out.moneyConserved = conserved; out.valuesValid = valid; out.sharePricesValid = pricesOk;
+  out.bankRate = { min: Math.min(...rates), max: Math.max(...rates), now: S.rate, newLoans };
+  out.bankRateInBounds = rateOk && rates.size > 1;                     // in bounds, and the bank does move it
+  out.newLoansAtBankRate = loansAtRate && newLoans > 0;
   out.sharesConsistent = sharesOk && sharesConsistent();
   // finWorth counts shares at book value (business cash), so it adds up to all money; net worth
   // uses market prices instead, so its total differs by (market value - book value) of all shares.
@@ -2822,10 +2877,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // Leftover debt and bankruptcy: tear down a mortgaged home so its whole loan becomes the
   // owner's debt, then follow them until they pay it off or file. Pinned to the start from scratch:
   // in the calibrated start nearly every mortgage holder also owns shares, which pay the debt off.
+  // Borrowers are tried in order of how far the loan exceeds their cash, savings and shares (per
+  // unit of income) until one files: whether a given one can pay it off depends on the path.
+  let debtSeen = false, negSeen = false, debtOk = true, bkDay = null, bc;
+  for (let k = 0; k < 4 && bkDay == null; k++) {
   params.coldStart = true; reset(7); for (let d = 0; d < 600; d++) tick();
-  const l0 = S.loans.filter(l => !l.closed && homesOf(S.cit[l.ci]).length === 1).sort((a, b) => b.bal / (S.cit[b.ci].inc + 1) - a.bal / (S.cit[a.ci].inc + 1))[0];
-  const bc = S.cit[l0.ci]; S.houses[l0.h].cond = 0.001;
-  let debtSeen = false, negSeen = false, debtOk = true, bkDay = null;
+  const short = l => (l.bal - S.cit[l.ci].cash - S.cit[l.ci].dep - stocksOf(S.cit[l.ci])) / (S.cit[l.ci].inc + 1);
+  const l0 = S.loans.filter(l => !l.closed && homesOf(S.cit[l.ci]).length === 1).sort((a, b) => short(b) - short(a))[k];
+  if (!l0) break;
+  bc = S.cit[l0.ci]; S.houses[l0.h].cond = 0.001; debtSeen = false; negSeen = false;
   for (let d = 0; d < 800; d++) {
     tick();
     const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
@@ -2836,9 +2896,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     if (bkDay == null && bc.bks > 0) bkDay = S.day;
     if (bkDay != null && S.day > bkDay + 200) break;
   }
+  }
   out.debtStaysAfterLoss = debtSeen; out.negativeNetWorth = negSeen; out.debtConserved = debtOk;
-  out.bankruptcyResets = bkDay != null && bc.debt === 0 && bc.debtInt === 0 && bc.bkUntil === bkDay + BK_DAYS && S.bankruptcies >= 1;
-  out.noMortgageAfterBankruptcy = !S.loans.some(l => l.ci === bc.id - 1 && l.start >= (bkDay ?? Infinity));
+  out.bankruptcyResets = bkDay != null && !!bc && bc.debt === 0 && bc.debtInt === 0 && bc.bkUntil === bkDay + BK_DAYS && S.bankruptcies >= 1;
+  out.noMortgageAfterBankruptcy = !!bc && !S.loans.some(l => l.ci === bc.id - 1 && l.start >= (bkDay ?? Infinity));
   params.coldStart = false;
   // Unpaid rent: evict two tenants who are behind. A owes a month and pays it off to the landlord
   // out of paychecks; B owes two years' income and goes bankrupt, which wipes the landlord's claim.
@@ -2849,7 +2910,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   const hA = rented[0], hB = rented.find(h => h.ownerC !== hA.ownerC && h.occ !== hA.ownerC && h.ownerC !== hA.occ && !S.cit[h.occ].hold.length);
   const tA = S.cit[hA.occ], llA = S.cit[hA.ownerC], tB = S.cit[hB.occ], llB = S.cit[hB.ownerC];
   const claimFrom = (t, ll) => t.rentTo.filter(e => e.ci === ll.id - 1).reduce((a, e) => a + e.amt, 0);
-  const owedA = hA.owed = hA.rent, owedB = hB.owed = Math.round(2 * tB.inc / INC_DAYS * 365), claimA0 = llA.rentClaim, claimB0 = llB.rentClaim, inA0 = llA.rentIn;
+  const bksA0 = tA.bks, bksB0 = tB.bks, owedA = hA.owed = hA.rent, owedB = hB.owed = Math.round(2 * tB.inc / INC_DAYS * 365), claimA0 = llA.rentClaim, claimB0 = llB.rentClaim, inA0 = llA.rentIn;
   evict(hA, true); evict(hB, true);
   out.rentDebtOnEviction = tA.rentDebt === owedA && tB.rentDebt === owedB && llA.rentClaim === claimA0 + owedA && llB.rentClaim === claimB0 + owedB && tA.home < 0 && hA.owed === 0;
   let rdOk = true, paidDay = null, bkB = null;
@@ -2862,8 +2923,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   checkAll();
   for (let d = 0; d < 400 && (paidDay == null || bkB == null); d++) {
     tick(); checkAll();
-    if (paidDay == null && claimFrom(tA, llA) === 0 && tA.bks === 0) paidDay = S.day;
-    if (bkB == null && tB.bks > 0) bkB = S.day;
+    if (paidDay == null && claimFrom(tA, llA) === 0 && tA.bks === bksA0) paidDay = S.day;
+    if (bkB == null && tB.bks > bksB0) bkB = S.day;
   }
   out.rentDebtConserved = rdOk;
   out.rentDebtPaidToLandlord = paidDay != null && llA.rentIn - inA0 >= owedA;
