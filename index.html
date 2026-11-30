@@ -102,8 +102,11 @@
   .cv-wrap { position: relative; flex: 1 1 auto; min-height: 0; }
   .cv-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #mid-card { overflow-y: auto; overflow-x: hidden; }   /* short windows scroll instead of squashing the charts */
-  #mid-card > .sec { flex-shrink: 0; min-height: 240px; }
-  #mid-card > .row2 { flex-shrink: 0; min-height: 120px; }
+  #mid-card > .sec, #mid-card > .row2 { flex-shrink: 0 !important; flex-basis: auto !important; }   /* size from content (the chart minimums), then share any spare room */
+  /* Every chart keeps a comfortable minimum height at any window size; the card scrolls instead. */
+  #mid-card .cv-wrap { min-height: 150px; flex: 1 0 150px; }
+  #mid-card .cv-wrap.prices { min-height: 430px; flex-basis: 430px; }   /* 3 rows of panels, each with >= 85px of plot */
+  #mid-card .cv-wrap.bars { min-height: 250px; flex-basis: 250px; }     /* 12 rows at >= 18px each plus the axis */
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
   .chart-tip { position: fixed; z-index: 60; pointer-events: none; background: #3b3f47; color: #fff;
     font-size: 12px; line-height: 1.4; padding: 5px 8px; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.22);
@@ -239,7 +242,7 @@
           <span class="seg" id="segPriceMode"><button data-v="usd" class="on">$</button><button data-v="pct">% of start</button></span>
           <span class="seg" id="segRange"><button data-v="all" class="on">All days</button><button data-v="100">Last 100</button></span>
         </div>
-        <div class="cv-wrap"><canvas id="cvPrices"></canvas></div>
+        <div class="cv-wrap prices"><canvas id="cvPrices"></canvas></div>
       </div>
       <div class="row2" style="flex: 1.6 1 0; margin-top: 10px">
         <div class="sec">
@@ -275,11 +278,11 @@
       <div class="row2" style="flex: 1.7 1 0; margin-top: 10px">
         <div class="sec">
           <div class="sec-h"><b>Workers per industry</b></div>
-          <div class="cv-wrap"><canvas id="cvWorkers"></canvas></div>
+          <div class="cv-wrap bars"><canvas id="cvWorkers"></canvas></div>
         </div>
         <div class="sec">
           <div class="sec-h"><b>Weekly wage per worker</b></div>
-          <div class="cv-wrap"><canvas id="cvWages"></canvas></div>
+          <div class="cv-wrap bars"><canvas id="cvWages"></canvas></div>
         </div>
       </div>
     </div>
@@ -2617,7 +2620,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
     out.inflationTile = document.getElementById("tile-infl").textContent !== "" && (S.day < 365 || /%$/.test(document.getElementById("tile-infl").textContent));
     const hts = [...document.querySelectorAll("#mid-card .cv-wrap")].map(e => Math.round(e.getBoundingClientRect().height));
-    out.chartHeightsOk = hts.every(v => v >= 80);
+    out.chartHeightsOk = hts.every(v => v >= 150);
+    out.priceAxisOk = pricePanels.length > 0 && pricePanels.every(p => p.area.y1 - p.area.y0 >= 85);
+    out.barPitchOk = [cvWorkers, cvWages].every(cv => { drawWorkers(); drawWages(); const g = cv._geom; return g && g.length > 1 && g[1].y1 - g[1].y0 >= 16; });
+    out.priceTickGapOk = (() => { drawPrices(); return pricePanels.every(p => (p.area.y1 - p.area.y0) / 4 >= 14); })();
     out.cpiRange = { lo: +Math.min(...H.cpi).toFixed(0), hi: +Math.max(...H.cpi).toFixed(0), infl: inflation(n - 1) == null ? null : +inflation(n - 1).toFixed(1) };
     out.valueEnd = { homes$M: +(H.homesVal.at(-1) / 1e8).toFixed(1), biz$M: +(H.bizVal.at(-1) / 1e8).toFixed(1) };
     out.chartH = { list: hts }; }
