@@ -348,7 +348,7 @@
       <div class="table-host" id="hostHome" hidden></div>
       <div class="map-host" id="hostMap" hidden>
         <div class="map-bar">
-          <span class="seg" id="segMapLabel"><button data-v="value" class="on">Home value</button><button data-v="rent">Rent</button></span>
+          <span class="seg" id="segMapLabel"><button data-v="value" class="on">Home value</button><button data-v="land">Land value</button><button data-v="rent">Rent</button></span>
           <span class="key"><i style="background:#d92d5b"></i>For sale</span>
           <span class="key"><i style="background:#2a78d6"></i>Rented</span>
           <span class="key"><i style="background:#3f4a5c"></i>Owner lives here</span>
@@ -393,7 +393,7 @@ if (location.hash.includes("selftest")) addEventListener("error", e => { documen
 const IND = [
   { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2, capWk: 16, rd: 1, aB: 0.1, aM: 0.2 },
   { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40, rd: 0.75, aB: 0.15, aM: 0.15 },
-  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001 / 0.6, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0.02, aM: 0.06 },
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0.02, aM: 0.06 },
   { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30, rd: 0.3, aB: 0.08, aM: 0.12 },
   { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8, rd: 0.8, aB: 0.08, aM: 0.17 },
   { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7, aB: 0.05, aM: 0.25 },
@@ -420,10 +420,10 @@ const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30
 // which follows the average wage and builders' technology) × its size and quality (BED_UNITS × QUAL_UNITS, also the builder
 // output it takes) × its condition (BLD_FLOOR of it is left at condition 0). Each sale moves the land price LAND_W toward
 // what the buyer paid for the land (price − building). Location premium steepens as land gets scarcer (S.mkt.grad).
-// IND[B].per was 0.001: on day 0 a standard home's building is BLD_SHARE0 of its price, so a builder makes 1/0.6 as many
-// building units a day, each worth 0.6 as much: builders earn the same per day as before.
+// IND[B].per was 0.001: on day 0 a standard home's building is BLD_SHARE0 of its price, so a builder makes 1/0.55 as many
+// building units a day, each worth 0.55 as much: builders earn the same per day as before.
 const BED_UNITS = [0.7, 1, 1.3, 1.65], QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_NAMES = ["Basic", "Standard", "Good", "Luxury"],
-  BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.6, BLD_FLOOR = 0.25, LAND_W = 0.1, LAND_MIN = 0.02,
+  BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, BLD_FLOOR = 0.25, LAND_W = 0.1, LAND_MIN = 0.02,
   LOC_K = 1.4, LOC_NB = 0.35, BLD_DAYS = 730, GRAD_LO = 1, GRAD_HI = 1.6, QUAL_PTS = 2, ROOMIER = 1.3, DEV_MARGIN = 0.1;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
 const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
@@ -540,7 +540,7 @@ function makeState(seed, rng, cit, total, mkt) {
     houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
+            index: [], trades: [], vol: [], homesVal: [], landVal: [], bldVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
             pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [], capB: [], capM: [], invCum: [],
             raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [] },
     rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
@@ -649,9 +649,10 @@ function coldStart(seed) {
   // Homes (about 1.04 per household): each goes to one random household head, the way business stakes do, so some own
   // several and some none. Owners live in one of theirs and rent out the rest; everyone else rents.
   const heads = cit.filter(c => c.with < 0 && -c.born / 365 >= ADULT).map(c => c.id - 1);
-  const lots = shuffledOrder(MAP_W * MAP_H, rng).map(i => [i, S.lots[i].w * (0.5 + rng())]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]);   // the town grew out from its centre
+  const lr = mulberry32((seed * 2654435761) ^ 0x1a2dbeef);            // land draws: their own stream
+  const lots = shuffledOrder(MAP_W * MAP_H, rng).map(i => [i, S.lots[i].w * (0.5 + lr())]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]);   // the town grew out from its centre
   for (let i = 0; i < nHouse; i++) {
-    const h = newHouse(lots[i], 55 + rng() * 45, 0, 1 + mixDraw(BED_MIX, rng()), mixDraw(QUAL_MIX, rng()));
+    const h = newHouse(lots[i], 55 + rng() * 45, 0, 1 + mixDraw(BED_MIX, lr()), mixDraw(QUAL_MIX, lr()));
     h.ownerC = heads[Math.floor(rng() * heads.length)];
     S.houses.push(h);
   }
@@ -738,6 +739,7 @@ function calibratedStart(seed) {
   S = makeState(seed, rng, cit, T, { price: Math.round(IND[B].price * 100 * CAL.price[B] * kp), rent: Math.round(START_RENT * CAL.rent * kp) });
   S.names = names;
   initLots(seed); S.mkt.bld = S.mkt.bld0 = BLD_SHARE0 * S.mkt.price;
+  const lr = mulberry32((seed * 2654435761) ^ 0x1a2dbeef), lg = () => Math.sqrt(-2 * Math.log(1 - lr())) * Math.cos(2 * Math.PI * lr());   // land draws: their own stream
   startFamilies(cit, rng); countDeps();
   const heads = cit.filter(c => c.with < 0 && -c.born / 365 >= ADULT).map(c => c.id - 1), isHd = new Set(heads);
   IND.forEach((g, gi) => { const f = S.firms[addFirm(newFirm(gi, `${g.ind} Co.`, g.price * CAL.price[gi] * kp, null, 0))]; f.age0 = 3650; });
@@ -764,10 +766,15 @@ function calibratedStart(seed) {
   for (const ci of renters.slice(0, CAL.bankrupt)) { cit[ci].bks = 1; cit[ci].bkUntil = 1 + Math.floor(rng() * BK_DAYS); }
   const extra = landlords.map(() => 1);
   for (let left = rentals - nLand; left > 0; ) { const k = Math.floor(rng() * nLand); if (extra[k] < 3) { extra[k]++; left--; } }
-  const lots = shuffledOrder(MAP_W * MAP_H, rng).map(i => [i, S.lots[i].w * Math.exp(0.6 * gauss())]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]); let lot = 0;   // the town grew out from its centre
+  const lots = shuffledOrder(MAP_W * MAP_H, rng).map(i => [i, S.lots[i].w * Math.exp(0.6 * lg())]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]); let lot = 0;   // the town grew out from its centre
   const build = ci => { const h = newHouse(lots[lot++], 100, 0); h.ownerC = ci; S.houses.push(h); return h; };
   for (const ci of byScore.slice(nRent)) { const h = build(ci); h.occ = ci; cit[ci].home = h.id; }
   const toLet = []; landlords.forEach((ci, k) => { for (let n = 0; n < extra[k]; n++) toLet.push(build(ci)); });
+  // Location: the better off live in the better spots (the most valuable lots go to the wealthiest owner-occupiers, with
+  // some noise); rentals sit in plainer areas on the whole.
+  { const spots = S.houses.map(h => h.lot).sort((a, b) => S.lots[b].w - S.lots[a].w || a - b), rl = new Set(toLet);
+    const key = h => (rl.has(h) ? 0.4 : 1) * score[h.ownerC] * Math.exp(0.5 * lg());
+    S.houses.map(h => [h, key(h)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id).forEach(([h], k) => { h.lot = spots[k]; h.x = h.lot % MAP_W; h.y = Math.floor(h.lot / MAP_W); }); }
   // Condition: landlords keep rentals up (drawn from the better half); among owner-occupiers the
   // least wealthy have the most run-down homes, which is how homes reach 0 and get torn down.
   const conds = S.houses.map(() => fromTable(CAL.cond, rng())).sort((a, b) => a - b);
@@ -779,11 +786,12 @@ function calibratedStart(seed) {
   const rank = new Map(byScore.map((ci, k) => [ci, (k + 0.5) / byScore.length]));
   for (const h of S.houses) {
     const own = h.occ === h.ownerC;
-    h.bed = Math.max(own ? bedsNeeded(cit[h.ownerC]) : 1, 1 + mixDraw(BED_MIX, rng()));
-    h.q = own ? mixDraw(QUAL_MIX, Math.min(0.999, Math.max(0, rank.get(h.ownerC) + 0.2 * gauss()))) : mixDraw(QUAL_MIX, 0.9 * rng());
+    h.bed = Math.max(own ? bedsNeeded(cit[h.ownerC]) : 1, 1 + mixDraw(BED_MIX, lr()));
+    h.q = own ? mixDraw(QUAL_MIX, Math.min(0.999, Math.max(0, rank.get(h.ownerC) + 0.2 * lg()))) : mixDraw(QUAL_MIX, 0.9 * lr());
   }
   calibrateLand(S.mkt.price);
   renters.sort((a, b) => bedsNeeded(cit[a]) - bedsNeeded(cit[b]) || score[a] - score[b]);
+  shuffledOrder(toLet.length, rng);                                    // (keeps the random stream where it was before sizes existed)
   for (const h of toLet.slice().sort((a, b) => b.bed - a.bed || a.id - b.id)) {
     const ci = renters.pop();
     if (ci == null) { h.rentAsk = Math.round(S.mkt.rent * rentF(h)); h.vacantSince = 0; continue; }
@@ -907,7 +915,7 @@ function landDay() {
   const m = S.mkt, cpi = S.hist.cpi.length && S.hist.cpi.at(-1) > 0 ? S.hist.cpi.at(-1) : 100;
   m.bld += (m.bld0 * cpi / 100 - m.bld) / BLD_DAYS;
   m.land = Math.max(m.land, LAND_MIN * m.bld);
-  const g = Math.min(GRAD_HI, Math.max(GRAD_LO, m.land / (m.land + m.bld) / m.share0));
+  const g = Math.min(GRAD_HI, Math.max(GRAD_LO, Math.sqrt(m.land / (m.land + m.bld) / m.share0)));
   if (Math.abs(g - m.grad) > 0.005) setGrad(g);
   m.price = Math.round(m.land + m.bld);
 }
@@ -924,6 +932,10 @@ function bedsNeeded(c) {
   for (const x of S.live) if (x !== c && (x.with === ci || (x.par === ci && isMinor(x) && x.with < 0))) { if (isMinor(x)) kids++; else adults++; }
   return Math.min(4, 1 + adults + Math.ceil(kids / 2));
 }
+// Choosing a home. Renting: the cheapest empty home with enough bedrooms they can pay for, else the cheapest they can.
+// Buying to live in: homes with enough bedrooms first, then empty ones, then the best deal (asking price ÷ value).
+const rentalFor = (vac, max, nb) => vac.find(h => h.occ < 0 && h.rentAsk <= max && h.bed >= nb) || vac.find(h => h.occ < 0 && h.rentAsk <= max);
+const buyOrder = (listings, nb) => listings.slice().sort((a, b) => (a.bed < nb) - (b.bed < nb) || (a.occ >= 0) - (b.occ >= 0) || a.sale.ask / houseValue(a) - b.sale.ask / houseValue(b) || a.sale.ask - b.sale.ask);
 // Permits: homes put up for sale on any lot count (an owner rebuilding their own destroyed home doesn't).
 const permitsUsed = () => { while (S.permitLog.length && S.permitLog[0] <= S.day - PERMIT_DAYS) S.permitLog.shift(); return S.permitLog.length; };
 const permitOk = () => !(params.permits > 0) || permitsUsed() < params.permits;
@@ -1546,7 +1558,7 @@ function housingDay(essDay) {
     const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask);
     // Buyers moving in look first at homes with enough bedrooms for their household, then empty ones, then the best deal
     // (lowest asking price for what the home is worth: location, size, quality and condition).
-    const nb = need(c), emptyFirst = listings.slice().sort((a, b) => (a.bed < nb) - (b.bed < nb) || (a.occ >= 0) - (b.occ >= 0) || a.sale.ask / houseValue(a) - b.sale.ask / houseValue(b) || a.sale.ask - b.sale.ask);
+    const emptyFirst = buyOrder(listings, need(c));
     const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
     if (!ownsHome) {
       const curRent = c.home >= 0 ? S.houses[c.home].rent : c.with >= 0 && dwelling(c) >= 0 ? S.mkt.rent : Infinity;   // living with family: compare with the market rent
@@ -1597,7 +1609,7 @@ function housingDay(essDay) {
     if (atHome && c.job < 0) continue;
     const can = c.cash + Math.min(c.dep, bank.res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), HOME_SHARE * monthlyInc(c)) : can;
     if (!vac) vac = vacant().sort((a, b) => a.rentAsk - b.rentAsk);
-    const h = vac.find(h => h.occ < 0 && h.rentAsk <= max && h.bed >= need(c)) || vac.find(h => h.occ < 0 && h.rentAsk <= max);   // enough bedrooms if they can, else the cheapest
+    const h = rentalFor(vac, max, need(c));
     if (!h) continue;
     c.with = -1;
     payOut(c, h.rentAsk); const ll = S.cit[h.ownerC]; ll.cash += h.rentAsk; addInc(ll, h.rentAsk); addOut(h.rentAsk); ll.rentIn += h.rentAsk; c.rentPaid += h.rentAsk; S.sp += h.rentAsk;
@@ -2811,6 +2823,8 @@ function recordHistory() {
   h.vel.push(n > win ? sp / win * 365 / S.total : null);
   // Total market value of every standing home and of every open business (share price x shares), in cents.
   h.homesVal.push(liveHouses().reduce((a, x) => a + houseValue(x), 0));
+  { let l = 0, b = 0; for (const x of liveHouses()) { l += landOf(x); b += bldOf(x); } S.lots.forEach((L, i) => { if (L.own >= 0) l += lotLand(i); });   // land under homes and lots waiting to be rebuilt or sold
+    h.landVal.push(Math.round(l)); h.bldVal.push(Math.round(b)); }
   h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
   h.netWorth.push(S.cit.reduce((a, c) => a + (c.trust ? 0 : netWorth(c)), 0));   // all citizens' market-value net worth, in cents
   // Retirement savings: personal accounts and employer pension funds at market value; businesses offering a pension and
@@ -3514,6 +3528,9 @@ const MINIS = [
   { id: "ages", title: "Age groups", full: true, tip: "How many people are children (0-17), young adults (18-39), older workers (40-64) and 65 or older. Children live with a parent and don't work; most people retire at 65.",
     series: [{ d: () => S.hist.ag0, name: "0-17" }, { d: () => S.hist.ag18, name: "18-39" }, { d: () => S.hist.ag40, name: "40-64" }, { d: () => S.hist.ag65, name: "65+" }], fmt: v => fmtNum(v), int: true, lo: 0, legend: true,
     extra: d => S.hist.medAge[d] != null ? `<br><span style="opacity:.7">Median age ${S.hist.medAge[d].toFixed(1)}</span>` : "" },
+  { id: "landbld", title: "Land vs buildings", full: true, tip: "What all homes are worth, split into their land and their buildings. A building wears out, needs repairs and can burn down; the land under it doesn't, and it's worth more near the town centre and in nicer neighbourhoods. Land prices come from what buyers pay for homes beyond what the building would cost to put up today, so they rise when homes are scarce (a growing town, strict Building permits) and fall when homes sit unsold.",
+    series: [{ d: () => S.hist.landVal.map(v => v / 100), name: "Land" }, { d: () => S.hist.bldVal.map(v => v / 100), name: "Buildings" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
+    extra: d => { const l = S.hist.landVal[d], b = S.hist.bldVal[d]; return l + b > 0 ? `<br><span style="opacity:.7">Land is ${Math.round(100 * l / (l + b))}% of home values. In total so far: ${fmtNum(S.built)} homes built, ${fmtNum(S.rebuilds)} rebuilt by their owners, ${fmtNum(S.lotSales)} empty lots sold to builders</span>` : ""; } },
   { id: "capital", title: "Business capital", full: true, tip: "What all businesses' buildings and machines would cost to replace today, after wear and tear, and what they spent on new ones in the past 365 days (startups included). Buildings come from the builders and last decades (about 3% wears out a year); machines come from manufacturers and wear out about 10% a year. Businesses buy more when the extra output is worth more than the interest and wear; storms and earthquakes destroy some.",
     series: [{ d: () => S.hist.capB, name: "Buildings" }, { d: () => S.hist.capM, name: "Machines" }, { d: () => perYear(S.hist.invCum), name: "Bought in the past year" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
     extra: () => `<br><span style="opacity:.7">Today: ${fmtC(coLoanTotal(), 0)} owed on business loans for capital; ${fmtC(S.kScrap, 0)} scrapped and ${fmtC(S.kLostDis, 0)} destroyed by disasters since day 0</span>` },
@@ -3582,7 +3599,7 @@ function drawMini(m) {
   if (m.ref != null) { const y = Math.round(py(m.ref)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  if (m.id === "own" || m.id === "homeless") disMarks(ctx, area, px, i0, i1);
+  if (m.id === "own" || m.id === "homeless" || m.id === "landbld") disMarks(ctx, area, px, i0, i1);
   for (let k = ds.length - 1; k >= 0; k--) line(ctx, ds[k], i0, i1, px, py, MINI_COLS[k]);
   const labs = ds.map((dd, k) => dd[i1] == null ? null : [m.fmt(dd[i1]), py(dd[i1])]).filter(Boolean).sort((a, b) => a[1] - b[1]);
   for (let j = 1; j < labs.length; j++) if (labs[j][1] - labs[j - 1][1] < 13) labs[j][1] = labs[j - 1][1] + 13;
@@ -4075,12 +4092,16 @@ const tHome = new DataTable({
     { id: "status", label: "Status",         type: "text", w: 120, get: h => houseStatus(h), tip: "For sale, rented, lived in by its owner, or empty." },
     { id: "owner",  label: "Owner",          type: "text", w: 120, get: h => ownerName(h), drill: h => h.ownerC >= 0 && (setTab("cit"), openDetail(h.ownerC + 1)), tip: "Who owns it. A builder owns a new home until it sells. Click to open the owner." },
     { id: "occ",    label: "Lives here",     type: "text", w: 90,  get: h => h.occ >= 0 ? S.cit[h.occ].name : null, drill: h => h.occ >= 0 && (setTab("cit"), openDetail(h.occ + 1)), tip: "Who lives in it. Blank if empty. Click to open them." },
-    { id: "value",  label: "Value",          type: "num",  w: 84,  get: h => houseValue(h) / 100, fmt: v => fmtUSD(v, 0), tip: "Market value: recent sale prices, scaled by its condition." },
+    { id: "value",  label: "Value",          type: "num",  w: 84,  get: h => houseValue(h) / 100, fmt: v => fmtUSD(v, 0), tip: "Market value: its land plus its building." },
+    { id: "land",   label: "Land value",     type: "num",  w: 80,  get: h => landOf(h) / 100, fmt: v => fmtUSD(v, 0), tip: "What the lot alone is worth. More near the town centre and in nicer neighbourhoods. It doesn't wear out and survives a fire or storm. It rises when homes are scarce and falls when they sit unsold." },
+    { id: "bldg",   label: "Building value", type: "num",  w: 84,  get: h => bldOf(h) / 100, fmt: v => fmtUSD(v, 0), tip: "What the house itself is worth: today's cost to build one like it (bigger and nicer cost more), less wear. A quarter of it is left at condition 0, when it's torn down." },
+    { id: "beds",   label: "Size",           type: "num",  w: 60,  get: h => h.bed, fmt: v => `${v} bed`, tip: "Bedrooms, 1 to 4. A household needs one for the adult who heads it, one for each other adult living there and one per two children. Bigger homes cost more to build and rent." },
+    { id: "qual",   label: "Quality",        type: "num",  w: 70,  get: h => h.q, fmt: v => QUAL_NAMES[v], tip: "Basic, Standard, Good or Luxury. Nicer homes cost more to build and rent, and add a little to the wellbeing of whoever lives there (−2 basic to +4 luxury)." },
     { id: "ask",    label: "Asking price",   type: "num",  w: 84,  get: h => h.sale ? h.sale.ask / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What the seller wants. Starts 5% over value and drops 2% each week unsold." },
     { id: "rent",   label: "Rent per month", type: "num",  w: 76,  get: h => h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 100 : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk / 100 : null, fmt: v => fmtUSD(v, 0), tip: "The tenant's rent, or the asking rent if it's empty. Blank if the owner lives there." },
     { id: "owed",   label: "Rent owed", type: "num", w: 70, get: h => h.owed > 0 ? h.owed / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Unpaid rent the tenant is behind by. Blank if caught up." },
     { id: "ratio",  label: "Price ÷ yearly rent", type: "num", w: 80, get: h => { const r = h.occ >= 0 && h.occ !== h.ownerC ? h.rent : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk : S.mkt.rent * rentF(h); return r ? houseValue(h) / (r * 12) : null; }, fmt: v => v.toFixed(1), tip: "Value divided by a year of its rent (market rent if the owner lives there): years of rent to buy it." },
-    { id: "cond",   label: "Condition",      type: "num",  w: 70,  get: h => h.cond, fmt: v => fmtNum(v), tip: "0 to 100. Drops about 12 a year; each repair adds 1. A home at 0 is torn down. Half value at 0, full at 100." },
+    { id: "cond",   label: "Condition",      type: "num",  w: 70,  get: h => h.cond, fmt: v => fmtNum(v), tip: "0 to 100. Drops about 12 a year; each repair adds 1. Only the building wears: at 0 it's torn down and the owner keeps the land, to rebuild or sell." },
     { id: "loan",   label: "Mortgage left",  type: "num",  w: 84,  get: h => h.loan != null ? S.loans[h.loan].bal / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What its owner still owes the bank on it." },
     { id: "lsale",  label: "Last sold for",  type: "num",  w: 84,  get: h => h.lastSale != null ? h.lastSale / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Price at its most recent sale. Blank if never sold." },
     { id: "lday",   label: "Last sold on day", type: "num", w: 70, get: h => h.lastSaleDay, tip: "Day of its most recent sale." },
@@ -4113,6 +4134,17 @@ function drawMap() {
   // street names on the avenues' left
   ctx.font = '9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = "#9aa3b2"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
   for (let y = 0; y < MAP_H; y++) ctx.fillText(STREETS[y % STREETS.length] + " St", 3, y * rowH + rowH - 0.5);
+  // Every lot shaded by its land value (darker green = pricier land), and the town centre, where the businesses are.
+  { const ws = S.lotWt, lo = Math.log(Math.min(...ws)), hi = Math.log(Math.max(...ws)) + 1e-9;
+    for (let i = 0; i < ws.length; i++) { const t = (Math.log(ws[i]) - lo) / (hi - lo), lx = i % MAP_W, ly = Math.floor(i / MAP_W);
+      ctx.fillStyle = `rgba(46, 125, 50, ${(0.04 + 0.42 * t).toFixed(3)})`; ctx.fillRect(xOf(lx) + 1, ly * rowH + 1, cw - 2, rowH - 6); }
+    const ccx = xOf(TOWN_CX) + cw / 2, ccy = TOWN_CY * rowH + rowH / 2 - 4;
+    ctx.strokeStyle = "rgba(146, 64, 14, 0.55)"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.ellipse(ccx, ccy, cw * 1.1, rowH * 0.75, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; 
+    // legend, bottom right
+    const lw = 60, lx0 = w - lw - 34, ly0 = h - 14; ctx.textAlign = "right"; ctx.fillStyle = "#5b6472"; ctx.textBaseline = "middle"; ctx.fillText("Land value: low", lx0 - 4, ly0 + 4);
+    for (let k = 0; k < lw; k++) { ctx.fillStyle = `rgba(46, 125, 50, ${(0.04 + 0.42 * k / lw).toFixed(3)})`; ctx.fillRect(lx0 + k, ly0, 1, 8); }
+    ctx.textAlign = "left"; ctx.fillStyle = "#5b6472"; ctx.fillText("high", lx0 + lw + 4, ly0 + 4); }
   mapGeom = [];
   { const used = new Set(liveHouses().map(x => x.lot)); let n = 0;   // lots where a home was destroyed and nothing has been built since: shown for 3 years
     ctx.strokeStyle = "#8a4b2a"; ctx.lineWidth = 1.5;
@@ -4131,7 +4163,7 @@ function drawMap() {
     const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
     const amount = ui.mapLabel === "rent"
       ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * rentF(hs))
-      : (hs.sale ? hs.sale.ask : houseValue(hs));
+      : ui.mapLabel === "land" ? landOf(hs) : (hs.sale ? hs.sale.ask : houseValue(hs));
     const txt = kUSD(amount);
     const tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
     const hov = ui.mapHover === hs.id;
@@ -4144,6 +4176,10 @@ function drawMap() {
     mapGeom.push({ id: hs.id, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
     shown++;
   }
+  { const ccx = xOf(TOWN_CX) + cw / 2, ty = (TOWN_CY + 1) * rowH - 1, t = "Town centre";   // on the street below the centre, over everything
+    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; const tw = ctx.measureText(t).width + 8;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.92)"; ctx.beginPath(); ctx.roundRect(ccx - tw / 2, ty - 6, tw, 12, 4); ctx.fill();
+    ctx.fillStyle = "rgba(146, 64, 14, 0.95)"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, ccx, ty + 0.5); }
   ctx.textBaseline = "alphabetic";
   const forSale = liveHouses().filter(x => x.sale).length;
   document.getElementById("mapCount").textContent = `${shown} homes · ${forSale} for sale` + (mapRuins ? ` · ${mapRuins} ruined ${mapRuins === 1 ? "lot" : "lots"}` : "");
@@ -4156,7 +4192,7 @@ cvMap.addEventListener("mousemove", e => {
   if (hit) {
     const h = S.houses[hit.id];
     const rentTxt = h.occ >= 0 && h.occ !== h.ownerC ? `Rent ${fmtC(h.rent, 0)}/mo` : h.occ < 0 && h.ownerC >= 0 ? `Asking rent ${fmtC(h.rentAsk, 0)}/mo` : "";
-    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}${rentTxt ? "<br>" + rentTxt : ""}${h.owed > 0 ? `<br>Behind on rent: ${fmtC(h.owed, 0)}` : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}<br>Land ${fmtC(landOf(h), 0)} · building ${fmtC(bldOf(h), 0)}<br>${h.bed} bedroom${h.bed > 1 ? "s" : ""} · ${QUAL_NAMES[h.q]}${rentTxt ? "<br>" + rentTxt : ""}${h.owed > 0 ? `<br>Behind on rent: ${fmtC(h.owed, 0)}` : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
     cvMap.style.cursor = "pointer";
   } else { hideChartTip(); cvMap.style.cursor = ""; }
   drawMap();
@@ -4948,6 +4984,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash, kb0 = f.kb, inv0 = S.invDay;
       f.cash += 10000000; for (const c of S.cit) if (c.dep >= 10000000) { c.dep -= 10000000; S.firms[S.bank].res -= 10000000; break; }   // give it the cash from someone's savings
       const room0 = buildRoom(), took = invest(f, 5000000), bpart = f.onB * S.mkt.bld;
+      out.investDiag = [took, room0, f.onB, Math.round(bs.cash - bc0 - bpart), Math.round(f.mBud + bpart - took), S.invDay > inv0, ok()].join("/");
       out.investPaysBuilders = took > 0 && took <= 5000000 && (f.onB > 0 || room0 === 0) && Math.abs(bs.cash - bc0 - bpart) <= 2 && f.mBud > 0 && Math.abs(f.mBud + bpart - took) <= 2 && S.invDay > inv0 && ok();
       for (const s of openFirms(MFG)) s.stock += 1000;                   // plenty to buy
       const mc0 = openFirms(MFG).reduce((a, s) => a + s.cash, 0), fc1 = f.cash, km1 = f.km, mb1 = f.mBud, others = S.firms.filter(x => x !== f && x.mBud > 0).map(x => [x, x.mBud]);
@@ -4996,6 +5033,55 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const k1 = new Map(S.firms.map(f => [f.id, f.kb])); disQuake();
     out.quakeDestroysCapital = S.firms.filter(f => !f.closed && f.g !== BANK).every(f => { const s = 1 - f.kb / k1.get(f.id); return s >= 0.05 - 1e-9 && s <= 0.2 + 1e-9; });
     params.disasters = 0; }
+  // Land and location.
+  { params.coldStart = false; params.disasters = 0; const perm0 = params.permits, essOf = () => cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + S.firms[S.bank].res === S.total && depositsBacked();
+    reset(7); for (let d = 0; d < 200; d++) tick();
+    // Lots near the town centre are worth more than lots at the edge.
+    const near = [...S.lots.keys()].filter(i => lotDist(i) < 0.3), far = [...S.lots.keys()].filter(i => lotDist(i) > 0.7), avg = a => a.reduce((t, i) => t + lotLand(i), 0) / a.length;
+    out.centralLandWorthMore = near.length > 3 && far.length > 3 && avg(near) > 1.5 * avg(far); out.landCentreVsEdge = +(avg(near) / avg(far)).toFixed(2);
+    out.homeValueIsLandPlusBuilding = liveHouses().every(h => Math.abs(houseValue(h) - landOf(h) - bldOf(h)) < 1e-6 && landOf(h) > 0 && bldOf(h) > 0);
+    // A fire destroys the building, not the land. The poorest owner-occupier can't rebuild: they sell the lot to a builder
+    // for its land value (paying their debts with it first). The richest rebuilds: the builder is paid up front and puts
+    // the same home back for them, without a permit.
+    params.disasters = 1;
+    const oo = liveHouses().filter(h => h.ownerC >= 0 && h.occ === h.ownerC), wealth = c => c.cash + c.dep - owes(c);
+    const liq = c => c.cash + c.dep - owes(c) - loanOf(c);   // (finWorth would also move with their shares in the builder that paid)
+    { const h = oo.slice().sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], land0 = landOf(h), fw0 = liq(c);
+      disFire(h); const L = S.lots[h.lot];
+      out.landSurvivesFire = h.gone && L.own === c.id - 1 && Math.abs(lotLand(h.lot) - land0) < 1 && Math.abs(homeValue(c) - homesOf(c).reduce((a, x) => a + houseValue(x), 0) - land0) < 1;
+      const spare = c.cash + c.dep - 30 * essOf() * (1 + depsOf(c));
+      lotDecide(h.lot, essOf());
+      out.poorOwnerSellsLot = (owes(c) > 0 || spare < bldOf({ ...h, cond: 100 })) && L.own === -1 && L.paid === Math.round(land0) && Math.abs(liq(c) - fw0 - L.paid) <= 1 && money(); }
+    { const h = oo.filter(x => !x.gone && ageOf(S.cit[x.ownerC]) < 60).sort((a, b) => wealth(S.cit[b.ownerC]) - wealth(S.cit[a.ownerC]))[0], c = S.cit[h.ownerC], ci = c.id - 1, lot = h.lot, bed = h.bed, q = h.q, d0 = S.day, rb0 = S.rebuilds;
+      disFire(h); lotDecide(lot, essOf());
+      const ordered = S.lots[lot].ord && S.hq.some(o => o.lot === lot && o.ci === ci);
+      let ok = true, back = null; for (let d = 0; d < 1000 && !back; d++) { tick(); if (!money()) ok = false; back = liveHouses().find(x => x.lot === lot); }
+      out.richOwnerRebuilds = ordered && !!back && back.ownerC === ci && back.bed === bed && back.q === q && S.rebuilds === rb0 + 1 && ok;
+      out.rebuildDays = back ? back.built - d0 : null; }
+    params.disasters = 0;
+    // Choosing a home: a household with children rents (or buys) one with enough bedrooms when there is one it can pay for.
+    { const kid = S.live.filter(c => !isMinor(c) && c.with < 0 && bedsNeeded(c) >= 2).sort((a, b) => bedsNeeded(b) - bedsNeeded(a))[0], nb = bedsNeeded(kid);
+      const mk = (bed, ask) => ({ occ: -1, bed, rentAsk: ask, sale: { ask: ask * 200 }, lot: 0, cond: 100, q: 1 });
+      const small = mk(1, 50000), big = mk(nb, 80000), small2 = mk(nb - 1, 60000);
+      out.kidsGetBedrooms = nb >= 2 && rentalFor([small, small2, big], 90000, nb) === big && rentalFor([small, small2, big], 70000, nb) === small
+        && buyOrder([small, small2, big], nb)[0] === big && bedsNeeded(kid) === Math.min(4, 1 + S.live.filter(x => x.with === kid.id - 1 && !isMinor(x)).length + Math.ceil(S.live.filter(x => x !== kid && isMinor(x) && (x.with === kid.id - 1 || (x.par === kid.id - 1 && x.with < 0))).length / 2)); }
+    // Building permits: never more homes for sale in a year than allowed.
+    { params.permits = 1; reset(7); const log = []; let built0 = S.built - S.rebuilds;
+      for (let d = 0; d < 365 * 4; d++) { tick(); const n = S.built - S.rebuilds; if (n > built0) { for (let k = built0; k < n; k++) log.push(S.day); built0 = n; } }
+      out.permitsCapRespected = log.every((d, k) => log.filter(x => x > d - PERMIT_DAYS && x <= d).length <= 1);
+      out.permitsStrictBuilt = log.length;
+      params.permits = perm0; }
+    // Long run with disasters on: money adds up every day, values stay sensible, sizes and qualities stay valid.
+    { params.disasters = 1; reset(3); let bad = 0;
+      for (let d = 0; d < 365 * 10; d++) { tick(); if (!money()) bad++; }
+      const H = S.hist;
+      out.landLongRun = bad === 0 && H.landVal.every(v => Number.isFinite(v) && v > 0) && H.bldVal.every(v => Number.isFinite(v) && v > 0) && liveHouses().every(h => h.bed >= 1 && h.bed <= 4 && h.q >= 0 && h.q <= 3)
+        && S.lots.every(L => L.own < 0 || !S.cit[L.own].dead) && Math.abs(S.lotWt.reduce((a, b) => a + b, 0) / S.lotWt.length - 1) < 1e-9;
+      out.landShareNow = +(H.landVal.at(-1) / (H.landVal.at(-1) + H.bldVal.at(-1))).toFixed(2);
+      params.disasters = 0; }
+    out.homeColumns = !!(tHome.colMap.land && tHome.colMap.bldg && tHome.colMap.beds && tHome.colMap.qual);
+    out.permitSetting = PARAM_DEFS.some(d => d.id === "permits"); }
   params.coldStart = cold0; params.disasters = dis0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   const fails = Object.entries(out).filter(([, v]) => v === false || (Array.isArray(v) && v.length)).map(([k]) => k);
