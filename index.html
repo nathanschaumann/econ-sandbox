@@ -518,6 +518,7 @@ function newSim(seed) {
   S.firms[S.bank].price = S.rate;
   countDeps();
   startWellbeing(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));
+  makeTrust();
   recordHistory();
 }
 function makeState(seed, rng, cit, total, mkt) {
@@ -526,7 +527,8 @@ function makeState(seed, rng, cit, total, mkt) {
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
             index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
-            pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [] },
+            pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [],
+            raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [] },
     rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
     bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
@@ -538,7 +540,7 @@ function newCitizen(i, name, job, cash) {
     wb: 50, cons: 0, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
     lowDays: 0, founded: 0, raiseBlock: 0, dep: 0, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, debtBiz: 0, bizDefAmt: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
     exp: IND.map(() => 0), lastG: Math.max(0, job), talent: 1, cashHist: [cash], log: [],
-    born: 0, par: -1, with: -1, dead: false, retired: false };          // born: day of birth; par: parent's index; with: index of whoever's home they live in (-1 = their own)
+    born: 0, par: -1, with: -1, dead: false, retired: false, pens: [], ra: 0 };          // born: day of birth; par: parent's index; with: index of whoever's home they live in (-1 = their own)
 }
 const randName = (rng, names) => { let name; do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name)); names.add(name); return name; };
 // Innate talent: lognormal, median 1, so a few people are far better than the rest.
@@ -1148,7 +1150,7 @@ function housingDay(essDay) {
   // 5. Savings interest, monthly, out of what the bank has earned.
   if (S.day % 30 === 0 && P.saveRate > 0) for (const c of S.cit) {
     const int = Math.min(Math.max(0, bank.cash), Math.floor(c.dep * P.saveRate / 100 / 12));
-    if (int > 0) { bank.cash -= int; bank.res += int; c.dep += int; addInc(c, int); }
+    if (int > 0) { bank.cash -= int; bank.res += int; c.dep += int; if (!c.trust) addInc(c, int); }
   }
   // 6. Listings: long-empty rentals, owners short of cash, and the occasional landlord cashing out.
   for (const h of liveHouses()) {
@@ -1308,7 +1310,7 @@ function addInc(c, amt) { c.incRing[S.day % INC_DAYS] += amt; c.inc += amt; S.fi
 function addOut(amt) { S.fo += amt; }                                  // citizens' spending today, for the saving rate
 function payOwners(f, amount) {
   let dpaid = 0;
-  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
+  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
   for (let r = 0; dpaid < amount; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
   f.divTotal += amount; f.dps = (f.dps || 0) + amount / f.shares;   // per share since the index last counted it
   if (amount > 0) f.divLog.push({ day: S.day, ps: amount / f.shares });   // per share, for buyers' trailing yield
@@ -1497,6 +1499,7 @@ function stockDay(essDay) {
     const lim = Math.round(Math.min(pv, pick.sp * (1 + MOVE_CAP))), qty = Math.floor(amt / lim);
     if (qty > 0) bids.get(pick.id).push({ ci: i, lim, qty });
   }
+  trustTrade(bids, asks, open, fund);
   for (const f of open) {
     const a = asks.get(f.id), issuing = a.some(x => x.ci < 0), sh0 = f.shares;
     auction(f, bids.get(f.id), a);
@@ -1773,6 +1776,7 @@ function die(d, essDay) {
     const n = to.length, split = amt => to.map((_, j) => Math.floor(amt / n) + (j < amt % n ? 1 : 0));
     split(d.cash).forEach((x, j) => { to[j].cash += x; }); d.cash = 0;
     split(d.dep).forEach((x, j) => { to[j].dep += x; }); d.dep = 0;   // savings stay in the bank, in the heirs' names
+    if (d.ra > 0) { for (const r of to) r.ra += d.ra / n; d.ra = 0; }   // retirement account: into each heir's own (locked until they retire)
     for (const st of d.hold.slice()) { const f = S.firms[st.f]; split(st.shares).forEach((q, j) => moveShares(f, di, to[j].id - 1, q)); }
     for (const t of S.cit) for (const e of t.rentTo.slice()) if (e.ci === di) {   // rent owed to them
       t.rentTo = t.rentTo.filter(x => x !== e); d.rentClaim -= e.amt;
@@ -1805,7 +1809,7 @@ function lifeDay(essDay) {
   for (const c of S.live.slice()) if (r() < mortality(c)) die(c, essDay);
   for (const c of S.live) {
     if (c.retired || S.day - c.born < RETIRE * 365) continue;
-    if (S.day - c.born >= RETIRE_LATE * 365 || c.cash + c.dep + stocksOf(c) >= RETIRE_YEARS * 365 * (essDay * (1 + depsOf(c)) + housingCost(c) / 30)) retire(c);
+    if (S.day - c.born >= RETIRE_LATE * 365 || c.cash + c.dep + stocksOf(c) + raValue(c) >= RETIRE_YEARS * Math.max(0, 365 * (essDay * (1 + depsOf(c)) + housingCost(c) / 30) - penYear(c))) retire(c);   // pension and retirement account count
   }
   // Family takes them in: a homeless adult, or a retiree renting who can't cover next month's rent, moves in with a
   // grown child (or a parent) who has a home. Their own children come with them; the household they join pays for a
@@ -1821,6 +1825,155 @@ function lifeDay(essDay) {
   const p = params.birthRate / REPLACE / ((FERT_HI - FERT_LO) * 365);
   for (const c of S.live.slice()) { const a = S.day - c.born; if (a >= FERT_LO * 365 && a < FERT_HI * 365 && dwelling(c) >= 0 && r() < p) bear(c); }
   countDeps();
+}
+/* ---- Pensions and retirement accounts (see DECISIONS, "Pensions and retirement savings") ----
+   One pooled fund, "Retirement funds" (S.cit[S.trust], a non-person record: dead, never in S.live), holds the cash and
+   shares behind every employer pension fund and every personal retirement account. Each of those owns units of it
+   (f.pen.u, c.ra; S.ru = all units). Units are bought and redeemed at market value (cash + shares at today's prices);
+   for the money check they count at book value (cash + shares' slice of business cash), so finWorth still adds up to
+   all money. The pool buys shares across the whole market (weighted by market value) with cash above its cash target
+   and sells when below it, through the daily auctions; dividends flow to it like to any owner.
+   - Employer pensions (defined benefit): a business that offers one pays part of each payday's wages into its fund:
+     the cost of this period's accrual plus a tenth a year of any shortfall (nothing while 25%+ overfunded; at most 25%
+     of wages). Each worker earns PEN_ACC (1.5%) of final pay per year of service there, theirs at once, kept after
+     leaving, paid monthly from 65 (once retired) by that employer's fund. A business decides once a year (and on day 0):
+     it offers one if its staff value it at least as much as it costs, and stops if they value it under 90% of the cost.
+   - Retirement accounts (401(k)-like): workers put a share of each paycheck in (none for ~30% of people, 2-10% for the
+     rest, more the better paid; not while in debt or short of a month's costs), locked until they retire at 65+, then
+     drawn down monthly (balance ÷ months left to age 90, at least 3 years). Passed to heirs at death (into their own
+     accounts); not touched by bankruptcy or estate debts. */
+const PEN_ACC = 0.015, PEN_LIFE = 82, PEN_SAFE_LIFE = 95, PEN_IMPAT = 0.01, PEN_ON = 1.05, PEN_OFF = 0.9, PEN_AMORT = 10, PEN_MAXC = 0.25, PEN_HOLIDAY = 1.25,
+  TRUST_CASH = 0.002, TRUST_BUY = 0.5, TRUST_MAXP = 2, TRUST_OVER = 0.05, RA_NONE = 0.3, RA_LO = 0.02, RA_HI = 0.10, RA_MAX = 0.15, RA_END = 90;
+const ann = (n, r) => n <= 0 ? 0 : (1 - Math.pow(1 + r, -n)) / r;                       // value of 1 a year for n years
+// Value today, per $1 of yearly pay, of one year's pension accrual for someone this age: an annuity from 65 to `life`, discounted at r.
+const penRate = (age, r, life) => PEN_ACC * ann(life - Math.max(RETIRE, age), r) * Math.pow(1 + r, -Math.max(0, RETIRE - age));
+// To the worker: they'd have to self-insure to 95 and value money now a little more (PEN_IMPAT) than the fund does.
+// To the fund: it pays to an average lifespan (82) and earns what share buyers expect.
+const penValue = c => penRate(ageOf(c), reqYield() + PEN_IMPAT, PEN_SAFE_LIFE);
+const penCost = c => penRate(ageOf(c), reqYield(), PEN_LIFE);
+const penOn = f => !!(f.pen && f.pen.on);
+const trustC = () => S.cit[S.trust];
+const penBen = e => PEN_ACC * e.yrs * e.pay * e.cut;                                     // yearly benefit, cents
+const penYear = c => c.pens.reduce((a, e) => a + penBen(e), 0);
+const navBook = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + shareBook(trustC())) / S.ru : 1;     // cents per unit
+const navMkt = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + stocksOf(trustC())) / S.ru : 1;
+const raValue = c => (c.ra || 0) * navMkt();
+const penUnits = () => S.firms.reduce((a, f) => a + (f.pen ? f.pen.u : 0), 0);
+function buyUnits(amt) { const n = amt / navMkt(); trustC().cash += amt; S.ru += n; return n; }
+// Redeem up to `units` (as far as the pool's cash goes). Returns [cents paid, units used].
+function sellUnits(units) {
+  if (!(units > 0)) return [0, 0];
+  const t = trustC(), nav = navMkt(), want = Math.floor(units * nav);
+  if (want > t.cash) withdraw(t, want - t.cash);                                         // from its bank savings
+  const amt = Math.max(0, Math.min(t.cash, want)), used = Math.min(units, amt / nav);
+  t.cash -= amt; S.ru = Math.max(0, S.ru - used); return [amt, used];
+}
+// Each person's own contribution habit, fixed by seed and id (no random draws): 0 for RA_NONE of people, else RA_LO-RA_HI.
+function raBase(c) {
+  let x = (S.seed * 2654435761) ^ (c.id * 40503) ^ 0x7e7;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
+  const u = (x >>> 0) / 4294967296;
+  return u < RA_NONE ? 0 : RA_LO + (RA_HI - RA_LO) * (u - RA_NONE) / (1 - RA_NONE);
+}
+// Pension liabilities per business: what its fund owes (every living member's benefit as an annuity from 65 to PEN_LIFE, discounted at reqYield).
+function penLiab() {
+  const L = new Float64Array(S.firms.length), r = reqYield();
+  for (const c of S.live) if (c.pens.length) { const k = penRate(ageOf(c), r, PEN_LIFE) / PEN_ACC; for (const e of c.pens) L[e.f] += penBen(e) * k; }
+  return L;
+}
+// Once a year (and on day 0): offer a pension if the staff value it at least as much as it costs.
+function penDecide(f) {
+  if (f.closed) return;
+  const staff = S.cit.filter(c => c.job === f.id); if (!staff.length) return;
+  let v = 0, k = 0; for (const c of staff) { const w = eff(c, f.g); v += penValue(c) * w; k += penCost(c) * w; }
+  const ratio = k > 0 ? v / k : 0;
+  if (!penOn(f) && ratio >= PEN_ON) { f.pen = f.pen || { on: false, u: 0, since: 0 }; f.pen.on = true; f.pen.since = S.day; S.penStarts++; }
+  else if (penOn(f) && ratio < PEN_OFF) { f.pen.on = false; S.penStops++; }
+  f.penRatio = ratio;
+}
+// Payday: what a business pays into its fund out of `wages` (and the accruals happen after the split, see tick).
+function penContrib(f, staff, wages, totSkill, L) {
+  if (!f.pen) return 0;
+  const yr = 365 / params.payday;
+  const nc = penOn(f) ? staff.reduce((a, c) => a + penCost(c) * wages * eff(c, f.g) / totSkill, 0) : 0;   // this period's accrual
+  const A = f.pen.u * navMkt();
+  if (L > 0 && A >= PEN_HOLIDAY * L) return 0;
+  return Math.max(0, Math.min(Math.floor(wages * PEN_MAXC), Math.floor(nc + Math.max(0, L - A) / (PEN_AMORT * yr))));
+}
+function retIncome(c, amt, kind) {
+  if (amt <= 0) return;
+  c.cash += amt; addInc(c, amt);
+  if (kind === "pen") { c.penGot = (c.penGot || 0) + amt; S.penDay += amt; } else { c.raGot = (c.raGot || 0) + amt; S.raDay += amt; }
+}
+// Monthly: pensions paid to retirees by each employer's fund, retirement accounts drawn down, funds of closed businesses
+// with nobody left to pay folded into the pool. Yearly per business: the pension decision.
+function retireDay() {
+  for (const f of S.firms) if (!f.closed && S.day > f.founded && (S.day - f.founded) % 365 === 0) penDecide(f);
+  if (S.day % 30) return;
+  let out = 0;
+  for (const c of S.live) {
+    if (!c.retired) continue;
+    for (const e of c.pens) {
+      const f = S.firms[e.f], due = Math.round(penBen(e) / 12) + e.owed;
+      if (due <= 0) continue;
+      out += due;
+      const [amt, used] = sellUnits(Math.min(f.pen.u, due / navMkt()));
+      f.pen.u = Math.max(0, f.pen.u - used);
+      e.owed = f.closed && f.pen.u <= 1e-9 ? 0 : Math.min(due - amt, Math.round(penBen(e)));   // an empty fund of a closed business pays nothing more
+      retIncome(c, amt, "pen");
+    }
+    if (c.ra > 0) {
+      const months = Math.max(36, (RA_END - ageOf(c)) * 12), want = c.ra / months;
+      out += want * navMkt();
+      const [amt, used] = sellUnits(want); c.ra = Math.max(0, c.ra - used);
+      retIncome(c, amt, "ra");
+    }
+  }
+  S.penOutM = 0.8 * S.penOutM + 0.2 * out;
+  // A closed business's fund with no living members left: its units are cancelled, so the rest of the pool shares what's left.
+  const live = new Set(); for (const c of S.live) for (const e of c.pens) live.add(e.f);
+  for (const f of S.firms) if (f.closed && f.pen && f.pen.u > 0 && !live.has(f.id)) { S.ru = Math.max(0, S.ru - f.pen.u); f.pen.u = 0; }
+}
+// A business closing: a surplus goes to its owners (as far as the pool's cash goes today); a shortfall cuts every
+// member's benefit pro rata. The fund carries on paying its members.
+function penClose(f) {
+  if (!f.pen) return;
+  f.pen.on = false;
+  const L = penLiab()[f.id], A = f.pen.u * navMkt();
+  if (A > L) { const [amt, used] = sellUnits((A - L) / navMkt()); f.pen.u = Math.max(0, f.pen.u - used); f.cash += amt; f.pen.surplus = amt; }
+  else if (L > 0) { const k = A / L; for (const c of S.live) for (const e of c.pens) if (e.f === f.id) e.cut *= k; f.pen.cutTo = k; }
+  f.pen.closedL = L; f.pen.closedA = A;
+}
+// The pool's daily trading: cash above its target (three months of payouts, at least 0.2% of its value) buys shares across the
+// market by market value (half the excess a day, up to 5% over the price), skipping any priced over TRUST_MAXP× what its dividends and cash are worth;
+// below half the target, it sells a slice of every holding a little under the price.
+function trustTrade(bids, asks, open, fund) {
+  const t = trustC(), bank = S.firms[S.bank], sv = stocksOf(t), T = Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + sv), 3 * S.penOutM));
+  // Cash it isn't about to spend sits in the bank (so the bank can lend it), like anyone's savings.
+  if (t.cash > T) { const x = t.cash - T; t.cash -= x; t.dep += x; bank.res += x; } else if (t.cash < T && t.dep > 0) withdraw(t, T - t.cash);
+  if (!open.length) return;
+  const avail = t.cash + Math.min(t.dep, bank.res);
+  if (avail > T + MIN_ORDER) {
+    const spend = (avail - T) * TRUST_BUY, cap = open.reduce((a, f) => a + f.sp * f.shares, 0);
+    for (const f of open) {
+      if (f.sp > TRUST_MAXP * fund[f.id]) continue;
+      const lim = Math.round(f.sp * (1 + TRUST_OVER)), q = Math.floor(spend * f.sp * f.shares / cap / lim);
+      if (q > 0) bids.get(f.id).push({ ci: S.trust, lim, qty: q });
+    }
+  } else if (avail < 0.5 * T && sv > 0) {
+    const need = (T - avail) * 0.5;
+    for (const h of t.hold) {
+      const f = S.firms[h.f], lim = Math.max(1, Math.round(f.sp * (1 - MOVE_CAP / 5))), q = Math.min(h.shares, Math.ceil(need * f.sp * h.shares / sv / lim));
+      if (q > 0 && asks.has(f.id)) asks.get(f.id).push({ ci: S.trust, k: "trust", lim, qty: q });
+    }
+  }
+}
+function makeTrust() {
+  const t = newCitizen(S.cit.length, "Retirement funds", -1, 0);
+  t.dead = true; t.trust = true; t.retired = true; t.born = -1e7; t.incRing.fill(0); t.inc = 0; t.cashHist = [0];
+  S.trust = S.cit.length; S.cit.push(t);
+  Object.assign(S, { ru: 0, penOutM: 0, penDay: 0, raDay: 0, penStarts: 0, penStops: 0, raIn: 0 });
+  for (const f of S.firms) penDecide(f);
 }
 /* ---- Natural disasters: random, unlikely events that destroy capital (see DECISIONS, "Natural disasters") ----
    Three kinds, each rate scaled by the "Disasters" setting (params.disasters: 0 off, 0.3 rare, 1 normal, 3 frequent):
@@ -2028,6 +2181,9 @@ function tick() {
   }
   // 5. Payday: each business keeps its buffer, pays owners their cut, splits the rest by productivity.
   if (S.day % P.payday === 0) {
+    const penL = penLiab();
+    let aw = 0, an = 0; for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { aw += f.weeklyWage; an++; }
+    const avgWk = an ? aw / an : 0;
     for (const f of S.firms) {
       if (f.closed) continue;
       const staff = S.cit.filter(c => c.job === f.id);
@@ -2041,12 +2197,24 @@ function tick() {
       const payout = f.g === B ? Math.floor(Math.min(base * (1 - P.buffer / 100), staff.reduce((a, c) => a + S.mkt.price * IND[B].per * f.tech * (1 - f.rs) * eff(c, B), 0) * P.payday + f.fit))
         : Math.floor(base * (1 - P.buffer / 100));
       f.fit = 0;
-      const div = Math.floor(payout * P.ownerCut / 100), wages = payout - div + draw;
+      const div = Math.floor(payout * P.ownerCut / 100);
+      let wages = payout - div + draw;
       f.fund -= draw;
       payOwners(f, div);
       const totSkill = staff.reduce((s, c) => s + eff(c, f.g), 0);
+      // Pension: part of the wages goes into its fund first (see penContrib); each worker earns a year's accrual pro rata.
+      const pc = penContrib(f, staff, wages, totSkill, penL[f.id]);
+      if (pc > 0) { wages -= pc; f.pen.u += buyUnits(pc); f.pen.paidIn = (f.pen.paidIn || 0) + pc; }
       let paid = 0;
-      for (const c of staff) { const amt = Math.floor(wages * eff(c, f.g) / totSkill); c.cash += amt; c.earned += amt; c.lastPay = amt; addInc(c, amt); paid += amt; }
+      for (const c of staff) {
+        const amt = Math.floor(wages * eff(c, f.g) / totSkill); c.cash += amt; c.earned += amt; c.lastPay = amt; paid += amt;
+        if (penOn(f)) { let e = c.pens.find(x => x.f === f.id); if (!e) c.pens.push(e = { f: f.id, yrs: 0, pay: 0, cut: 1, owed: 0 }); const y = amt * 365 / P.payday; e.pay = e.yrs > 0 ? 0.75 * e.pay + 0.25 * y : y; e.yrs += P.payday / 365; }
+        // Retirement account: their share of this paycheck, unless they're in debt or short of a month's costs.
+        let x = 0;
+        const rate = ageOf(c) < RETIRE ? Math.min(RA_MAX, raBase(c) * Math.min(2, Math.max(0.5, Math.sqrt(avgWk > 0 ? amt * 7 / P.payday / avgWk : 1)))) : 0;
+        if (rate > 0 && owes(c) <= 0 && c.cash + c.dep - amt * rate >= 30 * essDay * (1 + depsOf(c)) + housingCost(c)) { x = Math.floor(amt * rate); c.cash -= x; c.ra += buyUnits(x); S.raIn += x; S.fi += x; }
+        addInc(c, amt - x);
+      }
       for (let r = 0; paid < wages; r++, paid++) { const c = staff[r % staff.length]; c.cash++; c.earned++; c.lastPay++; }
       f.cash -= payout + draw;
       f.payPerWorker = wages / staff.length;
@@ -2054,6 +2222,7 @@ function tick() {
       f.weeklyWage = f.payPerWorker * 7 / P.payday; f.lastWk = f.weeklyWage; f.wpe = wages / totSkill * 7 / P.payday;
     }
   }
+  retireDay();
   debtDay(essDay);
   bizLoanDay();
   // 5b. Stock market: one call auction per business.
@@ -2067,7 +2236,9 @@ function tick() {
   //    most productive applicants first. The rest are turned down.
   for (const x of counts.keys()) { counts[x] = 0; effSum[x] = 0; }
   for (const c of S.cit) if (c.job >= 0) { counts[c.job]++; effSum[c.job] += eff(c, indOf(c)); }
-  const expected = (c, f) => {
+  // A pension is worth penValue(c) of a year's pay per year worked there to this person (more the older they are).
+  const expected = (c, f) => { const v = wageOffer(c, f); return v != null && penOn(f) ? v * (1 + penValue(c)) : v; };
+  const wageOffer = (c, f) => {
     const g = f.g;
     // Nobody works here: a joiner would get the cash on hand plus a week of their own
     // output at today's price if people are being turned away.
@@ -2163,6 +2334,7 @@ function tick() {
     if (f.lastWk >= avgWage * HANDOFF_PAY && (f.vacant || 0) < VACANT_DAYS) { f.vacant = (f.vacant || 0) + 1; continue; }
     if (sellBusiness(f, essDay)) continue;
     f.left = false; f.vacant = 0;
+    penClose(f);                                                       // its pension fund: surplus to the owners, or benefits cut pro rata
     if (f.cash > 0) payOwners(f, f.cash);
     if (f.loan != null) callBizLoan(S.bl[f.loan], essDay);            // closed with the loan unpaid: they pay what they can, the rest is their debt
     for (const h of S.houses) if (h.ownerF === f.id) { h.ownerF = -1; h.ownerC = f.owners[0].ci; }
@@ -2184,8 +2356,9 @@ function shareValue(c) { return stocksOf(c); }
 function homeValue(c) { return homesOf(c).reduce((a, h) => a + houseValue(h), 0); }
 // Money they hold or are owed (cash, savings, shares at book value, unpaid rent owed to them) minus what they owe
 // (mortgages, business loans, leftover debt, unpaid rent to a past landlord). Rent claims cancel out across citizens.
-function finWorth(c) { return c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - bizLoanOf(c) - c.debt - c.rentDebt; }
-function netWorth(c) { return finWorth(c) - shareBook(c) + shareValue(c) + homeValue(c); }   // shares at market price
+function finWorth(c) { return c.trust ? penUnits() * navBook() : c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - bizLoanOf(c) - c.debt - c.rentDebt + c.ra * navBook(); }
+function netWorth(c) { return c.trust ? penUnits() * navMkt() : finWorth(c) - shareBook(c) + shareValue(c) + homeValue(c) + c.ra * (navMkt() - navBook()); }   // shares and retirement accounts at market price
+// The pool's row (S.cit[S.trust]) stands for the employer pension funds: their units, so the totals still add up.
 const stakePct = (f, n) => { const p = n / f.shares * 100; return p >= 10 ? Math.round(p) : +p.toFixed(1); };
 function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares / S.firms[b.f].shares - a.shares / S.firms[a.f].shares).map(h => `${S.firms[h.f].name} ${stakePct(S.firms[h.f], h.shares)}%`).join(", ") : null; }
 
@@ -2212,7 +2385,7 @@ function recordHistory() {
     for (const f of openFirms(g)) { const w = S.cit.filter(c => c.job === f.id).length; if (f.weeklyWage != null && w) { s += f.weeklyWage * w; n += w; } }
     h.wage[g].push(n ? s / n : null);
   }
-  const cc = S.cit.reduce((s, c) => s + c.cash, 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);
+  const cc = S.cit.reduce((s, c) => s + (c.trust ? 0 : c.cash), 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);   // the retirement pool's cash is in its own chart
   h.citCash.push(cc); h.firmCash.push(fc);
   h.deps.push(S.cit.reduce((s, c) => s + c.dep, 0)); h.vault.push(S.firms[S.bank].res);
   h.rent.push(S.mkt.rent / 100); h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
@@ -2244,7 +2417,16 @@ function recordHistory() {
   // Total market value of every standing home and of every open business (share price x shares), in cents.
   h.homesVal.push(liveHouses().reduce((a, x) => a + houseValue(x), 0));
   h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
-  h.netWorth.push(S.cit.reduce((a, c) => a + netWorth(c), 0));   // all citizens' market-value net worth, in cents
+  h.netWorth.push(S.cit.reduce((a, c) => a + (c.trust ? 0 : netWorth(c)), 0));   // all citizens' market-value net worth, in cents
+  // Retirement savings: personal accounts and employer pension funds at market value; businesses offering a pension and
+  // the share of workers at one; what retirees got today from pensions, their accounts and everything else (dividends,
+  // rent, interest), per retiree, kept as running totals so the chart can show the past year's.
+  { const nav = navMkt(), open = openFirms().filter(f => f.g !== BANK), wk = live.filter(c => c.job >= 0), ret = live.filter(c => c.retired);
+    h.raVal.push(live.reduce((a, c) => a + c.ra, 0) * nav); h.pfVal.push(penUnits() * nav);
+    h.penBiz.push(open.length ? open.filter(penOn).length / open.length * 100 : 0); h.penCov.push(wk.length ? wk.filter(c => penOn(S.firms[c.job])).length / wk.length * 100 : 0);
+    const slot = S.day % INC_DAYS, all = ret.reduce((a, c) => a + c.incRing[slot], 0), n = Math.max(1, ret.length), cum = a => a.length ? a[a.length - 1] : 0;
+    h.retPen.push(cum(h.retPen) + S.penDay / n); h.retRA.push(cum(h.retRA) + S.raDay / n); h.retOth.push(cum(h.retOth) + Math.max(0, all - S.penDay - S.raDay) / n);
+    S.penDay = 0; S.raDay = 0; }
   h.bmPay.push(S.bmP); h.bmHead.push(S.bmH); S.bmP = 0; S.bmH = 0;
   for (let g = 0; g < NG; g++) h.tech[g].push(indTech(g));   // technology per industry (1 = day 0)
   h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());
