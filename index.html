@@ -277,7 +277,7 @@
       </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
         <div class="sec">
-          <div class="sec-h"><b data-tip="Total market value of every standing home (value in its current condition) and of every open business (share price × shares). Money in the bank and in pockets isn't counted here.">What homes and businesses are worth</b></div>
+          <div class="sec-h"><b data-tip="Total market value of every standing home (value in its current condition) and of every open business (share price × shares), plus all citizens' net worth added up (cash, savings, shares at market price and homes, minus mortgages and debt). Citizens own most of the homes and businesses, so the net worth line overlaps them.">Total wealth</b></div>
           <div class="cv-wrap"><canvas id="cvWorth"></canvas></div>
         </div>
       </div>
@@ -465,7 +465,7 @@ function newSim(seed) {
     houses: [], loans: [], mkt: { price: IND[B].price * 100, rent: START_RENT }, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bizVal: [], cpi: [] },
+            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [] },
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {} };
   // One founding business per industry (business i = industry i at the start).
   IND.forEach((g, gi) => addFirm(newFirm(gi, `${g.ind} Co.`, g.price, null, 0)));
@@ -1369,6 +1369,7 @@ function recordHistory() {
   // Total market value of every standing home and of every open business (share price x shares), in cents.
   h.homesVal.push(liveHouses().reduce((a, x) => a + houseValue(x), 0));
   h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
+  h.netWorth.push(S.cit.reduce((a, c) => a + netWorth(c), 0));   // all citizens' market-value net worth, in cents
   recordCpi(h);
 }
 
@@ -1784,36 +1785,36 @@ const cvWorth = document.getElementById("cvWorth");
 let worthGeom = null;
 function drawWorth() {
   const { ctx, w, h } = prep(cvWorth);
-  const hs = S.hist, hv = hs.homesVal.map(v => v / 100), bv = hs.bizVal.map(v => v / 100), len = hv.length, [i0, i1] = rangeIdx(len);
+  const hs = S.hist, hv = hs.homesVal.map(v => v / 100), bv = hs.bizVal.map(v => v / 100), nv = hs.netWorth.map(v => v / 100), len = hv.length, [i0, i1] = rangeIdx(len);
   const area = { x0: 44, x1: w - 52, y0: 20, y1: h - 16 };
-  let mx = 1; for (let i = i0; i <= i1; i++) mx = Math.max(mx, hv[i], bv[i]);
+  let mx = 1; for (let i = i0; i <= i1; i++) mx = Math.max(mx, hv[i], bv[i], nv[i]);
   const py = yAxis(ctx, area, 0, mx * 1.05, shortUSD, 3);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  line(ctx, bv, i0, i1, px, py, COL.s2); line(ctx, hv, i0, i1, px, py, COL.s1);
-  { const items = [["Homes", COL.s1], ["Businesses", COL.s2]], gap = 14, sw = 14;   // legend row along the top
+  line(ctx, nv, i0, i1, px, py, COL.s3); line(ctx, bv, i0, i1, px, py, COL.s2); line(ctx, hv, i0, i1, px, py, COL.s1);
+  { const items = [["Homes", COL.s1], ["Businesses", COL.s2], ["Citizens' net worth", COL.s3]], gap = 14, sw = 14;   // legend row along the top
     const tw = items.reduce((t, [n]) => t + sw + 4 + ctx.measureText(n).width, 0) + gap * (items.length - 1);
     let x = area.x0; ctx.textAlign = "left";
     for (const [n, c] of items) { ctx.fillStyle = c; ctx.fillRect(x, 6, sw, 3); x += sw + 4; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + gap; } }
-  const labs = [[hv[i1], py(hv[i1])], [bv[i1], py(bv[i1])]].sort((a, b) => a[1] - b[1]);
-  if (labs[1][1] - labs[0][1] < 13) labs[1][1] = labs[0][1] + 13;
+  const labs = [[hv[i1], py(hv[i1])], [bv[i1], py(bv[i1])], [nv[i1], py(nv[i1])]].sort((a, b) => a[1] - b[1]);
+  for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 13) labs[k][1] = labs[k - 1][1] + 13;
   ctx.textAlign = "left"; ctx.fillStyle = COL.text;
   for (const [v, y] of labs) ctx.fillText(shortUSD(v), area.x1 + 6, Math.min(y, area.y1 + 4));
   const d = ui.hoverWorth;
   if (d != null && d >= i0 && d <= i1) {
     const hx = Math.round(px(d)) + .5;
     ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
-    for (const [arr, col] of [[hv, COL.s1], [bv, COL.s2]]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
+    for (const [arr, col] of [[hv, COL.s1], [bv, COL.s2], [nv, COL.s3]]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
   }
-  worthGeom = { area, i0, i1, hv, bv };
+  worthGeom = { area, i0, i1, hv, bv, nv };
 }
 cvWorth.addEventListener("mousemove", e => {
   if (!worthGeom) return;
   const r = cvWorth.getBoundingClientRect(), a = worthGeom.area;
   const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
   const d = Math.round(worthGeom.i0 + f * (worthGeom.i1 - worthGeom.i0)); ui.hoverWorth = d;
-  showChartTip(`Day ${d}<br><span class="sw" style="background:${COL.s1}"></span>Homes ${fmtUSD(worthGeom.hv[d])}<br><span class="sw" style="background:${COL.s2}"></span>Businesses ${fmtUSD(worthGeom.bv[d])}`, e.clientX, e.clientY);
+  showChartTip(`Day ${d}<br><span class="sw" style="background:${COL.s1}"></span>Homes ${fmtUSD(worthGeom.hv[d])}<br><span class="sw" style="background:${COL.s2}"></span>Businesses ${fmtUSD(worthGeom.bv[d])}<br><span class="sw" style="background:${COL.s3}"></span>Citizens' net worth ${fmtUSD(worthGeom.nv[d])}`, e.clientX, e.clientY);
   drawWorth();
 });
 cvWorth.addEventListener("mouseleave", () => { ui.hoverWorth = null; hideChartTip(); drawWorth(); });
@@ -2684,7 +2685,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.cpiChartDrawn = ink(cvCpi) > 200 && cpiGeom != null;
     const one = el => !!el && el.scrollWidth <= el.clientWidth + 1 && el.getClientRects().length === 1;
     const ttl = t => [...document.querySelectorAll("#mid-card .sec-h b")].find(b => b.textContent === t);
-    out.worthTitleFits = one(ttl("What homes and businesses are worth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)"));
+    out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)"));
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
     out.inflationTile = document.getElementById("tile-infl").textContent !== "" && (S.day < 365 || /%$/.test(document.getElementById("tile-infl").textContent));
     const hts = [...document.querySelectorAll("#mid-card .cv-wrap")].map(e => Math.round(e.getBoundingClientRect().height));
@@ -2694,7 +2695,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.priceTickGapOk = (() => { drawPrices(); return pricePanels.every(p => (p.area.y1 - p.area.y0) / 4 >= 14); })();
     out.cpiRange = { lo: +Math.min(...H.cpi).toFixed(0), hi: +Math.max(...H.cpi).toFixed(0), infl: inflation(n - 1) == null ? null : +inflation(n - 1).toFixed(1) };
     out.valueEnd = { homes$M: +(H.homesVal.at(-1) / 1e8).toFixed(1), biz$M: +(H.bizVal.at(-1) / 1e8).toFixed(1) };
-    out.chartH = { list: hts }; }
+    out.chartH = { list: hts };
+    out.netWorthSeries = H.netWorth.length === n && H.netWorth.every(Number.isFinite) && H.netWorth.at(-1) === S.cit.reduce((a, c) => a + netWorth(c), 0);
+    out.netWorthChart = (() => { drawWorth(); const g = worthGeom, w = cvWorth.getBoundingClientRect().width, c2 = cvWorth.getContext("2d"); c2.font = FONT;
+      const lw = [["Homes"], ["Businesses"], ["Citizens' net worth"]].reduce((t, [nm]) => t + 18 + c2.measureText(nm).width + 14, 0);
+      return !!g && g.nv.length === n && Math.abs(g.nv.at(-1) * 100 - H.netWorth.at(-1)) < 1 && g.area.x0 + lw < w; })();
+    out.netWorthEnd$M = +(H.netWorth.at(-1) / 1e8).toFixed(1); }
   // New Businesses columns: headers and cells not clipped.
   { setTab("ind"); tInd.renderHead(); tInd.renderBody(); const bad = [];
     for (const id of ["sp", "nshares", "mcap", "dy", "issued", "topown"]) {
