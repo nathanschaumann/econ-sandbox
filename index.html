@@ -132,6 +132,11 @@
   .map-bar .key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .map-bar .key i { display: inline-block; width: 22px; height: 12px; border-radius: 6px; }
   .map-wrap { flex: 1 1 auto; min-height: 0; position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .dis-log { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .dis-log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dis-log b { color: var(--text, #111827); font-weight: 600; }
+  #disBanner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 50; background: #7a2e12; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.25); max-width: 92vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  #disBanner[hidden] { display: none; }
   .map-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .tab { border: 0; background: transparent; padding: 4px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--muted); }
   .tab.on { background: #eaf0ff; color: var(--accent); }
@@ -219,6 +224,7 @@
 </style>
 </head>
 <body>
+<div id="disBanner" hidden></div>
 <div class="page-wrap">
   <header>
     <h1>Econ Sandbox</h1>
@@ -347,9 +353,11 @@
           <span class="key"><i style="background:#2a78d6"></i>Rented</span>
           <span class="key"><i style="background:#3f4a5c"></i>Owner lives here</span>
           <span class="key"><i style="background:#b9c0cc"></i>Empty</span>
+          <span class="key"><i style="background:#8a4b2a"></i>Destroyed lot</span>
           <span class="spacer"></span><span id="mapCount"></span>
         </div>
         <div class="map-wrap"><canvas id="cvMap"></canvas></div>
+        <div class="dis-log" id="disLog"></div>
       </div>
 
       <div class="detail" id="detail" hidden>
@@ -450,6 +458,7 @@ const PARAM_DEFS = [
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
   { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
   { id: "birthRate",  label: "Birth rate",              tip: "Children per woman in a real country with two-parent families (2.1 keeps the population steady). Here every adult is a single parent, so each adult aged 20-40 with a home of their own has this ÷ 2.1 children over those years: at 2.5, about 1.2 each, and the town grows ~0.5%/yr.", stops: [1.5,2.1,2.5,3,4], def: 2.5, badge: v => `${v} per woman`, tick: v => `${v}` },
+  { id: "disasters",  label: "Disasters",               tip: "Random events that destroy homes and hurt businesses, with no insurance. Normal: a house fire hits about 0.3% of homes a year, a storm or flood wrecks a neighborhood about every 20 years, and an earthquake damages the whole town about once a century. Destroyed homes are torn down (their mortgages stay owed); damaged ones need repairs; hit businesses lose their stock and close for days or weeks. Rare is a third as often, Frequent three times.", stops: [0,0.3,1,3], def: 1, badge: v => ({ 0: "Off", 0.3: "Rare", 1: "Normal", 3: "Frequent" })[v], tick: v => ({ 0: "Off", 0.3: "Rare", 1: "Norm", 3: "Often" })[v] },
   { id: "mortRate",   label: "Starting mortgage rate",  tip: "The bank's rate on new 30-year home loans on day 0. After that it sets the rate itself, for the most profit. Takes effect when you press Reset.", stops: [3,4,5,6.5,8,10], def: 5, badge: v => `${v}%/yr on reset`, tick: v => `${v}` },
   { id: "saveRate",   label: "Savings rate",            tip: "Yearly interest the bank pays on savings, out of what it earns on loans. If it can't afford it, it pays what it can.", stops: [0,0.5,2,4], def: 2, badge: v => `${v}%/yr`, tick: v => `${v}` },
   { id: "downPct",    label: "Down payment",            tip: "Share of a home's price a buyer must pay up front; the bank lends the rest. Buyers also need monthly payments under 35% of their income.", stops: [3.5,5,10,20], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
@@ -1790,8 +1799,76 @@ function lifeDay(essDay) {
   for (const c of S.live.slice()) { const a = S.day - c.born; if (a >= FERT_LO * 365 && a < FERT_HI * 365 && dwelling(c) >= 0 && r() < p) bear(c); }
   countDeps();
 }
+/* ---- Natural disasters: random, unlikely events that destroy capital (see DECISIONS, "Natural disasters") ----
+   Three kinds, each rate scaled by the "Disasters" setting (params.disasters: 0 off, 0.3 rare, 1 normal, 3 frequent):
+   - House fire: one random home burns down; about DIS_FIRE of homes a year.
+   - Storm/flood: about every DIS_STORM_YRS years; a cluster of neighboring lots on the map (radius DIS_R_LO-DIS_R_HI lots):
+     each home in it is destroyed (10-30% of the cluster, drawn per storm) or loses 25-60% of its condition; a quarter of
+     the businesses lose their stock and close for 7-30 days.
+   - Earthquake: about every DIS_QUAKE_YRS years; every home loses 8-25% of its condition and DIS_QUAKE_RAZE of them are destroyed;
+     every business loses its stock, closes for 14-60 days and may lose up to 5% of its technology.
+   A destroyed home goes through the same teardown as one that decayed to 0 (the occupant moves out, the mortgage closes
+   and its balance becomes the borrower's debt: no insurance). Its lot is free for the builders. Damaged homes' owners
+   keep wanting repairs until the home is back to its old condition. Nothing here creates or destroys money: homes,
+   stock and technology are what is lost. Its own random stream (S.dis.rng), so Off is exactly the same run as before. */
+const DIS_FIRE = 0.003, DIS_STORM_YRS = 20, DIS_QUAKE_YRS = 100, DIS_R_LO = 3, DIS_R_HI = 5, DIS_QUAKE_RAZE = 0.03, DIS_STORM_BIZ = 0.25;
+function disState() {
+  return S.dis || (S.dis = { rng: mulberry32((S.seed * 40503) ^ 0xd15a57e2), log: [], rubble: {}, fires: 0, storms: 0, quakes: 0, razed: 0, hurt: 0 });
+}
+function razeHouse(h) {                                                // the teardown of housingDay step 1
+  if (h.loan != null) { S.bx.ended += S.loans[h.loan].bal; closeLoan(S.loans[h.loan], 0); }
+  evict(h); h.gone = true; h.sale = null; h.dmgTo = null; S.demolished++;
+  if (h.occ >= 0) S.cit[h.occ].home = -1;
+  const D = disState(); D.rubble[h.lot] = S.day; D.razed++;
+}
+function hurtHouse(h, share) {                                         // lose a share of its condition; repairs are wanted back up to the old level
+  if (h.dmgTo == null) h.dmgTo = h.cond;
+  h.cond = Math.max(1, h.cond * (1 - share)); disState().hurt++;
+}
+function hurtFirm(f, days, techLoss) {
+  f.stock = 0; f.darkUntil = Math.max(f.darkUntil || 0, S.day + days);
+  if (techLoss > 0) f.tech = Math.max(1, f.tech * (1 - techLoss));
+}
+// The three events. Each returns its log entry { day, kind, x, y, destroyed, damaged, firms, loss } (loss: home value lost, cents).
+function disasterHit(kind, homes, x, y, fate) {   // fate(h) -> share of its condition to lose, or -1 to destroy
+  const D = disState(), val = () => liveHouses().reduce((a, h) => a + houseValue(h), 0), v0 = val();
+  let destroyed = 0, damaged = 0;
+  for (const h of homes) { const p = fate(h); if (p < 0) { razeHouse(h); destroyed++; } else { hurtHouse(h, p); damaged++; } }
+  const e = { day: S.day, kind, x, y, destroyed, damaged, firms: 0, loss: v0 - val() };
+  D.log.push(e); return e;
+}
+function disFire(h) {
+  const e = disasterHit("fire", [h], h.x, h.y, () => -1); disState().fires++; return e;
+}
+function disStorm(cx, cy, R, q) {
+  const D = disState(), r = D.rng, homes = liveHouses().filter(h => (h.x - cx) ** 2 + (1.5 * (h.y - cy)) ** 2 <= R * R);
+  const e = disasterHit("storm", homes, Math.round(cx), Math.round(cy), () => r() < q ? -1 : 0.25 + 0.35 * r());
+  for (const f of S.firms) if (!f.closed && f.g !== BANK && r() < DIS_STORM_BIZ) { hurtFirm(f, 7 + Math.floor(r() * 24), 0); e.firms++; }
+  D.storms++; return e;
+}
+function disQuake() {
+  const D = disState(), r = D.rng;
+  const e = disasterHit("quake", liveHouses(), null, null, () => r() < DIS_QUAKE_RAZE ? -1 : 0.08 + 0.17 * r());
+  for (const f of S.firms) if (!f.closed && f.g !== BANK) { hurtFirm(f, 14 + Math.floor(r() * 47), 0.05 * r()); e.firms++; }
+  D.quakes++; return e;
+}
+function disasterDay() {
+  const m = params.disasters;
+  for (const h of S.dis ? S.houses : []) {                              // repair rush: owners keep buying repairs until the home is back where it was
+    if (h.gone || h.dmgTo == null) continue;
+    if (h.cond >= h.dmgTo) h.dmgTo = null;
+    else if (h.ownerC >= 0) { const c = S.cit[h.ownerC]; c.want[REP] = Math.max(c.want[REP], 100); }
+  }
+  if (!(m > 0)) return;
+  const D = disState(), r = D.rng, live = liveHouses();
+  const a = r(), b = r(), c = r(), p = r(), q = r(), u = r(), w = r();          // the same draws every day, used or not
+  if (live.length && a < live.length * DIS_FIRE / 365 * m) disFire(live[Math.floor(p * live.length)]);
+  if (b < m / (DIS_STORM_YRS * 365)) disStorm(p * MAP_W, q * MAP_H, DIS_R_LO + (DIS_R_HI - DIS_R_LO) * u, 0.1 + 0.2 * w);
+  if (c < m / (DIS_QUAKE_YRS * 365)) disQuake();
+}
 function tick() {
   const rng = S.rng, P = params; S.day++;
+  disasterDay();
   // 1. Wants grow; some people fall sick.
   //    Extras (anything not essential) grow faster for people with more cash than they
   //    need, so savings get spent instead of piling up forever.
@@ -1825,7 +1902,7 @@ function tick() {
   for (const c of S.cit) if (c.job >= 0) { effSum[c.job] += eff(c, indOf(c)); counts[c.job]++; }
   for (const f of S.firms) {
     if (f.closed) continue;
-    f.made = effSum[f.id] * IND[f.g].per * f.tech * (1 - f.rs); f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0;
+    f.made = f.darkUntil > S.day ? 0 : effSum[f.id] * IND[f.g].per * f.tech * (1 - f.rs); f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0;
   }
   // 3. Shopping, in a random order each day. Each citizen spreads their cash over the
   //    days until payday (a daily budget). Essentials come first and may go over budget;
@@ -1834,7 +1911,7 @@ function tick() {
   //    business that has stock; if every one is sold out, each business they could have
   //    paid counts them as turned away.
   const gIdx = IND.map((_, g) => g);
-  const byInd = IND.map((_, g) => openFirms(g));
+  const byInd = IND.map((_, g) => openFirms(g).filter(f => !(f.darkUntil > S.day)));   // a business closed for repairs sells nothing
   // Daily budget: average income over the last INC_DAYS days less rent or mortgage (and business-loan) payments, plus a small daily draw on
   // savings above a cushion of CUSHION_DAYS of essentials (for the household). People live mostly on what
   // they earn and keep a rainy-day fund instead of spending their savings down; retirees keep a
@@ -1876,7 +1953,7 @@ function tick() {
   // 4. Each business sets its own price from its own day.
   const k = P.priceStep / 100;
   for (const f of S.firms) {
-    if (f.closed || f.vacant) continue;                                // a business looking for staff holds its price
+    if (f.closed || f.vacant || f.darkUntil > S.day) continue;         // a business looking for staff, or closed for repairs, holds its price
     if (IND[f.g].shop === false) {   // builders price at market value; the bank at the mortgage rate
       if (f.g === B && f.slow) f.slowDays++; else f.slowDays = 0;
     } else {
@@ -2587,6 +2664,32 @@ cvIndex.addEventListener("mousemove", e => {
 });
 cvIndex.addEventListener("mouseleave", () => { ui.hoverIndex = null; hideChartTip(); drawIndex(); });
 
+// Natural disasters (storms and earthquakes) as dotted vertical lines on a time chart (fires are too small to mark; see the Map tab's log).
+function disMarks(ctx, area, px, i0, i1) {
+  ctx.save(); ctx.strokeStyle = "#c2410c"; ctx.globalAlpha = 0.6; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+  for (const e of S.dis ? S.dis.log : []) if (e.kind !== "fire" && e.day >= i0 && e.day <= i1) { const x = Math.round(px(e.day)) + .5; ctx.beginPath(); ctx.moveTo(x, area.y0); ctx.lineTo(x, area.y1); ctx.stroke(); }
+  ctx.restore();
+}
+const disN = (n, w) => `${n} ${n === 1 ? w : w === "business" ? "businesses" : w + "s"}`;
+function disText(e) {
+  const st = e.y == null ? "" : STREETS[e.y % STREETS.length] + " St";
+  const homes = `${disN(e.destroyed, "home")} destroyed${e.damaged ? `, ${e.damaged} damaged` : ""}`;
+  if (e.kind === "fire") return `house fire at ${(e.x + 1) * 10 + 100} ${st}, home destroyed`;
+  if (e.kind === "storm") return `storm hit ${st}: ${homes}${e.firms ? `, ${disN(e.firms, "business")} closed for repairs` : ""}`;
+  return `earthquake: ${homes}, ${disN(e.firms, "business")} closed for repairs`;
+}
+function disUI() {                                                     // banner for a new disaster; the Map tab's log
+  const log = S.dis ? S.dis.log : [], b = document.getElementById("disBanner");
+  if (ui.disSeen == null || log.length < ui.disSeen) ui.disSeen = log.length;
+  if (log.length > ui.disSeen) {
+    ui.disSeen = log.length; const e = log[log.length - 1];
+    b.textContent = `Day ${fmtNum(e.day)}: ${disText(e)}`; b.hidden = false; clearTimeout(ui.disTimer); ui.disTimer = setTimeout(() => { b.hidden = true; }, 8000);
+  }
+  if (tab === "map") {
+    const el = document.getElementById("disLog"), n = log.length, rows = log.slice(-3).reverse().map(e => `<div><b>Day ${fmtNum(e.day)}</b>: ${esc(disText(e))}</div>`);
+    el.innerHTML = n ? `<div><b>Disasters</b>: ${fmtNum(n)} so far; latest first</div>` + rows.join("") : `<div><b>Disasters</b>: none yet${params.disasters ? "" : " (the setting is Off)"}</div>`;
+  }
+}
 /* ---- What homes and businesses are worth: two lines, total market value ---- */
 const cvWorth = document.getElementById("cvWorth");
 let worthGeom = null;
@@ -2599,6 +2702,7 @@ function drawWorth() {
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  disMarks(ctx, area, px, i0, i1);
   line(ctx, nv, i0, i1, px, py, COL.s3); line(ctx, bv, i0, i1, px, py, COL.s2); line(ctx, hv, i0, i1, px, py, COL.s1);
   { const items = [["Homes", COL.s1], ["Businesses", COL.s2], ["Citizens' net worth", COL.s3]], gap = 14, sw = 14;   // legend row along the top
     const tw = items.reduce((t, [n]) => t + sw + 4 + ctx.measureText(n).width, 0) + gap * (items.length - 1);
@@ -2857,6 +2961,7 @@ function drawMini(m) {
   if (m.ref != null) { const y = Math.round(py(m.ref)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  if (m.id === "own" || m.id === "homeless") disMarks(ctx, area, px, i0, i1);
   for (let k = ds.length - 1; k >= 0; k--) line(ctx, ds[k], i0, i1, px, py, MINI_COLS[k]);
   const labs = ds.map((dd, k) => dd[i1] == null ? null : [m.fmt(dd[i1]), py(dd[i1])]).filter(Boolean).sort((a, b) => a[1] - b[1]);
   for (let j = 1; j < labs.length; j++) if (labs[j][1] - labs[j - 1][1] < 13) labs[j][1] = labs[j - 1][1] + 13;
@@ -3362,7 +3467,7 @@ const tHome = new DataTable({
 /* ---- Map: a top-down street map with a price tag on every home ---- */
 const cvMap = document.getElementById("cvMap");
 ui.mapLabel = lsGet("econ.mapLabel") || "value";
-let mapGeom = [];
+let mapGeom = [], mapRuins = 0;
 const MAP_COL = { sale: "#d92d5b", rent: "#2a78d6", own: "#3f4a5c", empty: "#b9c0cc" };
 const kUSD = c => { const d = c / 100; return d >= 1e6 ? "$" + (d / 1e6).toFixed(1) + "M" : d >= 1000 ? "$" + Math.round(d / 1000) + "K" : "$" + Math.round(d); };
 function drawMap() {
@@ -3382,6 +3487,15 @@ function drawMap() {
   ctx.font = '9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = "#9aa3b2"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
   for (let y = 0; y < MAP_H; y++) ctx.fillText(STREETS[y % STREETS.length] + " St", 3, y * rowH + rowH - 0.5);
   mapGeom = [];
+  { const used = new Set(liveHouses().map(x => x.lot)); let n = 0;   // lots where a home was destroyed and nothing has been built since: shown for 3 years
+    ctx.strokeStyle = "#8a4b2a"; ctx.lineWidth = 1.5;
+    for (const [lot, day] of Object.entries(S.dis ? S.dis.rubble : {})) {
+      if (used.has(+lot) || S.day - day > 1095) continue; n++;
+      const lx = +lot % MAP_W, ly = Math.floor(+lot / MAP_W), cx = xOf(lx) + cw / 2, cy = ly * rowH + rowH / 2 - 4;
+      ctx.fillStyle = "#c9b8a6"; ctx.fillRect(cx - cw * 0.32, cy - rowH * 0.32, cw * 0.64, rowH * 0.5);
+      ctx.beginPath(); ctx.moveTo(cx - 7, cy - 7); ctx.lineTo(cx + 7, cy + 7); ctx.moveTo(cx + 7, cy - 7); ctx.lineTo(cx - 7, cy + 7); ctx.stroke();
+    }
+    mapRuins = n; }
   const font = '600 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
   ctx.font = font; ctx.textAlign = "center";
   let shown = 0;
@@ -3405,7 +3519,8 @@ function drawMap() {
   }
   ctx.textBaseline = "alphabetic";
   const forSale = liveHouses().filter(x => x.sale).length;
-  document.getElementById("mapCount").textContent = `${shown} homes · ${forSale} for sale`;
+  document.getElementById("mapCount").textContent = `${shown} homes · ${forSale} for sale` + (mapRuins ? ` · ${mapRuins} ruined ${mapRuins === 1 ? "lot" : "lots"}` : "");
+  disUI();
 }
 cvMap.addEventListener("mousemove", e => {
   const r = cvMap.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
@@ -3519,7 +3634,7 @@ function renderTiles() {
 
 let dirty = true, lastTable = 0;
 function renderAll(forceTables) {
-  renderTiles(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
+  renderTiles(); disUI(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
   const now = performance.now();
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }
@@ -3567,12 +3682,13 @@ new ResizeObserver(() => { dirty = true; }).observe(document.querySelector(".gri
    ========================================================================== */
 reset(lsGet("econ.seed") || 1);
 setTab(tab);
+const tabH = /tab=(\w+)/.exec(location.hash); if (tabH) setTab(tabH[1]);   // #tab=map opens that tab (for screenshots)
 const runN = /run=(\d+)/.exec(location.hash); if (runN) advance(+runN[1]);
 if (location.hash.includes("settings")) toggleSettings(true);
 requestAnimationFrame(frame);
 
 if (location.hash.includes("selftest")) setTimeout(() => { try {
-  const out = {};
+  const out = {}, dis0 = params.disasters; params.disasters = 0;   // random disasters off for the older checks; the disaster checks force their own
   const fits = () => document.documentElement.scrollHeight <= document.documentElement.clientHeight && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
   // Share counts: every open business's owners add up to its shares, and each owner's holding mirrors it.
   const sharesConsistent = () => S.firms.every(f => f.closed || (f.owners.reduce((a, o) => a + o.shares, 0) === f.shares && f.owners.every(o => Number.isInteger(o.shares) && o.shares >= 1 && holdOf(S.cit[o.ci], f)?.shares === o.shares)))
@@ -4035,7 +4151,49 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       // A startup enters at its industry's average tech.
       out.startupAtAvgTech = Math.abs(techStart(g).tech - openFirms(g).reduce((t, x) => t + x.tech, 0) / openFirms(g).length) < 1e-12; }
     S.rrng = rr; params.research = X0; }
-  params.coldStart = cold0;
+  // Disasters. Off: none ever. A fire destroys exactly one home, its occupant moves out and the owner still owes the mortgage
+  // (as debt); a storm hurts only homes inside its cluster; an earthquake hits every home and business; money is conserved through each.
+  { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + S.firms[S.bank].res === S.total && depositsBacked();
+    params.coldStart = false; params.disasters = 0; reset(7); for (let d = 0; d < 3000; d++) tick();
+    out.disastersOffIsOff = !S.dis && S.demolished >= 0;
+    reset(7); for (let d = 0; d < 300; d++) tick(); params.disasters = 1;
+    let live0 = liveHouses().length;
+    const h = liveHouses().filter(x => x.loan != null && x.occ === x.ownerC).sort((a, b) => S.loans[b.loan].bal - S.loans[a.loan].bal)[0], c = S.cit[h.ownerC], bal = S.loans[h.loan].bal, debt0 = c.debt;
+    const ev = disFire(h);
+    out.fireDestroysOne = ev.destroyed === 1 && liveHouses().length === live0 - 1 && h.gone && S.dis.fires === 1 && S.dis.rubble[h.lot] === S.day;
+    out.fireOccupantMoves = c.home === -1 && h.occ === -1;
+    out.fireMortgageStillOwed = c.debt === debt0 + bal && S.loans.every(l => l.closed || l.h !== h.id) && money();
+    let ok = true; for (let d = 0; d < 90; d++) { tick(); if (!money()) ok = false; }
+    out.fireMoneyConserved = ok;
+    out.fireDebtPersists = c.debt > 0 || c.bks > 0;
+    // Storm: only homes inside the cluster change; some destroyed, some damaged.
+    reset(7); for (let d = 0; d < 300; d++) tick(); params.disasters = 1;
+    const pre = new Map(S.houses.map(x => [x.id, x.cond])), n0 = liveHouses().length, built0 = S.built, cx = 8, cy = 5, R = 4;
+    const st = disStorm(cx, cy, R, 0.4);
+    const inside = x => (x.x - cx) ** 2 + (1.5 * (x.y - cy)) ** 2 <= R * R;
+    out.stormOnlyInCluster = S.houses.every(x => inside(x) || (x.gone === false && x.cond === pre.get(x.id)))
+      && st.destroyed >= 1 && st.damaged >= 1 && n0 - liveHouses().length === st.destroyed && S.houses.filter(x => x.gone && !pre.has(x.id)).length === 0
+      && S.houses.filter(x => !x.gone && x.cond < pre.get(x.id)).length === st.damaged && st.loss > 0;
+    out.stormHitsBusinesses = st.firms > 0 && S.firms.some(f => f.darkUntil > S.day && f.stock === 0);
+    const dark = S.firms.find(f => f.darkUntil > S.day); tick(); let crewMax = Math.max(0, ...S.firms.filter(f => f.g === B).map(f => f.crew || 0));
+    out.closedBusinessMakesNothing = !!dark && dark.made === 0 && dark.stock === 0;
+    const hurt = S.houses.find(x => !x.gone && x.dmgTo != null && x.ownerC >= 0);
+    out.damagedHomesWantRepairs = !!hurt && S.cit[hurt.ownerC].want[REP] >= 60;
+    ok = true; for (let d = 0; d < 1000; d++) { tick(); if (!money()) ok = false; }
+    out.stormMoneyConserved = ok;
+    out.townRebuilds = S.built >= built0 + 3 && crewMax > 0;
+    // Earthquake: every home loses condition (or is destroyed) and every business closes.
+    reset(7); for (let d = 0; d < 300; d++) tick(); params.disasters = 1;
+    const pre2 = new Map(S.houses.map(x => [x.id, x.cond])), nq = liveHouses().length, qe = disQuake();
+    out.quakeHitsEverything = qe.destroyed + qe.damaged === nq && qe.destroyed >= 1 && S.houses.every(x => x.gone || x.cond < pre2.get(x.id))
+      && S.firms.filter(f => !f.closed && f.g !== BANK).every(f => f.darkUntil > S.day) && money();
+    ok = true; for (let d = 0; d < 400; d++) { tick(); if (!money()) ok = false; }
+    out.quakeMoneyConserved = ok;
+    // At Normal the three kinds do happen over a long run.
+    params.disasters = 3; reset(5); for (let d = 0; d < 365 * 30; d++) tick();
+    out.disastersHappen = S.dis.fires > 0 && S.dis.log.length >= 3 && S.dis.razed >= S.dis.fires && money();
+    params.disasters = 0; }
+  params.coldStart = cold0; params.disasters = dis0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   const fails = Object.entries(out).filter(([, v]) => v === false || (Array.isArray(v) && v.length)).map(([k]) => k);
   document.getElementById("selftest").textContent = (fails.length ? "FAIL " + fails.join(",") : "ALL PASS") + " " + JSON.stringify(out);
