@@ -210,8 +210,6 @@
   </header>
   <div class="toolbar">
     <button class="btn primary" id="bPlay" data-tip="Start or pause the clock (Space).">▶ Play</button>
-    <button class="btn" id="bStep" data-tip="Advance exactly one day.">+1 day</button>
-    <button class="btn" id="bWeek" data-tip="Advance seven days at once.">+1 week</button>
     <button class="btn" id="b100" data-tip="Jump ahead 100 days instantly.">+100 days</button>
     <button class="btn" id="b1000" data-tip="Jump ahead 1,000 days instantly.">+1,000</button>
     <button class="btn" id="bReset" data-tip="Start over from day 0 with this seed and the current settings.">Reset</button>
@@ -2048,8 +2046,6 @@ function reset(seed) {
   newSim(seed); closePop(); renderAll(true);
 }
 bPlay.onclick = () => setPlaying(!playing);
-document.getElementById("bStep").onclick = () => advance(1);
-document.getElementById("bWeek").onclick = () => advance(7);
 document.getElementById("b100").onclick = () => advance(100);
 document.getElementById("b1000").onclick = () => advance(1000);
 document.getElementById("bReset").onclick = () => { setPlaying(false); reset(seedInput.value); };
