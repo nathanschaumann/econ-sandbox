@@ -292,6 +292,13 @@
       </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
         <div class="sec">
+          <div class="sec-h"><b data-tip="The bank's yearly rate on new 30-year mortgages, which it sets itself for the most profit (loans keep the rate they were made at), and the average rate it offers on new business loans: the mortgage rate plus a risk premium per industry from its own record of defaults and write-offs.">Mortgage rate</b><span class="spacer"></span>
+            <span class="legend"><span><i style="background:var(--s1)"></i>Mortgages</span><span><i style="background:var(--s2)"></i>Business loans (avg offer)</span></span></div>
+          <div class="cv-wrap"><canvas id="cvRate"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
+        <div class="sec">
           <div class="sec-h"><b data-tip="Total market value of every standing home (value in its current condition) and of every open business (share price × shares), plus all citizens' net worth added up (cash, savings, shares at market price and homes, minus mortgages and debt). Citizens own most of the homes and businesses, so the net worth line overlaps them.">Total wealth</b></div>
           <div class="cv-wrap"><canvas id="cvWorth"></canvas></div>
         </div>
@@ -368,18 +375,18 @@ if (location.hash.includes("selftest")) addEventListener("error", e => { documen
    MODEL
    ========================================================================== */
 const IND = [
-  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2 },
-  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4 },
-  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5 },
-  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10 },
-  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2 },
-  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2 },
-  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3 },
-  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4 },
-  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8 },
-  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8 },
-  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4 },
-  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8 },
+  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2, capWk: 16 },
+  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40 },
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8 },
+  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30 },
+  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8 },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12 },
+  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3, capWk: 10 },
+  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4, capWk: 24 },
+  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8, capWk: 20 },
+  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8, capWk: 6 },
+  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4 },
+  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 0 },
 ];
 const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, SAVE_DAYS = 30, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, SWITCH_GAP = 1.2, PROBE_DAYS = 7, HOLD_WEEKS = 4;
@@ -394,6 +401,12 @@ const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30
 const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   INVEST_SHARE = 0.5, BUY_SHARE = 0.5, MIN_ORDER = 20000, PROFIT_AT = 1.3, PROFIT_SELL = 0.1, REBAL_AT = 0.95, REBAL_SELL = 0.1, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9, HOME_STOCKS = 0.5,
   ISSUE_FRAC = 0.05, ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
+// Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
+// wage (× the "Startup costs" setting), paid to the builders. Founders pay what they can, keeping a month of costs; the bank
+// lends the rest over BL_MONTHS (if they put in at least BL_DOWN of the cost themselves) at its mortgage rate + a premium: BL_MARGIN points + the expected yearly loss (its default
+// rate per loan-year, per industry shrunk toward all industries, shrunk toward BL_PRIOR_DR; times the share of a default it
+// ended up writing off, prior BL_PRIOR_LGD). Payments must fit in BL_DTI of what workers earn in that industry.
+const FOUNDER_DAYS = 365, BL_DOWN = 0.1, BL_MONTHS = 84, BL_DTI = 0.3, BL_MARGIN = 1.5, BL_PRIOR_DR = 0.08, BL_PRIOR_LGD = 0.5, BL_PW = 10, BL_IW = 5, BL_LW = 2, BL_KEEP = 1 - 1 / (5 * 365), BL_PREM_MAX = 25;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
@@ -403,7 +416,7 @@ const PARAM_DEFS = [
   { id: "skillGap",   label: "Skill gaps",              tip: "Scales how far experience, classes and talent lift a worker above a beginner. At 1×, top workers reach about 2-3× in farming and 5-10× in healthcare or banking.", stops: [0.5,0.75,1,1.25,1.5], def: 1, badge: v => `${v}× normal`, tick: v => `${v}` },
   { id: "layoffDays", label: "Layoffs after",           tip: "An industry lays off its least productive worker after this many days in a row of unsold output. Laid-off workers earn nothing and apply for a job every day. Off = no layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away or paying 50%+ above the average wage, priced 5% under the cheapest there. They own all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
-  { id: "startCost",  label: "Startup cost",            tip: "Cash a founder must put in to open a business. It becomes the business's starting cash, so they still own it, but they need the savings first.", stops: [0,1000,2500,5000,10000,20000], def: 5000, badge: v => fmtUSD(v, 0), tick: v => shortUSD(v) },
+  { id: "startCostX", label: "Startup costs",           tip: "Scales what opening a business costs: premises and equipment, paid to the builders. Normally 4 weeks of the average wage for a repair shop, 6 for entertainment, 10 for a restaurant, 20 for a school, 30 for a clinic, 40 for a utility. Founders pay what they can and borrow the rest from the bank, if it will lend.", stops: [0,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "free", tick: v => `${v}` },
   { id: "buffer",     label: "Kept back on payday", tip: "Share of its cash an industry holds back on payday. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "ownerCut",   label: "Owners' cut of payday", tip: "Share of each payday's payout that goes to the industry's owners as dividends. Workers split the rest as wages.", stops: [0,10,20,30,50,80], def: 30, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
@@ -423,7 +436,7 @@ function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch
 const params = {};
 const savedParams = lsGet("econ.params") || {};
 for (const d of PARAM_DEFS) params[d.id] = d.stops.includes(savedParams[d.id]) ? savedParams[d.id] : d.def;
-if (!lsGet("econ.migr3")) { Object.assign(params, { payday: 14, ownerCut: 30, owners: 10, startCash: 10000, startCost: 5000 }); lsSet("econ.params", params); lsSet("econ.migr3", 1); }   // one-time: realistic 2026 US defaults
+if (!lsGet("econ.migr3")) { Object.assign(params, { payday: 14, ownerCut: 30, owners: 10, startCash: 10000 }); lsSet("econ.params", params); lsSet("econ.migr3", 1); }   // one-time: realistic 2026 US defaults
 if (!lsGet("econ.migr2")) { params.sick = 0.5; lsSet("econ.params", params); lsSet("econ.migr2", 1); }   // one-time: realistic sickness default
 if (!lsGet("econ.migr1")) { params.priceStep = 3; lsSet("econ.params", params); lsSet("econ.migr1", 1); }   // one-time: Nathan asked for 3%
 
@@ -442,7 +455,7 @@ const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 function newFirm(g, name, price, founder, foundedDay) {
   return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
     totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0, dir: 0, hold: 0, weekStart: price, weekRev: 0, lastWeekRev: null, probeDays: 0, res: 0,
-    shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, mom: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0 };
+    shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, mom: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0 };
 }
 function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
 
@@ -460,14 +473,15 @@ function makeState(seed, rng, cit, total, mkt) {
     houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [] },
+            index: [], trades: [], vol: [], homesVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [] },
     rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
+    bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, startCosts: 0,
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0 };
 }
 function newCitizen(i, name, job, cash) {
   return { id: i + 1, name, job, cash, taste: null, want: null,
     wb: 70, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
-    lowDays: 0, founded: 0, raiseBlock: 0, dep: 0, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
+    lowDays: 0, founded: 0, raiseBlock: 0, dep: 0, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, debtBiz: 0, bizDefAmt: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
     exp: IND.map(() => 0), lastG: job, talent: 1, cashHist: [cash], log: [] };
 }
 const randName = (rng, names) => { let name; do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name)); names.add(name); return name; };
@@ -745,8 +759,8 @@ function evict(h, counted) {
   if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * condF(h)); }
 function list(h, discount = 1) { if (!h.sale) h.sale = { ask: Math.round(houseValue(h) * ASK_START * discount), since: S.day }; }
 // The bank absorbs a loss from its own earnings; past that, savers take a proportional haircut.
-function bankLoss(amt) {
-  S.bx.loss += amt;
+function bankLoss(amt, biz = 0) {                                     // biz: the part that was a business loan (kept out of the mortgage record)
+  S.bx.loss += amt - biz;
   const bank = S.firms[S.bank], fromCash = Math.min(amt, Math.max(0, bank.cash));
   bank.cash -= fromCash; bank.res += fromCash;
   let left = amt - fromCash;
@@ -796,24 +810,28 @@ function collect(c, amt, counts = false) {                                      
   const bank = S.firms[S.bank], x = Math.min(amt, c.debt, c.cash + Math.min(c.dep, bank.res));
   let paid = 0;
   if (x > 0 && payOut(c, x)) {
-    const toInt = Math.min(x, c.debtInt);
+    const toInt = Math.min(x, c.debtInt), prin0 = c.debt - c.debtInt;
+    if (c.debtBiz > 0 && prin0 > 0) c.debtBiz -= Math.min(c.debtBiz, Math.round((x - toInt) * c.debtBiz / prin0));   // business-loan part shrinks in step
     bank.cash += toInt; bank.res += x - toInt; c.debt -= x; c.debtInt -= toInt; paid = x; if (counts) addOut(x);
   }
+  if (c.debt === 0) { c.debtBiz = 0; c.bizDefAmt = 0; }
   if (amt > paid && c.rentDebt > 0) paid += payRentDebt(c, amt - paid);
   if (owes(c) < c.debtLow) { c.debtLow = owes(c); c.debtLowDay = S.day; }
   return paid;
 }
 const debtIntTotal = () => S.cit.reduce((a, c) => a + c.debtInt, 0);
+const bizLoanTotal = () => S.bl.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
 // Bankruptcy: cash and savings above a small exemption and any business shares go to the bank
 // first (shares are sold to the richest citizen not in debt, at their value); the rest is
 // wiped and the bank takes the loss. Homes stay theirs. No new mortgage for BK_DAYS.
 // Savings = bank vault + mortgages + debt principal, give or take rounding in bankLoss haircuts.
 function depositsBacked() {
   const D = S.cit.reduce((a, c) => a + c.dep, 0), L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0), P = S.cit.reduce((a, c) => a + c.debt - c.debtInt, 0);
-  return Math.abs(D - (S.firms[S.bank].res + L + P)) <= 2 * N_CIT;
+  return Math.abs(D - (S.firms[S.bank].res + L + P + bizLoanTotal())) <= 2 * N_CIT;
 }
 function fileBankruptcy(c, essDay) {
   const bank = S.firms[S.bank];
+  for (const l of S.bl) if (!l.closed && l.ci === c.id - 1) bizDefault(l);   // a business loan is personally guaranteed: it goes in too
   collect(c, c.cash + Math.min(c.dep, bank.res) - BK_EXEMPT);
   const fund = c.hold.length ? stockFund() : null;
   for (const st of c.hold.slice()) {                                   // shares are sold on the market (see forceSell)
@@ -821,7 +839,12 @@ function fileBankruptcy(c, essDay) {
     const raised = forceSell(c, S.firms[st.f], essDay, fund);
     if (raised > 0) collect(c, raised);
   }
-  if (c.debt > 0) bankLoss(c.debt - c.debtInt);                       // uncollected interest was never money, so it just goes
+  if (c.debt > 0) {                                                    // uncollected interest was never money, so it just goes
+    const prin = c.debt - c.debtInt, biz = Math.min(c.debtBiz, prin);
+    if (biz > 0) { S.bb.wo += Math.min(1, biz / Math.max(1, c.bizDefAmt)); S.bizWritten += biz; }   // share of the defaulted business loans written off
+    bankLoss(prin, biz);
+  }
+  c.debtBiz = 0; c.bizDefAmt = 0;
   wipeRentDebt(c);                                                     // landlords lose unpaid rent; it was never money
   c.debt = 0; c.debtInt = 0; c.bkUntil = S.day + BK_DAYS; c.bks++; S.bankruptcies++;
 }
@@ -843,6 +866,53 @@ function debtDay(essDay) {
     if (owes(c) <= 0) continue;
     const yearInc = c.inc / INC_DAYS * 365;
     if (S.day - c.debtSince >= 30 && (owes(c) > yearInc || S.day - c.debtLowDay >= 365) && !homesOf(c).some(h => h.id !== c.home)) fileBankruptcy(c, essDay);
+  }
+}
+/* ---- Business loans ----
+   A founder borrows what they can't pay of the startup cost (see "7. Startups"). The loan is theirs, not the business's
+   (personally guaranteed, like most small-business loans): monthly payments over BL_MONTHS from their own cash and savings.
+   Three missed payments, or the business closing with money still owed, and the rest becomes their debt (c.debt), collected
+   and wiped in bankruptcy like any other; that's a default. Savings = vault + mortgages + debt principal + business loans. */
+const annuity = (amt, ratePct, n) => { const r = ratePct / 1200; return r === 0 ? Math.ceil(amt / n) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -n))); };
+const bizLoanOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.bal : 0), 0);
+const bizPayOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0);
+function bizDefaultRate(g) {                                           // expected defaults per loan-year in industry g
+  const x = S.bb, E = x.exp.reduce((a, b) => a + b, 0), D = x.def.reduce((a, b) => a + b, 0);
+  const pooled = (D + BL_PRIOR_DR * BL_PW) / (E + BL_PW);
+  return (x.def[g] + pooled * BL_IW) / (x.exp[g] + BL_IW);
+}
+const bizLGD = () => Math.min(1, (S.bb.wo + BL_PRIOR_LGD * BL_LW) / (S.bb.n + BL_LW));   // share of a default it ends up writing off
+const bizPremium = g => Math.min(BL_PREM_MAX, BL_MARGIN + 100 * bizDefaultRate(g) * bizLGD());
+const bizRate = g => Math.round((S.rate + bizPremium(g)) * 100) / 100;
+const STARTABLE = IND.map((g, k) => k).filter(k => k !== BANK);
+const bizRateAvg = () => STARTABLE.reduce((a, g) => a + bizRate(g), 0) / STARTABLE.length;
+function bizDefault(l) {
+  const c = S.cit[l.ci];
+  if (l.bal > 0) { addDebt(c, l.bal); c.debtBiz += l.bal; c.bizDefAmt += l.bal; S.bb.def[l.g]++; S.bb.n++; S.bizDefaults++; l.defBal = l.bal; }
+  endBizLoan(l);
+}
+function endBizLoan(l) { l.bal = 0; l.closed = true; l.end = S.day; const f = S.firms[l.f]; if (f.loan === l.id) f.loan = null; }
+function callBizLoan(l, essDay) {                                      // the bank wants it all now: savings above a month of costs, then debt
+  const c = S.cit[l.ci], bank = S.firms[S.bank];
+  const x = Math.max(0, Math.min(l.bal, c.cash + Math.min(c.dep, bank.res) - 30 * essDay - housingCost(c)));
+  if (x > 0 && payOut(c, x)) { bank.res += x; l.bal -= x; }
+  if (l.bal > 0) bizDefault(l); else endBizLoan(l);
+}
+function bizLoanDay() {
+  const bank = S.firms[S.bank], x = S.bb;
+  for (let g = 0; g < NG; g++) { x.exp[g] *= BL_KEEP; x.def[g] *= BL_KEEP; }
+  x.n *= BL_KEEP; x.wo *= BL_KEEP;
+  for (const l of S.bl) {
+    if (l.closed) continue;
+    x.exp[l.g] += 1 / 365;
+    if (l.due !== S.day) continue;
+    l.due += 30;
+    const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
+    if (payOut(S.cit[l.ci], pay)) {
+      addOut(pay);
+      bank.cash += Math.min(pay, int); bank.res += pay - Math.min(pay, int); l.bal -= pay - Math.min(pay, int); l.missed = 0;
+      if (l.bal <= 0) endBizLoan(l);
+    } else if (++l.missed >= 3) bizDefault(l);
   }
 }
 function transfer(h, buyerCi, price, loanAmt, moveIn) {
@@ -983,7 +1053,7 @@ function housingDay(essDay) {
         const own = Math.min(price, avail - cushion);
         if (own < price * P.downPct / 100) return null;
         const loan = price - Math.max(0, own), pay = loan > 0 ? mortgagePay(loan, rate) : 0;
-        if (loan > 0 && (noLoan || pay > DTI * monthlyInc(c) || (!anyRes && bank.res - loan < RESERVE * D()))) return null;
+        if (loan > 0 && (noLoan || pay + bizPayOf(c) > DTI * monthlyInc(c) || (!anyRes && bank.res - loan < RESERVE * D()))) return null;
         if (pay + cents(indPrice(REP)) > curRent * BUY_VS_RENT) return null;
         return loan;
       };
@@ -1010,7 +1080,7 @@ function housingDay(essDay) {
       const own = Math.min(price, avail - (b.moveIn ? 30 : 60) * essDay);
       const loan = price - Math.max(0, own);
       if (own < (b.moveIn ? price * P.downPct / 100 : price) || bank.res < loan || c.cash + loan + Math.min(c.dep, bank.res - loan) < price) continue;
-      if (loan > 0 && (c.bkUntil > S.day || mortgagePay(loan, S.rate) > DTI * monthlyInc(c))) continue;
+      if (loan > 0 && (c.bkUntil > S.day || mortgagePay(loan, S.rate) + bizPayOf(c) > DTI * monthlyInc(c))) continue;
       transfer(h, b.i, price, loan, b.moveIn); break;
     }
   }
@@ -1043,8 +1113,8 @@ function housingDay(essDay) {
     f.crew = f.short ? Math.ceil(crew / builders.length) : 0;
     f.slow = !tight || liveHouses().some(h => h.ownerF === f.id && h.sale && S.day - h.sale.since > 30);
   }
-  // Bank: one worker per 20 open loans, plus one.
-  const nLoans = S.loans.filter(l => !l.closed).length, bw = S.cit.filter(c => c.job === bank.id).length;
+  // Bank: one worker per 20 open loans (mortgages and business loans), plus one.
+  const nLoans = S.loans.filter(l => !l.closed).length + S.bl.filter(l => !l.closed).length, bw = S.cit.filter(c => c.job === bank.id).length;
   bank.short = Math.max(0, 1 + Math.floor(nLoans / 20) - bw); bank.stock = 0;
   bankRateDay(rationed); bank.price = S.rate;
 }
@@ -1293,6 +1363,39 @@ function stockDay(essDay) {
   for (const f of open) { if (f.spPrev > 0) f.mom = (1 - 1 / MOM_DAYS) * f.mom + Math.log(f.sp / f.spPrev) / MOM_DAYS; f.spPrev = f.sp; f.shPrev = f.shares; }
 }
 
+// What opening a business in industry g would cost citizen c and whether the bank would lend the
+// rest (see "7. Startups"). avgWage: the average weekly wage today (cents). null if no builder is open.
+function startupTerms(c, g, avgWage, essDay) {
+  const staff = f => S.cit.filter(x => x.job === f.id).length;
+  const builder = openFirms(B).map(f => [f, staff(f)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id)[0]?.[0];
+  if (!builder) return null;
+  const cost = Math.round(IND[g].capWk * avgWage * params.startCostX), bank = S.firms[S.bank];
+  const D = S.cit.reduce((a, x) => a + x.dep, 0);
+  let ws = 0, wn = 0; for (const f of openFirms(g)) if (f.weeklyWage != null) { const n = staff(f); ws += f.weeklyWage * n; wn += n; }
+  const earnMonth = (wn ? ws / wn : avgWage) * 30 / 7, rate = bizRate(g);   // what a worker there makes a month
+  const own = Math.max(0, Math.min(cost, c.cash + Math.min(c.dep, bank.res) - 30 * essDay - housingCost(c)));
+  const loan = cost - own, fromDep = Math.max(0, own - c.cash), pay = loan > 0 ? annuity(loan, rate, BL_MONTHS) : 0;
+  const ok = loan === 0 || !(c.bkUntil > S.day || owes(c) > 0 || bizLoanOf(c) > 0 || own < BL_DOWN * cost || pay > BL_DTI * earnMonth
+    || bank.res - fromDep - loan < RESERVE * (D - fromDep));
+  return { builder, cost, own, loan, rate, pay, ok };
+}
+function foundBusiness(c, g, t) {
+  const bank = S.firms[S.bank];
+  const cheapest = Math.min(...openFirms(g).map(f => f.price));       // undercut the cheapest to win customers
+  const fi = addFirm(newFirm(g, `${c.name}'s ${IND[g].ind}`, cheapest * UNDERCUT, c.id, S.day));
+  const f = S.firms[fi];
+  f.owners = [{ ci: c.id - 1, shares: f.shares }]; c.hold.push({ f: fi, shares: f.shares });
+  if (!payOut(c, t.own)) throw new Error("founder short");
+  if (t.loan > 0) {
+    const l = { id: S.bl.length, f: fi, g, ci: c.id - 1, bal: t.loan, amt: t.loan, rate: t.rate, pay: t.pay, due: S.day + 30, missed: 0, closed: false, start: S.day };
+    S.bl.push(l); f.loan = l.id; bank.res -= t.loan; S.bizLent += t.loan;   // lent straight to the builder
+  }
+  t.builder.cash += t.cost; t.builder.totalSales += t.cost; t.builder.fit += t.cost; S.startCosts += t.cost;   // premises and equipment
+  f.cost = t.cost; f.sp = Math.max(1, Math.round(t.cost / f.shares));   // first share price: what went into it
+  if (c.job >= 0) c.switches++;
+  c.job = fi; c.lowDays = 0; c.founded++; S.startups++;
+  return f;
+}
 function tick() {
   const rng = S.rng, P = params; S.day++;
   // 1. Wants grow; some people fall sick.
@@ -1415,8 +1518,10 @@ function tick() {
       // Cash raised by selling new shares (f.fund) isn't paid out as dividends: it goes to
       // wages over FUND_PAYDAYS paydays, so a growing business can outbid others for workers.
       const base = f.cash - f.fund, draw = Math.min(f.fund, Math.ceil(f.fund / FUND_PAYDAYS));
-      const payout = f.g === B ? Math.floor(Math.min(base * (1 - P.buffer / 100), staff.reduce((a, c) => a + S.mkt.price * IND[B].per * eff(c, B), 0) * P.payday))
+      // Startup fit-outs (f.fit) are paid out with the next payday, like any other business's sales.
+      const payout = f.g === B ? Math.floor(Math.min(base * (1 - P.buffer / 100), staff.reduce((a, c) => a + S.mkt.price * IND[B].per * eff(c, B), 0) * P.payday + f.fit))
         : Math.floor(base * (1 - P.buffer / 100));
+      f.fit = 0;
       const div = Math.floor(payout * P.ownerCut / 100), wages = payout - div + draw;
       f.fund -= draw;
       payOwners(f, div);
@@ -1431,6 +1536,7 @@ function tick() {
     }
   }
   debtDay(essDay);
+  bizLoanDay();
   // 5b. Stock market: one call auction per business.
   stockDay(essDay);
   // 6. Job market. Some workers look at one other industry and apply to its best-paying
@@ -1457,8 +1563,16 @@ function tick() {
   // A builder with its full crew isn't hiring, so job seekers try the next-best opening instead.
   const hiring = S.firms.filter(f => !f.closed && (counts[f.id] === 0 || (f.g === B ? (f.crew || 0) > counts[f.id] : f.short > 0)));
   const apps = S.firms.map(() => []);
+  // A founder gives their own business a year (FOUNDER_DAYS) before looking around, then counts their dividends too.
+  const mineOf = c => {
+    const f = S.firms[c.job];
+    if (f.founder !== c.id) return expected(c, f);
+    if (S.day - f.founded < FOUNDER_DAYS) return Infinity;
+    const h = holdOf(c, f), w = expected(c, f);
+    return w == null ? null : w + (h ? divYear(f) * h.shares * 7 / 365 : 0);
+  };
   if (hiring.length) for (const c of S.cit) {
-    const mine = c.job < 0 ? 0 : expected(c, S.firms[c.job]);
+    const mine = c.job < 0 ? 0 : mineOf(c);
     let best = null, bestPay = 0;
     for (const f of hiring) { if (f.id === c.job) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
     const gap = rng() < P.switchRate / 100 ? 1 : SWITCH_GAP;
@@ -1477,7 +1591,10 @@ function tick() {
   }
   // 7. Startups. Someone who has earned little for a while (unemployed, or under half the
   //    average wage) can open their own business in an industry that's turning shoppers
-  //    away, without being hired. They put in the startup cost from savings, own all of it, and start at the industry's price.
+  //    away, without being hired. It costs IND[g].capWk weeks of the average wage (premises and
+  //    equipment), paid to the builders as a sale. They pay what they can from cash and savings,
+  //    keeping a month of costs, and borrow the rest from the bank if it will lend (see bizLoanDay).
+  //    They own all of it and start just under the industry's cheapest price.
   //    At most one a day, and at most MAX_FIRMS businesses per industry.
   for (const x of counts.keys()) counts[x] = 0;
   for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
@@ -1493,21 +1610,15 @@ function tick() {
     // ENTRY_PAY× the average wage (high prices = high profits). Pick the best-paying one.
     const turned = IND.map((_, g) => openFirms(g).reduce((a, f) => a + f.short, 0));
     const topPay = IND.map((_, g) => Math.max(0, ...openFirms(g).map(f => f.weeklyWage || 0)));
-    const candidates = S.cit.filter(c => c.lowDays >= P.startupDays && c.cash >= P.startCost * 100).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
-    const c = candidates[0];
-    if (c) {
-      let g = -1;
-      for (let x = 0; x < NG; x++) if (x !== BANK && (turned[x] > 0 || topPay[x] > avgWage * ENTRY_PAY) && openFirms(x).length < MAX_FIRMS && (g < 0 || topPay[x] > topPay[g])) g = x;
-      if (g >= 0) {
-        const cheapest = Math.min(...openFirms(g).map(f => f.price));   // undercut the cheapest to win customers
-        const fi = addFirm(newFirm(g, `${c.name}'s ${IND[g].ind}`, cheapest * UNDERCUT, c.id, S.day));
-        const f = S.firms[fi];
-        f.owners = [{ ci: c.id - 1, shares: f.shares }]; c.hold.push({ f: fi, shares: f.shares });
-        c.cash -= P.startCost * 100; f.cash += P.startCost * 100;   // their savings become its starting cash
-        f.sp = Math.max(1, Math.round(P.startCost * 100 / f.shares));   // first share price: what the founder put in
-        if (c.job >= 0) c.switches++;
-        c.job = fi; c.lowDays = 0; c.founded++; S.startups++;
-      }
+    // Not while running a business of their own (a founder's low early pay doesn't send them off to open another).
+    const candidates = S.cit.filter(c => c.lowDays >= P.startupDays && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
+    let g = -1;
+    if (candidates.length) for (let x = 0; x < NG; x++) if (x !== BANK && (turned[x] > 0 || topPay[x] > avgWage * ENTRY_PAY) && openFirms(x).length < MAX_FIRMS && (g < 0 || topPay[x] > topPay[g])) g = x;
+    if (g >= 0) for (const c of candidates) {
+      const t = startupTerms(c, g, avgWage, essDay);
+      if (!t) break;                                                   // no builder to fit out the premises
+      if (!t.ok) { S.blRejected++; continue; }
+      foundBusiness(c, g, t); break;
     }
   }
   // 8. Closing: a business with nobody working closes if its industry has another open one.
@@ -1515,6 +1626,7 @@ function tick() {
   for (const f of S.firms) {
     if (f.closed || S.cit.some(c => c.job === f.id) || openFirms(f.g).length < 2) continue;
     if (f.cash > 0) payOwners(f, f.cash);
+    if (f.loan != null) callBizLoan(S.bl[f.loan], essDay);            // closed with the loan unpaid: they pay what they can, the rest is their debt
     for (const h of S.houses) if (h.ownerF === f.id) { h.ownerF = -1; h.ownerC = f.owners[0].ci; }
     f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
     for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
@@ -1533,8 +1645,8 @@ function shareBook(c) { let v = 0; for (const h of c.hold) v += bookPS(S.firms[h
 function shareValue(c) { return stocksOf(c); }
 function homeValue(c) { return homesOf(c).reduce((a, h) => a + houseValue(h), 0); }
 // Money they hold or are owed (cash, savings, shares at book value, unpaid rent owed to them) minus what they owe
-// (mortgages, leftover debt, unpaid rent to a past landlord). Rent claims cancel out across citizens.
-function finWorth(c) { return c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - c.debt - c.rentDebt; }
+// (mortgages, business loans, leftover debt, unpaid rent to a past landlord). Rent claims cancel out across citizens.
+function finWorth(c) { return c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - bizLoanOf(c) - c.debt - c.rentDebt; }
 function netWorth(c) { return finWorth(c) - shareBook(c) + shareValue(c) + homeValue(c); }   // shares at market price
 const stakePct = (f, n) => { const p = n / f.shares * 100; return p >= 10 ? Math.round(p) : +p.toFixed(1); };
 function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares / S.firms[b.f].shares - a.shares / S.firms[a.f].shares).map(h => `${S.firms[h.f].name} ${stakePct(S.firms[h.f], h.shares)}%`).join(", ") : null; }
@@ -1581,6 +1693,7 @@ function recordHistory() {
   h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
   h.netWorth.push(S.cit.reduce((a, c) => a + netWorth(c), 0));   // all citizens' market-value net worth, in cents
   h.bmPay.push(S.bmP); h.bmHead.push(S.bmH); S.bmP = 0; S.bmH = 0;
+  h.rate.push(S.rate); h.bizRate.push(bizRateAvg());                   // %/yr on new mortgages; average business-loan offer
   recordCpi(h);
   recordBigMac(h);
 }
@@ -2133,6 +2246,44 @@ cvBigMac.addEventListener("mousemove", e => {
 });
 cvBigMac.addEventListener("mouseleave", () => { ui.hoverBigMac = null; hideChartTip(); drawBigMac(); });
 
+/* ---- Mortgage rate and the average business-loan offer, %/yr ---- */
+const cvRate = document.getElementById("cvRate");
+let rateGeom = null;
+function drawRate() {
+  const { ctx, w, h } = prep(cvRate);
+  const m = S.hist.rate, b = S.hist.bizRate, len = m.length, [i0, i1] = rangeIdx(len);
+  const area = { x0: 36, x1: w - 40, y0: 6, y1: h - 16 };
+  let mx = 0;
+  for (let i = i0; i <= i1; i++) mx = Math.max(mx, m[i] || 0, b[i] || 0);
+  const py = yAxis(ctx, area, 0, Math.max(1, mx * 1.08), t => `${+t.toFixed(1)}%`, 3);
+  const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
+  ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  line(ctx, b, i0, i1, px, py, COL.s2);
+  line(ctx, m, i0, i1, px, py, COL.s1);
+  ctx.textAlign = "left"; ctx.fillStyle = COL.text;
+  if (b[i1] != null) ctx.fillText(`${b[i1].toFixed(1)}%`, area.x1 + 6, py(b[i1]));
+  if (m[i1] != null && (b[i1] == null || Math.abs(py(m[i1]) - py(b[i1])) >= 11)) ctx.fillText(`${m[i1].toFixed(1)}%`, area.x1 + 6, py(m[i1]));
+  const d = ui.hoverRate;
+  if (d != null && d >= i0 && d <= i1 && m[d] != null) {
+    const hx = Math.round(px(d)) + .5;
+    ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+    for (const [v, col] of [[b[d], COL.s2], [m[d], COL.s1]]) if (v != null) {
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(v), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(v), 4, 0, 7); ctx.fill();
+    }
+  }
+  rateGeom = { area, i0, i1 };
+}
+cvRate.addEventListener("mousemove", e => {
+  if (!rateGeom) return;
+  const r = cvRate.getBoundingClientRect(), a = rateGeom.area;
+  const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
+  const d = Math.round(rateGeom.i0 + f * (rateGeom.i1 - rateGeom.i0)), v = S.hist.rate[d], bv = S.hist.bizRate[d]; ui.hoverRate = d;
+  if (v == null) hideChartTip(); else showChartTip(`Day ${d}: <b>${v.toFixed(2)}%/yr</b> on new mortgages` + (bv == null ? "" : `<br><span class="sw" style="background:${COL.s2}"></span>Business loans: ${bv.toFixed(2)}%/yr on average`), e.clientX, e.clientY);
+  drawRate();
+});
+cvRate.addEventListener("mouseleave", () => { ui.hoverRate = null; hideChartTip(); drawRate(); });
+
 /* ---- Histogram: citizens by cash ---- */
 /* ---- Richest 5 citizens by net worth ---- */
 const cvHist = document.getElementById("cvHist");
@@ -2498,12 +2649,14 @@ const tInd = new DataTable({
     { id: "ind",     label: "Industry",            type: "text", w: 100, get: r => r.g.ind, tip: "The part of the economy it's in. Shoppers buy from the cheapest business in an industry that has stock." },
     { id: "good",    label: "Makes",               type: "text", w: 108, get: r => r.g.good, tip: "The good it produces and sells to citizens." },
     { id: "kind",    label: "Kind",                type: "text", w: 82,  get: r => r.g.kind, tip: "How much citizens prioritize it. Essentials come first; extras are bought only if cash is left for essentials until payday." },
-    { id: "price",   label: "Price",               type: "num",  w: 86,  get: r => r.f.price, fmt: (v, r) => r.f.g === BANK ? v + "%/yr" : fmtUSD(v), tip: "This business's price for one unit today. Builders sell homes at market value; the bank's price is its rate on new mortgages, which it sets itself for the most profit." },
+    { id: "price",   label: "Price",               type: "num",  w: 86,  get: r => r.f.price, fmt: (v, r) => r.f.g === BANK ? v + "%/yr" : fmtUSD(v), tip: "This business's price for one unit today. Builders sell homes at market value; the bank's price is its rate on new mortgages, which it sets itself for the most profit (business loans cost that plus a risk premium)." },
     { id: "pvi",     label: "Price vs industry",   type: "num",  w: 74,  get: r => (r.f.price / indPrice(r.f.g) - 1) * 100, fmt: v => fmtPct(v), neg: v => v < 0, tip: "How far its price is from its industry's average today. Cheapest sells first." },
     { id: "workers", label: "Workers",             type: "num",  w: 70,  get: r => bizCount(r.f), drill: r => showWorkersOf(r.i), tip: "Citizens working here today. Click a number to see who they are." },
     { id: "wage",    label: "Weekly wage per worker", type: "num", w: 84, get: r => r.f.weeklyWage == null ? null : r.f.weeklyWage / 100, fmt: v => fmtUSD(v), tip: "Last payday's wages divided by the workers, scaled to a 7-day week. Blank until its first payday." },
     { id: "founded", label: "Opened on day",       type: "num",  w: 66,  get: r => r.f.founded, tip: "Day it opened. Founding businesses opened on day 0." },
     { id: "founder", label: "Founder",             type: "text", w: 90,  get: r => r.f.founder ? S.cit[r.f.founder - 1].name : null, tip: "Who started it. Blank for founding businesses." },
+    { id: "cost",    label: "Startup cost",        type: "num",  w: 80,  get: r => r.f.founder ? r.f.cost / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What opening it cost (premises and equipment), paid to the builders: weeks of the average wage at the time, more for clinics, schools, factories and utilities, less for repair shops and restaurants. Blank for founding businesses." },
+    { id: "bloan",   label: "Loan owed",           type: "num",  w: 80,  get: r => r.f.g === BANK ? bizLoanTotal() / 100 : r.f.loan != null ? S.bl[r.f.loan].bal / 100 : null, fmt: (v, r) => fmtUSD(v, 0) + (r.f.g !== BANK && r.f.loan != null ? ` · ${S.bl[r.f.loan].rate.toFixed(1)}%` : ""), tip: "What the founder still owes the bank on the loan that paid for opening it, and its yearly rate. The bank's row: all business loans it has out. If a business closes owing, the rest becomes the founder's debt." },
     { id: "stock",   label: "Stock",               type: "num",  w: 60,  get: r => Math.floor(r.f.stock), fmt: v => fmtNum(v), tip: "Units made but not yet sold." },
     { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Power is sold by the day, so it counts as a service. Clothing and household goods barely spoil." },
     { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: the sum of each worker's productivity × output per worker." },
@@ -2547,6 +2700,7 @@ const tCit = new DataTable({
     { id: "cash",     label: "Cash",           type: "num",  w: 78,  get: c => c.cash / 100, fmt: v => fmtUSD(v), tip: "Money in their pocket right now. About a month of living costs; the rest goes in the bank." },
     { id: "dep",      label: "Savings",        type: "num",  w: 82,  get: c => c.dep / 100, fmt: v => fmtUSD(v), tip: "Money in the bank, earning the savings rate." },
     { id: "debt",     label: "Mortgage left",  type: "num",  w: 84,  get: c => loanOf(c) ? loanOf(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What they still owe the bank on their homes. Blank if nothing." },
+    { id: "bizLoan",  label: "Business loan",  type: "num",  w: 80,  get: c => bizLoanOf(c) ? bizLoanOf(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What they still owe the bank on a loan to open their own business. They repay it monthly over 7 years from their own pay and savings. Blank if none." },
     { id: "owedDebt", label: "Debt",           type: "num",  w: 76,  get: c => owes(c) > 0 ? owes(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Owed to the bank after losing a home that sold for less than its mortgage (plus interest), and rent left unpaid when evicted (owed to that landlord). Part of each paycheck and spare savings goes to it. Blank if none." },
     { id: "bkUntil",  label: "Bankrupt until day", type: "num", w: 80, get: c => c.bkUntil > S.day ? c.bkUntil : null, fmt: v => fmtNum(v), tip: "They went bankrupt: debt wiped, but no mortgage until this day (7 years after filing). Blank if not." },
     { id: "hval",     label: "Homes value",    type: "num",  w: 86,  get: c => homesOf(c).length ? homeValue(c) / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Market value of the homes they own." },
@@ -2722,7 +2876,7 @@ function renderDetail() {
   const hm = c.home >= 0 ? S.houses[c.home] : null;
   document.getElementById("dSub").textContent = `Citizen #${c.id} · ` + (c.job < 0 ? `unemployed for ${c.idleDays} days` : `works at ${S.firms[c.job].name}`) + (hm ? ` · ${homeStatus(c) === "Owns" ? "owns" : "rents"} ${address(hm)}` : " · homeless") + (c.hold.length ? ` · owns ${ownsText(c)}` : "") + (c.bkUntil > S.day ? ` · bankrupt, no mortgage until day ${fmtNum(c.bkUntil)}` : "");
   const stats = [["Cash", fmtC(c.cash)], ["Savings", fmtC(c.dep)], ["Net worth", fmtC(netWorth(c), 0)],
-    ["Shares value", c.hold.length ? fmtC(shareValue(c), 0) : DASH, "At today's share prices."], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH], ["Debt", owes(c) > 0 ? fmtC(owes(c), 0) + (c.rentDebt > 0 ? (c.debt > 0 ? ` · ${fmtC(c.rentDebt, 0)} rent` : " rent") : "") : c.rentClaim > 0 ? `Owed ${fmtC(c.rentClaim, 0)} rent` : DASH],
+    ["Shares value", c.hold.length ? fmtC(shareValue(c), 0) : DASH, "At today's share prices."], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH], ["Business loan", bizLoanOf(c) ? fmtC(bizLoanOf(c), 0) : DASH], ["Debt", owes(c) > 0 ? fmtC(owes(c), 0) + (c.rentDebt > 0 ? (c.debt > 0 ? ` · ${fmtC(c.rentDebt, 0)} rent` : " rent") : "") : c.rentClaim > 0 ? `Owed ${fmtC(c.rentClaim, 0)} rent` : DASH],
     ["Last paycheck", fmtC(c.lastPay)], [homeStatus(c) === "Rents" ? "Rent per month" : "Mortgage per month", hm ? fmtC(housingCost(c), 0) : DASH], ["Productivity", prodShown(c).toFixed(2) + "×", prodTip(c)],
     ["Last dividend", fmtC(c.lastDiv)], ["Wellbeing", fmtNum(c.wb)]];
   document.getElementById("dStats").innerHTML = stats.map(([k, v, t]) => `<div><div class="k"${t ? ` data-tip="${esc(t)}"` : ""}>${k}</div><div class="v">${v}</div></div>`).join("");
@@ -2756,12 +2910,12 @@ function renderTiles() {
   set("day", fmtNum(S.day)); set("cc", fmtC(h.citCash[i], 0)); set("fc", fmtC(h.firmCash[i], 0));
   set("un", fmtNum(h.unemp[i])); set("nb", fmtNum(h.firms[i])); set("wb", fmtNum(h.wb[i])); set("gini", h.gini[i].toFixed(2));
   set("own", h.own[i] + "%"); { const f = inflation(i); set("infl", f == null ? DASH : fmtPct(f, 1)); } set("hl", fmtNum(h.homeless[i])); set("bk", fmtNum(S.bankruptcies));
-  { const el = document.getElementById("tile-own").parentNode, t = TILES.find(x => x[0] === "own")[2] + ` The bank's rate on new mortgages today: ${S.rate.toFixed(2)}%/yr (it sets it for the most profit).`; if (el.dataset.tip !== t) el.dataset.tip = t; }
+  { const el = document.getElementById("tile-own").parentNode, t = TILES.find(x => x[0] === "own")[2] + ` The bank's rate on new mortgages today: ${S.rate.toFixed(2)}%/yr (it sets it for the most profit). Business loans: ${bizRateAvg().toFixed(2)}%/yr on average (mortgage rate + its risk premium), ${fmtC(bizLoanTotal(), 0)} owed on ${S.bl.filter(l => !l.closed).length} loans; ${S.bizDefaults} have closed owing.`; if (el.dataset.tip !== t) el.dataset.tip = t; }
 }
 
 let dirty = true, lastTable = 0;
 function renderAll(forceTables) {
-  renderTiles(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawHist(); drawWorkers(); drawWages();
+  renderTiles(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawRate(); drawHist(); drawWorkers(); drawWages();
   const now = performance.now();
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }
@@ -2880,12 +3034,17 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // Borrowers are tried in order of how far the loan exceeds their cash, savings and shares (per
   // unit of income) until one files: whether a given one can pay it off depends on the path.
   let debtSeen = false, negSeen = false, debtOk = true, bkDay = null, bc;
-  for (let k = 0; k < 4 && bkDay == null; k++) {
+  for (let k = 0; k < 8 && bkDay == null; k++) {
   params.coldStart = true; reset(7); for (let d = 0; d < 600; d++) tick();
   const short = l => (l.bal - S.cit[l.ci].cash - S.cit[l.ci].dep - stocksOf(S.cit[l.ci])) / (S.cit[l.ci].inc + 1);
   const l0 = S.loans.filter(l => !l.closed && homesOf(S.cit[l.ci]).length === 1).sort((a, b) => short(b) - short(a))[k];
   if (!l0) break;
   bc = S.cit[l0.ci]; S.houses[l0.h].cond = 0.001; debtSeen = false; negSeen = false;
+  if (k >= 4) {                                                       // nobody filed: hand the next one's cash, savings and shares to someone else
+    const to = S.cit.find(x => x !== bc && !owes(x)); to.cash += bc.cash; to.dep += bc.dep; bc.cash = 0; bc.dep = 0;
+    for (const hd of bc.hold.splice(0)) { const f = S.firms[hd.f], o = f.owners.find(x => x.ci === bc.id - 1), t = holdOf(to, f);
+      f.owners = f.owners.filter(x => x !== o); if (t) { t.shares += hd.shares; f.owners.find(x => x.ci === to.id - 1).shares += hd.shares; } else { to.hold.push({ f: hd.f, shares: hd.shares }); f.owners.push({ ci: to.id - 1, shares: hd.shares }); } }
+  }
   for (let d = 0; d < 800; d++) {
     tick();
     const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
@@ -2901,6 +3060,46 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.bankruptcyResets = bkDay != null && !!bc && bc.debt === 0 && bc.debtInt === 0 && bc.bkUntil === bkDay + BK_DAYS && S.bankruptcies >= 1;
   out.noMortgageAfterBankruptcy = !!bc && !S.loans.some(l => l.ci === bc.id - 1 && l.start >= (bkDay ?? Infinity));
   params.coldStart = false;
+  // Startups and business loans: a founder with savings pays the startup cost to the builders; one
+  // without gets a loan at the mortgage rate + the premium; closing with the loan unpaid turns the
+  // rest into the founder's debt. Money is conserved throughout.
+  { reset(7); for (let d = 0; d < 200; d++) tick();
+    const money = () => S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
+    const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+    let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
+    const avgWage = ws / wn, ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * N_CIT;
+    // 1. Self-funded: the richest citizen opens a repair shop.
+    const rich = S.cit.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
+    const t1 = startupTerms(rich, REP, avgWage, essDay), b1 = t1.builder, bc0 = b1.cash, w0 = rich.cash + rich.dep, nbl0 = S.bl.length;
+    const f1 = foundBusiness(rich, REP, t1);
+    out.startupPaysBuilders = t1.cost > 0 && t1.loan === 0 && b1.cash - bc0 === t1.cost && b1.fit >= t1.cost && w0 - rich.cash - rich.dep === t1.cost && f1.cost === t1.cost && f1.loan == null && S.bl.length === nbl0 && ok();
+    out.startupCostScales = startupTerms(rich, H, avgWage, essDay).cost > 5 * t1.cost;   // a clinic costs far more than a repair shop
+    // 2. A founder with no savings (their money handed to the richest, so none is lost) gets a loan.
+    const poor = S.cit.filter(c => c !== rich && owes(c) === 0 && !(c.bkUntil > S.day) && bizLoanOf(c) === 0 && c.job >= 0 && S.firms[c.job].founder !== c.id)[0];
+    const g2 = [7, 4, 0].find(g => openFirms(g).length < MAX_FIRMS) ?? 0;
+    const keep = 30 * essDay + housingCost(poor) + Math.round(0.15 * IND[g2].capWk * avgWage * params.startCostX);   // enough for the 10% down payment, not the rest
+    if (poor.cash + poor.dep > keep) { const x = Math.min(poor.dep, poor.cash + poor.dep - keep); poor.dep -= x; rich.dep += x; const y = Math.max(0, poor.cash - (keep - poor.dep)); poor.cash -= y; rich.cash += y; }
+    const t2 = startupTerms(poor, g2, avgWage, essDay), vault0 = S.firms[S.bank].res, fromDep = Math.max(0, t2.own - poor.cash);
+    const f2 = t2.ok ? foundBusiness(poor, g2, t2) : null, l2 = f2 && f2.loan != null ? S.bl[f2.loan] : null;
+    out.startupGetsLoan = !!l2 && l2.amt === t2.loan && t2.loan > 0 && t2.own > 0 && l2.rate === bizRate(g2) && l2.rate >= S.rate + BL_MARGIN - 0.01 && l2.pay === annuity(l2.amt, l2.rate, BL_MONTHS)
+      && vault0 - S.firms[S.bank].res === t2.loan + fromDep && bizLoanOf(poor) === t2.loan && ok();
+    out.bizLoan = l2 ? { cost$: Math.round(t2.cost / 100), own$: Math.round(t2.own / 100), loan$: Math.round(t2.loan / 100), rate: l2.rate, mortgage: S.rate, pay$: Math.round(l2.pay / 100) } : null;
+    // 3. The founder takes another job and has nothing to pay with: the business closes, the rest becomes their debt.
+    let defaulted = false;
+    if (l2) {
+      for (let d = 0; d < 65; d++) tick();                            // two payments in
+      const other = openFirms(g2).find(f => f !== f2) || openFirms().find(f => f !== f2 && f.g !== BANK);
+      for (const c of S.cit) if (c.job === f2.id) c.job = other.id;
+      const xc = poor.cash, xd = poor.dep; poor.cash = 0; poor.dep = 0; rich.cash += xc; rich.dep += xd;
+      rich.cash += f2.cash; f2.cash = 0; f2.short = 0; f2.fund = 0;    // nothing left to attract a new worker
+      const bal = l2.bal, debt0 = poor.debt, def0 = S.bizDefaults;
+      tick();
+      defaulted = f2.closed && l2.closed && l2.defBal > 0 && l2.defBal <= bal && poor.debt >= debt0 + l2.defBal && poor.debtBiz > 0 && S.bizDefaults === def0 + 1 && bizLoanOf(poor) === 0 && ok();
+      out.bizDefault = { left$: Math.round(bal / 100), debt$: Math.round(poor.debt / 100), premiumAfter: +bizPremium(g2).toFixed(2) };
+    }
+    out.closedLoanBecomesDebt = defaulted;
+    let ok3 = true; for (let d = 0; d < 400; d++) { tick(); if (!ok()) ok3 = false; }
+    out.bizLoanMoneyConserved = ok3; }
   // Unpaid rent: evict two tenants who are behind. A owes a month and pays it off to the landlord
   // out of paychecks; B owes two years' income and goes bankrupt, which wipes the landlord's claim.
   reset(7); for (let d = 0; d < 400; d++) tick();
@@ -2933,7 +3132,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // Bankruptcy sells shares on the market: give a shareholder a big unpaid-rent debt and file.
   // Pinned to the start from scratch (calibrated: the biggest holder's stakes are too large for anyone to absorb in one go).
   params.coldStart = true; reset(7); for (let d = 0; d < 600; d++) tick();
-  { const c = S.cit.filter(c => c.hold.length && !owes(c)).sort((a, b) => stocksOf(b) - stocksOf(a))[0], ll = S.cit.find(x => x !== c);
+  { const c = S.cit.filter(c => c.hold.length && !owes(c) && !c.hold.some(h => S.firms[h.f].founder === c.id)).sort((a, b) => stocksOf(b) - stocksOf(a))[0], ll = S.cit.find(x => x !== c);
     const n0 = c.hold.length, forced0 = S.soldBy.forced || 0, essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     addRentDebt(c, ll, 2 * stocksOf(c)); fileBankruptcy(c, essDay);
     const sum = S.cit.reduce((s, x) => s + x.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
@@ -2993,15 +3192,18 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.valueSeries = fin(H.homesVal) && fin(H.bizVal);
     out.cpiSeries = H.cpi.length === n && H.cpi[0] === 100 && H.cpi.every(v => Number.isFinite(v) && v > 0) && !!S.cpiQ;
     out.cpiBasket = (() => { const w = cpiWeights(); return !!w && w[B] === undefined && w[BANK] === undefined && Math.abs(Object.values(w).reduce((a, b) => a + b, 0) - 1) < 1e-9 && w.rent > 0; })();
-    setTab("ind"); drawWorth(); drawCpi(); drawBigMac();
+    setTab("ind"); drawWorth(); drawCpi(); drawBigMac(); drawRate();
     const ink = cv => { const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) k++; return k; };
     out.worthChartDrawn = ink(cvWorth) > 200 && worthGeom != null;
     out.cpiChartDrawn = ink(cvCpi) > 200 && cpiGeom != null;
     out.bigMacSeries = H.bigmac.length === n && !!S.cpiQ && H.bigmac.slice(CPI_WIN).every(v => Number.isFinite(v) && v > 0) && H.bigmac.slice(1, CPI_WIN).every(v => v == null || (Number.isFinite(v) && v > 0));
     out.bigMacChartDrawn = ink(cvBigMac) > 200 && bmGeom != null;
+    out.rateSeries = H.rate.length === n && H.bizRate.length === n && H.rate.every(v => Number.isFinite(v) && v >= RATE_MIN && v <= RATE_MAX)
+      && H.bizRate.every((v, i) => Number.isFinite(v) && v >= H.rate[i] + BL_MARGIN - 0.01 && v <= H.rate[i] + BL_PREM_MAX + 0.01) && H.rate.at(-1) === S.rate;
+    out.rateChartDrawn = ink(cvRate) > 200 && rateGeom != null;
     const one = el => !!el && el.scrollWidth <= el.clientWidth + 1 && el.getClientRects().length === 1;
     const ttl = t => [...document.querySelectorAll("#mid-card .sec-h b")].find(b => b.textContent === t);
-    out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)")); out.bigMacTitleFits = one(ttl("Hours to buy the basket"));
+    out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)")); out.bigMacTitleFits = one(ttl("Hours to buy the basket")); out.rateTitleFits = one(ttl("Mortgage rate"));
     out.bigMacRange = { lo: +Math.min(...H.bigmac.filter(v => v != null)).toFixed(1), hi: +Math.max(...H.bigmac.filter(v => v != null)).toFixed(1) };
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
     out.inflationTile = document.getElementById("tile-infl").textContent !== "" && (S.day < 365 || /%$/.test(document.getElementById("tile-infl").textContent));
@@ -3020,7 +3222,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.netWorthEnd$M = +(H.netWorth.at(-1) / 1e8).toFixed(1); }
   // New Businesses columns: headers and cells not clipped.
   { setTab("ind"); tInd.renderHead(); tInd.renderBody(); const bad = [];
-    for (const id of ["sp", "nshares", "mcap", "dy", "issued", "topown"]) {
+    for (const id of ["sp", "nshares", "mcap", "dy", "issued", "topown", "cost", "bloan"]) {
       const th = document.querySelector(`#hostInd th[data-id="${id}"]`); if (!th) { bad.push(id + ":missing"); continue; }
       const lbl = th.querySelector(".lbl"); if (lbl.scrollHeight > lbl.clientHeight + 1 || lbl.scrollWidth > lbl.clientWidth + 1) bad.push(id + ":header");
       for (const tr of document.querySelectorAll("#hostInd tbody tr")) { const td = tr.cells[th.cellIndex]; if (td && td.scrollWidth > td.clientWidth + 1) { bad.push(id + ":cell " + td.textContent); break; } }
