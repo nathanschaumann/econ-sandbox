@@ -261,7 +261,7 @@
           <div class="cv-wrap"><canvas id="cvSave"></canvas></div>
         </div>
         <div class="sec">
-          <div class="sec-h"><b data-tip="Share prices of every open business, weighted by market value (price × shares), starting at 100. New businesses, closings and new shares don't move it. Hover for the day's trades.">Stock index</b></div>
+          <div class="sec-h"><b data-tip="What $100 put into every business on day 0 (weighted by market value) would be worth now, with all dividends reinvested. New businesses, closings and new shares don't move it. Hover for the day's trades.">Stock index</b></div>
           <div class="cv-wrap"><canvas id="cvIndex"></canvas></div>
         </div>
       </div>
@@ -877,7 +877,7 @@ function payOwners(f, amount) {
   let dpaid = 0;
   for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
   for (let r = 0; dpaid < amount; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
-  f.divTotal += amount;
+  f.divTotal += amount; f.dps = (f.dps || 0) + amount / f.shares;   // per share since the index last counted it
   if (amount > 0) f.divLog.push({ day: S.day, ps: amount / f.shares });   // per share, for buyers' trailing yield
   while (f.divLog.length && f.divLog[0].day <= S.day - 365) f.divLog.shift();
 }
@@ -1067,10 +1067,13 @@ function stockDay(essDay) {
     auction(f, bids.get(f.id), a);
     if (issuing && f.shares > sh0) { f.lastIssue = S.day; S.issues++; }
   }
-  // Index: market-cap weighted, chained day to day over businesses open both days, using
-  // yesterday's share counts, so openings, closings and new shares don't move it.
+  // Index: total return, i.e. what $100 put in on day 0 and kept reinvested would be worth.
+  // Market-cap weighted, chained day to day over businesses open both days, using yesterday's
+  // share counts (so openings, closings and new shares don't move it), with dividends paid
+  // since the last count added back in as if reinvested.
   let num = 0, den = 0;
-  for (const f of open) if (f.spPrev > 0) { num += f.shPrev * f.sp; den += f.shPrev * f.spPrev; }
+  for (const f of open) if (f.spPrev > 0) { num += f.shPrev * (f.sp + (f.dps || 0)); den += f.shPrev * f.spPrev; }
+  for (const f of S.firms) f.dps = 0;
   if (den > 0) S.idx *= num / den;
   for (const f of open) { if (f.spPrev > 0) f.mom = (1 - 1 / MOM_DAYS) * f.mom + Math.log(f.sp / f.spPrev) / MOM_DAYS; f.spPrev = f.sp; f.shPrev = f.shares; }
 }
@@ -1694,7 +1697,7 @@ cvSave.addEventListener("mousemove", e => {
 });
 cvSave.addEventListener("mouseleave", () => { ui.hoverSave = null; hideChartTip(); drawSave(); });
 
-/* ---- Stock index: market-cap weighted share prices, 100 at the start ---- */
+/* ---- Stock index: total return (dividends reinvested), market-cap weighted, 100 at the start ---- */
 const cvIndex = document.getElementById("cvIndex");
 let indexGeom = null;
 function drawIndex() {
