@@ -636,7 +636,7 @@ const CAL = {
   // ~58% of people work has to price the same money over less output). Price-like amounts are medians of (amount ÷ that
   // run's CPI level) × the median CPI level, so they fit together.
   price: [4.37, 3.77, 3.26, 5.53, 2.11, 2.94, 3.5, 2.08, 3.97, 3.38, 4.07, 1],     // × each industry's IND price (Construction: the home price)
-  level: 1,                                                                         // all price-like amounts × this
+  level: 0.85,                                                                      // all price-like amounts × this: the level that holds the CPI near 100 over years 1-6 (0.7 rose ~40%, 1.0 fell ~25%), 8 seeds
   rent: 3.48,                                                                       // market rent × START_RENT
   rev: [1047000, 360000, 0, 192000, 142000, 177000, 268000, 113000, 437000, 303000, 278000, 0],   // daily sales per industry per 100 workers, cents (builders and the bank: see below)
   workers: [20, 10, 7, 6, 7, 7, 9, 4, 11, 8, 10, 1],                               // staffing per 100 workers (scaled to the workforce)
@@ -690,7 +690,7 @@ function calibratedStart(seed) {
   const kp = k$ * CAL.level;                                         // price-like amounts
   S = makeState(seed, rng, cit, T, { price: Math.round(IND[B].price * 100 * CAL.price[B] * kp), rent: Math.round(START_RENT * CAL.rent * kp) });
   S.names = names;
-  startFamilies(cit, rng);
+  startFamilies(cit, rng); countDeps();
   const heads = cit.filter(c => c.with < 0 && -c.born / 365 >= ADULT).map(c => c.id - 1), isHd = new Set(heads);
   IND.forEach((g, gi) => { const f = S.firms[addFirm(newFirm(gi, `${g.ind} Co.`, g.price * CAL.price[gi] * kp, null, 0))]; f.age0 = 3650; });
   S.bank = BANK;
@@ -707,14 +707,15 @@ function calibratedStart(seed) {
   const wages = workIdx.map(i => wageOf(cit[i])).sort((a, b) => a - b), medWage = wages[Math.floor(wages.length / 2)];
   const score = cit.map(c => (isMinor(c) ? 0 : c.with >= 0 ? 0.05 * medWage : c.retired ? 1.5 * medWage : c.job === BANK ? medWage : wageOf(c)) * Math.exp(CAL.liqSD * gauss()));
   const byScore = heads.slice().sort((a, b) => score[a] * Math.exp(0.3 * gauss()) - score[b] * Math.exp(0.3 * gauss()) || a - b);
-  // Homes: ~89% of households own, the poorest rent; ~11% of households are landlords (the richest owners), 2-3 homes each; 1-3% sit empty.
-  const hk = heads.length / 100, nRent = Math.round((9 + rng() * 5) * hk), nVac = Math.floor(rng() * 3 * hk), rentals = nRent + nVac;
-  const nLand = Math.min(rentals, Math.round((9 + rng() * 5) * hk));
+  // Homes: ~75% of households own (where runs with ages settle by years 3-6), the poorest rent; landlords (the richest
+  // owners, ~11% of households or more) hold 2-4 homes each; 1-3% sit empty.
+  const hk = heads.length / 100, nRent = Math.round((20 + rng() * 8) * hk), nVac = Math.floor(rng() * 3 * hk), rentals = nRent + nVac;
+  const nLand = Math.min(rentals, Math.max(Math.ceil(rentals / 3), Math.round((9 + rng() * 5) * hk)));
   const renters = byScore.slice(0, nRent), landlords = byScore.slice(-nLand);
   // About 3 people went bankrupt in the last 7 years (mostly over unpaid rent) and can't get a mortgage yet; they rent.
   for (const ci of renters.slice(0, CAL.bankrupt)) { cit[ci].bks = 1; cit[ci].bkUntil = 1 + Math.floor(rng() * BK_DAYS); }
   const extra = landlords.map(() => 1);
-  for (let left = rentals - nLand; left > 0; ) { const k = Math.floor(rng() * nLand); if (extra[k] < 2) { extra[k]++; left--; } }
+  for (let left = rentals - nLand; left > 0; ) { const k = Math.floor(rng() * nLand); if (extra[k] < 3) { extra[k]++; left--; } }
   const lots = shuffledOrder(MAP_W * MAP_H, rng); let lot = 0;
   const build = ci => { const h = newHouse(lots[lot++], 100, 0); h.ownerC = ci; S.houses.push(h); return h; };
   for (const ci of byScore.slice(nRent)) { const h = build(ci); h.occ = ci; cit[ci].home = h.id; }
@@ -760,10 +761,16 @@ function calibratedStart(seed) {
   // Money: all money (T) = pocket cash + business cash + bank vault, and savings = vault + loans,
   // so cash + savings = T - business cash + loans. That total is split by wealth rank; each person
   // keeps about 1.5 months of costs in pocket and banks the rest.
-  const F = S.firms.reduce((a, f) => a + f.cash, 0), Lo = S.loans.reduce((a, l) => a + l.bal, 0), Q = T - F + Lo;
+  // Mortgages can't outgrow what the bank holds: if they would leave the vault under ~25% of savings (pocket cash at
+  // most 1.5 months of costs), every balance is scaled down to fit.
+  const F = S.firms.reduce((a, f) => a + f.cash, 0);
+  { const e = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), L0 = S.loans.reduce((a, l) => a + l.bal, 0);
+    const pocket = cit.reduce((a, c) => a + Math.round(1.5 * (30 * e * (1 + depsOf(c)) + housingCost(c))), 0), room = Math.max(0, 3 * (T - F - pocket));
+    if (L0 > room) for (const l of S.loans) { const k = room / L0; l.bal = Math.round(l.bal * k); l.amt = Math.round(l.amt * k); l.pay = mortgagePay(l.amt, l.rate); } }
+  const Lo = S.loans.reduce((a, l) => a + l.bal, 0), Q = T - F + Lo;
+  countDeps();
   const sSum = score.reduce((a, b) => a + b, 0), liq = score.map(s => Math.floor(Q * s / sSum));
   liq[byScore.at(-1)] += Q - liq.reduce((a, b) => a + b, 0);
-  countDeps();
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
   cit.forEach((c, i) => { c.cash = Math.min(liq[i], Math.round(1.5 * (30 * essDay * (1 + depsOf(c)) + housingCost(c)))); c.dep = liq[i] - c.cash; c.cashHist = [c.cash]; });
   bank.res = cit.reduce((a, c) => a + c.dep, 0) - Lo;
