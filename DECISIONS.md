@@ -419,3 +419,36 @@
   - Homeless 6.95 → 0.96 people (years 11-20: 12.7 → 1.4; year 20: 15.4 → 2.0).
   - Premium paid ~$265k a year (~4% of all pay); wage loans ~$100k a year; one seed wrote off $323k of them over 20 years. Money adds up every day in every run.
 - Not settled: the curve rarely decides a move. 89% of switches are for raises of 60%+, because posted pay per unit of productivity differs a lot between businesses (middle half 0.65-2.1× of the worker's current employer) and a worker's productivity differs by industry. New hires' first pay is a median 0.81 of what was posted (a quarter get under 0.41), since joining splits the same sales among more people, so some leave again within weeks. A posted offer that allows for that dilution would cut the hopping.
+
+## 2026-11-30 — Fixed hourly pay, undercutting, price cuts that stop at the demand ceiling
+- **Hourly pay replaces profit sharing.** Each business posts one rate (`f.hr`, cents an hour for a 1.0× worker); a worker earns rate × their productivity there × their own discount (`c.disc`, 1 unless hired by undercutting), 40 hours a week, accrued daily and paid on payday. Leaving between paydays pays the days worked (`settleJob`). Owners get what's left after wages, the pension contribution, a pay reserve of half a payroll (`PAY_RESERVE`), the kept-back share and investment. The "Owners' cut" setting is gone; `OWNER_SHARE` (30%) only sets day-0 rates and a new business's dividend guess.
+- **The rate moves at most once a week** (weekly review, `f.hrDay`). Up 5% when short-handed 4+ days of the week (at least to 80% of what a 1.0× worker's output sells for; the old short-handed premium is folded in) or when it lost a worker to a better job and its sales still cover a raise; capped at 1.2× the larger of that and the industry average. Down when losing money (sales less loan payments and wear don't cover pay, or it missed payroll: cut by the shortfall, at most 20% a week) or when it turned away 3+ applicants or got an undercut offer (5%). Why the deep cut: a 5% step left businesses missing payroll for months.
+- **Payroll it can't make:** cash, then a wage loan, then it pays pro rata and lets the least productive go (never the founder or the last worker) until the payroll fits. A business losing money stops hiring.
+- **Posted pay = paid.** A new hire's first full paycheck per hour vs what was posted: median 0.78 → 1.00; a quarter got under 0.49 → under 0.93. The gap left comes only from rate cuts after hiring.
+- **Big Mac index** = basket cost ÷ the headcount-weighted average posted rate over the last 7 days.
+- **Undercutting.** Someone out of work 7+ days offers to work 5% under a business's rate, 1% more each further week, at most 30% under. They never ask less than a week of one adult's essentials per 40 hours (`minHr`). Why that floor: below it, taking the job wouldn't cover living costs. They offer to the business that would pay them most among those where they'd be cheaper and at least 90% as productive as its weakest worker. Why the 90%: a swap shouldn't cut output. The business takes the offer if it is at least 5% cheaper per unit of output than its worst-value worker (pay ÷ productivity; ties go to the least productive). It never lets go of the founder or anyone there under 30 days, and swaps at most once a day. The discount ends after a year. Rare in practice (about 0.3 a year town-wide), because unemployment is about 0.2%.
+- **Demand ceiling** (Nathan's spec). With lots left over, a business still cuts fast but compares the units sold in the week since cutting (`f.cut`) with the week before, using the average price paid each week. Units up by at least half the price drop: keep cutting. Less: it puts the price back to where it was before the cuts. It then lets go of enough workers to bring output down to sales: least productive first, founder last, at most `floor(staff × 25%)` and never the last one. Then it holds the price 21 days. With fewer than 4 workers the cap is 0, so the backstop handles small businesses. The "a little left over" rule is unchanged. The one-worker layoff after N slow days now counts only days spent holding at the ceiling (and builders without work), so it is a backstop.
+- Results, 8 seeds × 20 years (years 1-20 means: before → hourly → +undercut → +ceiling):
+  - Weekly wage: $1,956 → $1,930 → $1,925 → $2,009.
+  - 1.0× rate: $19.64 → $19.74 → $20.49 an hour.
+  - Hours to buy the basket: 66 → 64 → 64 → 66.
+  - CPI: 113 → 112 → 114 → 127.
+  - Unemployment: 0.03% → 0.25% → 0.27% → 0.21%.
+  - Job-to-job moves per worker a year: 2.83 → 1.74 → 1.76 → 1.75.
+  - Median finished job: 16-22 → 21-31 → 26-29 → 23-27 days.
+  - Open businesses: 16.3 → 17.0 → 16.7 → 17.6.
+  - Profits' share of income: 19.6% → 18.1% → 17.2% → 20.9%.
+  - Gini: 0.58 → 0.58 → 0.59 → 0.60.
+  - Homeless: 0.96 → 1.03 → 1.66 → 1.14.
+  - Unsold stock (share of a day's output): 0.47 → 0.59 → 0.60 → 0.94.
+  - Layoffs a year: 33 → 74 → 77 → 60. In the final version these are 22 payroll layoffs, 15 at the demand ceiling, 0.3 undercut swaps and about 23 backstop layoffs.
+  - Demand-ceiling events: about 22 a year town-wide.
+  - Money adds up every day in every run.
+- Not settled: payroll layoffs (about 22 a year) are new with fixed pay. Unsold stock roughly doubled, because a business at the ceiling holds its price with the stock it already has. It brings output down only to sales, so old stock clears slowly.
+- Self-test checks added:
+  - `rateChangesWeekly`, `accrualAtRate`, `postedPayIsPaid`, `hourlyMoneyConserved`, `bigMacFromRate`;
+  - `rateCutWhenLosing`, `rateCutOnPlenty`, `rateRaisedWhenShort`, `payrollShortLaysOff`;
+  - `rateFillsCrew` (replaces `premiumFillsCrew`; `premiumEases` has no equivalent, since there is no separate premium);
+  - `undercutFiresWorstValue`, `undercutPaysDiscount`, `undercutNeedsGain`, `undercutDiscountEnds`, `undercutMoneyConserved`;
+  - `ceilingRevertsInRun`, `ceilingRevertsPrice`, `ceilingLaysOffQuarter`, `ceilingHoldsPrice`, `ceilingKeepsCuttingWhenResponding`, `ceilingMoneyConserved`.
+- Fixtures changed only where they assumed profit sharing or no pay owed between paydays: settle accrued pay before money snapshots, and the investment fixture may use pocket cash. No existing check was loosened.
