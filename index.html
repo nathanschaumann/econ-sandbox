@@ -407,10 +407,17 @@ const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, 
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, SAVE_DAYS = 30, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50, PROBE_DAYS = 7, HOLD_WEEKS = 4;
 // The demand ceiling (see "4. Prices"): a business cutting its price because lots is left over compares the units sold in
 // the week since it started cutting with the week before. Units up by at least CEIL_RESP × the price drop: demand is
-// responding, keep cutting. Less: demand is at its ceiling, so it puts the price back where it was before the cuts, lets
-// go of enough workers to bring output down to what it sells (least productive first, at most CEIL_LAYOFF of its staff,
-// never its last), and holds that price CEIL_HOLD days before testing again.
-const CEIL_WEEK = 7, CEIL_RESP = 0.5, CEIL_LAYOFF = 0.25, CEIL_HOLD = 21;
+// responding, keep cutting. Less: demand is at its ceiling, so it puts the price back where it was before the cuts and
+// runs its stock down (f.rd): it makes less than it sells until stock is back to STOCK_NORM of a day's sales, aiming each
+// week for output = sales − the stock above that spread over RD_DAYS, at least RD_MIN of sales (rdTarget). A service can't keep stock, so it only brings
+// output down to sales, once.
+// It gets there by letting go of its least productive workers, at most CEIL_LAYOFF of its staff a week, never its last.
+// It holds its price CEIL_HOLD days, then prices as usual (cutting again if still slow), and doesn't hire while stock is
+// left over. Once stock is back to normal (or it sells out) the run-down ends and it hires as usual.
+const CEIL_WEEK = 7, CEIL_RESP = 0.5, CEIL_LAYOFF = 0.25, CEIL_HOLD = 21, STOCK_NORM = 0.5, RD_DAYS = 14, RD_MIN = 0.5;
+// Output to aim for while running stock down (units a day): sales less the extra stock spread over RD_DAYS, but never under
+// RD_MIN of sales (a big pile is cleared over longer instead), so a business doesn't let go of nearly its whole crew.
+const rdTarget = (soldDay, stock) => Math.max(RD_MIN * soldDay, soldDay - Math.max(0, stock - STOCK_NORM * soldDay) / RD_DAYS);
 // Job switching (see jobHop): the chance an employed worker takes a better open job within 30 days, by the raise it
 // offers over their own last 30 days of pay (counted against pay × (1 + loyalty)). Points are [raise, 30-day chance],
 // joined by a smooth (monotone) curve; at the last point or above they switch that day. The "Raise to switch at once"
@@ -420,12 +427,14 @@ const HOP_PTS = [[0, 0], [0.05, 0.01], [0.25, 0.25], [0.5, 0.75], [0.6, 1]], HOP
 // (back to their own base on switching).
 const LOY_MAX = 0.10, LOY_YEAR = 0.01;
 // Undercutting. Someone out of work UC_IDLE+ days offers to work for less than a business pays: UC_START below its rate
-// at first, UC_WEEK more for each further week out of work, at most UC_MAX below, and never under minHr (one adult's
-// essentials for a 40-hour week). A business takes the offer when it costs at least UC_GAIN less per unit of output
-// than its worst-value worker (pay ÷ productivity; ties: the least productive), the offer comes from someone at least
-// UC_PROD as productive as that worker, and that worker has been there UC_TENURE+ days and isn't the founder. At most one
-// swap a business a day. The discount ends after UC_YEARS in the job.
-const UC_IDLE = 7, UC_START = 0.05, UC_WEEK = 0.01, UC_MAX = 0.30, UC_GAIN = 0.05, UC_PROD = 0.9, UC_TENURE = 30, UC_YEARS = 1;
+// at first, then each further week out of work they ask UC_WEEK less again (×0.99 a week), with no floor: work that
+// doesn't cover the essentials still beats no work. It never reaches zero (a year out: ~44% under; two: ~67%). A business
+// takes the offer when it costs at least UC_GAIN less per unit of output than its worst-value worker (pay ÷ productivity;
+// ties: the least productive), however productive the bidder is, as long as that worker has been there UC_TENURE+ days
+// and isn't the founder. At most one swap a business a day. The discount ends after UC_YEARS in the job.
+const UC_IDLE = 7, UC_START = 0.05, UC_WEEK = 0.01, UC_GAIN = 0.05, UC_TENURE = 30, UC_YEARS = 1;
+// The share of a business's rate someone out of work idle days asks for (1 = no discount).
+const ucDisc = idle => idle < UC_IDLE ? 1 : (1 - UC_START) * Math.pow(1 - UC_WEEK, Math.floor((idle - UC_IDLE) / 7));
 // Hourly pay (see "5. Payday" and "Hourly rates" in tick). Each business posts one hourly rate, f.hr, in cents for a 1.0×
 // worker (a beginner, the "Productivity" column's 1.00×); each worker earns f.hr × their productivity there × c.disc (1, or
 // less for someone hired on their own lower offer) for HOURS_WEEK hours a week, paid on payday for the days worked.
@@ -534,7 +543,7 @@ const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 
 function newFirm(g, name, price, founder, foundedDay) {
   return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
-    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0, dir: 0, hold: 0, weekStart: price, weekRev: 0, lastWeekRev: null, probeDays: 0, cut: null, ceilHold: 0, ceilCuts: 0, ceilLaid: 0, sw: [], res: 0,
+    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, laidOff: 0, dir: 0, hold: 0, weekStart: price, weekRev: 0, lastWeekRev: null, probeDays: 0, cut: null, ceilHold: 0, ceilCuts: 0, ceilLaid: 0, rd: null, sw: [], res: 0,
     shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, mom: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0,
     ...techStart(g), rdExp: 0, rdVal: 0, rdHits: 0, rdEst: null,
     kb: 0, km: 0, kx: 1, onB: 0, bo: [], pre: 0, mBud: 0, mDaily: 0, cls: [], invTot: 0, yEma: 0, revY: 0, hr: 0, hrDay: -1e9, unf: 0, quits: 0, tdw: 0, bids: 0, payShort: false, fired: 0 };   // capital: buildings, machines (units), output multiplier, units on order, orders to deliver, company loans
@@ -667,9 +676,8 @@ function pay30(c) {
 // own discount (c.disc: 1, or less if they were hired on their own lower offer; see "Undercutting").
 const HOURS_DAY = HOURS_WEEK / 7;
 const hourly = (c, f) => f.hr * prodRel(c, f.g) * (c.job === f.id ? c.disc : 1);
-// A week of one adult's essentials (groceries, power, rent) per 40 hours, in cents an hour: the least an unemployed
-// person will ask for (see "Undercutting"). Not a floor on posted rates: a beginner (1.0×) is worth far less than that
-// in a high-skill industry, where a seasoned worker is 5-10× a beginner.
+// A week of one adult's essentials (groceries, power, rent) per 40 hours, in cents an hour: only a starting rate for a
+// business when nobody in town has a rate yet. Not a floor on pay or on undercut offers.
 const minHr = essDay => essDay * 7 / HOURS_WEEK;
 // Average posted rate for a 1.0× worker, weighted by headcount: across industry g, or the whole town (g null).
 function avgHr(g) {
@@ -701,30 +709,29 @@ function settleJob(c) {
 // Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
 function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
 // Undercutting (see UC_*). Each day, after hiring, everyone still out of work UC_IDLE+ days offers themselves to the
-// business that would pay them most at their discount, among those where they'd cost less per unit of output than its
-// rate and could fill in for its weakest worker. The business counts the offer (f.bids, a reason to cut its rate) and
-// takes it if it beats its worst-value worker by UC_GAIN: that worker is let go (paid for the days worked), the bidder
-// hired at the discount (c.disc). Returns the swaps made [{f, hired, fired}].
-function undercutDay(essDay) {
-  const floor = minHr(essDay), crew = S.firms.map(() => []), done = new Set(), swaps = [];
+// business that would pay them most at their discount, among those with someone they could replace. The business counts
+// the offer (f.bids, a reason to cut its rate) and takes it if it costs at least UC_GAIN less per unit of output than its
+// worst-value worker: that worker is let go (paid for the days worked), the bidder hired at the discount (c.disc).
+// Only cost per unit of output counts, so a less productive bidder can replace a more productive worker.
+// Returns the swaps made [{f, hired, fired}].
+function undercutDay() {
+  const crew = S.firms.map(() => []), done = new Set(), swaps = [];
   for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
   const bidders = S.cit.filter(c => c.job < 0 && inWorkforce(c) && c.idleDays >= UC_IDLE).sort((a, b) => b.idleDays - a.idleDays || a.id - b.id);
   for (const c of bidders) {
-    const d = Math.min(UC_MAX, UC_START + UC_WEEK * Math.floor((c.idleDays - UC_IDLE) / 7));
+    const disc = ucDisc(c.idleDays);
     let best = null;
     for (const f of S.firms) {
       if (f.closed || !(f.hr > 0) || done.has(f.id)) continue;
-      const pr = prodRel(c, f.g), disc = Math.max(1 - d, floor / (f.hr * pr));
-      if (disc >= 1) continue;                                          // their floor is above what it pays: no undercut
+      const pr = prodRel(c, f.g);
       const outs = crew[f.id].filter(w => w.id !== f.founder && S.day - w.jobSince >= UC_TENURE);
       if (!outs.length) continue;
       const worst = outs.reduce((x, w) => { const vx = f.hr * x.disc, vw = f.hr * w.disc; return vw > vx + 1e-9 || (Math.abs(vw - vx) <= 1e-9 && (prodRel(w, f.g) < prodRel(x, f.g) || (prodRel(w, f.g) === prodRel(x, f.g) && w.id < x.id))) ? w : x; });
-      if (pr < UC_PROD * prodRel(worst, f.g)) continue;                 // couldn't fill in for the weakest worker
       const pay = f.hr * pr * disc;
-      if (!best || pay > best.pay) best = { f, disc, pay, worst };
+      if (!best || pay > best.pay) best = { f, pay, worst };
     }
     if (!best) continue;
-    const { f, disc, worst } = best;
+    const { f, worst } = best;
     f.bids++;
     if (f.hr * disc > (1 - UC_GAIN) * f.hr * worst.disc + 1e-9) continue;   // not cheap enough per unit of output
     layOff(worst, f); f.fired++; S.undercuts = (S.undercuts || 0) + 1;
@@ -736,8 +743,9 @@ function undercutDay(essDay) {
   for (const c of S.cit) if (c.job >= 0 && c.disc < 1 && S.day - c.jobSince >= UC_YEARS * 365) c.disc = 1;
   return swaps;
 }
-// At the demand ceiling: let go of enough workers to bring output (made a day) down to sales (sold a day), least
-// productive first (the founder last), at most CEIL_LAYOFF of the staff, never the last one. Returns those let go.
+// At the demand ceiling (running stock down): let go of enough workers to bring output (made a day) down to the target
+// (sold: units a day), least productive first (the founder last), at most CEIL_LAYOFF of the staff, never the last one.
+// Returns those let go.
 function ceilingLayoffs(f, sold, made) {
   const staff = S.cit.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
   const total = staff.reduce((a, c) => a + prodRel(c, f.g), 0), cap = Math.floor(staff.length * CEIL_LAYOFF), out = [];
@@ -2975,6 +2983,17 @@ function tick() {
     (f.sw || (f.sw = [])).push([f.sold, f.sold * cents(f.price)]); if (f.sw.length > CEIL_WEEK) f.sw.shift();
     if (f.ceilHold > 0) f.ceilHold--;
     if (!slow || f.short > 0) f.cut = null;                             // the cuts cleared the stock (or it sells out): run over
+    // Running stock down after the ceiling (see CEIL_*): over once stock is back to normal (or it sells out); otherwise
+    // once a week aim output at sales less the extra stock spread over RD_DAYS.
+    if (f.rd) {
+      const soldDay = f.sw.reduce((a, e) => a + e[0], 0) / Math.max(1, f.sw.length), norm = STOCK_NORM * soldDay;
+      if (f.short > 0 || f.stock <= norm) f.rd = null;
+      else if (S.day >= f.rd.next) {
+        const target = rdTarget(soldDay, f.stock);
+        const out = ceilingLayoffs(f, target, f.made);
+        f.rd.next = S.day + CEIL_WEEK; f.rd.laid += out.length; f.rd.weeks++; f.rd.target = target;
+      }
+    }
     if (f.short > 0) { f.price *= 1 + k; f.slowDays = 0; f.hold = 0; reset(); }
     else if (slow && f.ceilHold > 0) { f.slowDays++; reset(); }        // holding its price after hitting the ceiling
     else if (slow) {
@@ -2988,8 +3007,11 @@ function tick() {
           const drop = 1 - p1 / p0, rise = c.q0 > 0 ? c.q / c.q0 - 1 : (c.q > 0 ? Infinity : 0);
           if (drop > 0 && rise < CEIL_RESP * drop) {                      // demand has hit its ceiling
             f.price = c.p0; f.cut = null; f.ceilHold = CEIL_HOLD; f.ceilCuts = (f.ceilCuts || 0) + 1; reset();
-            const n = S.cit.reduce((a, w) => a + (w.job === f.id), 0), out = ceilingLayoffs(f, c.q / c.n, c.made / c.n);
-            f.ceilLast = { day: S.day, p0: c.p0, staff: n, laid: out.length, drop, rise };
+            const n = S.cit.reduce((a, w) => a + (w.job === f.id), 0), soldDay = c.q / c.n, goods = IND[f.g].spoil < 1;
+            const target = goods ? rdTarget(soldDay, f.stock) : soldDay;
+            const out = ceilingLayoffs(f, target, c.made / c.n);
+            if (goods) f.rd = { since: S.day, next: S.day + CEIL_WEEK, laid: out.length, weeks: 1, target, stock0: f.stock };
+            f.ceilLast = { day: S.day, p0: c.p0, staff: n, laid: out.length, drop, rise, target };
             continue;
           }
           Object.assign(c, { q0: c.q, r0: c.r, q: 0, r: 0, made: 0, n: 0 });   // responding: keep cutting, compare next week with this one
@@ -3125,7 +3147,7 @@ function tick() {
     }
     if (hiring.includes(f) && f.hired < f.openings) f.unf++;           // still short-handed after today's hiring
   }
-  undercutDay(essDay);                                                // people out of work offer to work for less
+  undercutDay();                                                      // people out of work offer to work for less
   // Hourly rates, once a week (never twice within 7 days). A business short of workers on HR_SHORT+ days of the week, or
   // that lost a worker to a better job while its sales still cover a raise, raises its rate by HR_STEP (at least to 80%
   // of what a 1.0x worker's output is worth an hour when short), capped at HR_MAX x the larger of that and its industry's
@@ -4561,7 +4583,7 @@ const tCit = new DataTable({
     { id: "job",      label: "Job",            type: "text", w: 100, get: c => c.job < 0 ? (isMinor(c) ? "Child" : c.retired ? "Retired" : "Unemployed") : IND[indOf(c)].ind, tip: "The industry they work in today, or Child, Retired, Unemployed." },
     { id: "biz",      label: "Business",       type: "text", w: 130, get: c => c.job < 0 ? null : S.firms[c.job].name, tip: "The business they work for." },
     { id: "founded",  label: "Businesses started", type: "num", w: 70, get: c => c.founded, tip: "Businesses they've opened themselves after a stretch of low pay." },
-    { id: "idle",     label: "Days unemployed", type: "num", w: 74,  get: c => c.job < 0 ? c.idleDays : null, tip: "How long they've been out of work this time. After a week they offer to work for 5% less than a business pays, 1% less for each further week (at most 30%, never below a week of essentials). Blank if they have a job." },
+    { id: "idle",     label: "Days unemployed", type: "num", w: 74,  get: c => c.job < 0 ? c.idleDays : null, tip: "How long they've been out of work this time. After a week they offer to work for 5% less than a business pays, and 1% less again each further week, with no floor. Blank if they have a job." },
     { id: "laid",     label: "Times laid off", type: "num",  w: 62,  get: c => c.laidOff, tip: "How many times an industry has let them go." },
     { id: "home",     label: "Home",           type: "text", w: 88,  get: c => homeStatus(c), tip: "Owns the home they live in, rents it, lives with family (a child, or a grown child not yet moved out), or has none." },
     { id: "nhomes",   label: "Homes owned",    type: "num",  w: 62,  get: c => homesOf(c).length, tip: "Homes they own, including ones they rent out." },
@@ -5064,7 +5086,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const stillOpen = !f.closed && (f.vacant >= 1 || S.cit.some(c => c.job === f.id) || openFirms(f.g).length < 2)   // (the last of its industry never closes)
          && holdOf(founder, f)?.shares === f.shares && f.founder === founder.id && !l.closed && f.loan === l.id && l.bal === bal0 && ok();
       const hire = S.cit.find(c => c !== founder && c.job >= 0 && S.firms[c.job].founder !== c.id && S.cit.filter(x => x.job === c.job).length > 1);
-      hire.job = f.id; tick();
+      hire.job = f.id; hire.jobSince = S.day; hire.loy = 10; tick();   // (just hired: nobody out of work can undercut them for 30 days, and they stay put)
       handed = stillOpen && !f.closed && f.vacant === 0 && S.handoffs === h0 + 1 && holdOf(founder, f)?.shares === f.shares && !l.closed && ok();
       // (b) Sale: everyone leaves and nobody's hired; a low-paid citizen with savings buys the founder's whole
       //     stake as a going concern. The price pays the founder's loan on it first, the rest goes to the founder.
@@ -5645,7 +5667,6 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // on, the discount ends.
   { reset(7); for (let d = 0; d < 150; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
-    const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     const crewOf = f => S.cit.filter(c => c.job === f.id);
     const f = openFirms().filter(x => x.g !== BANK && x.g !== B && crewOf(x).length >= 4).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
     if (!S.cit[f.founder - 1] || S.cit[f.founder - 1].job !== f.id) f.founder = crewOf(f).sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0].id;   // fixture: its least productive worker founded it (day-0 businesses have none)
@@ -5657,20 +5678,47 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const cand = S.live.filter(c => inWorkforce(c) && c.job !== f.id && !S.firms.some(x => !x.closed && x.founder === c.id) && prodRel(c, f.g) >= prodRel(weakest, f.g)).sort((a, b) => a.id - b.id);
     const bidder = cand[0]; settleJob(bidder); bidder.job = -1; bidder.idleDays = 60;
     f.hr *= 2; f.bids = 0;
-    const m0 = money(), swaps = undercutDay(essDay), sw = swaps.find(x => x.f === f);
-    const d = Math.min(UC_MAX, UC_START + UC_WEEK * Math.floor((60 - UC_IDLE) / 7));
+    const m0 = money(), swaps = undercutDay(), sw = swaps.find(x => x.f === f);
     out.undercut = { firm: f.id, staff: staff.length + 1, swaps: swaps.length, fired: sw ? sw.fired.id : null, weakest: weakest.id, founder: fo.id, disc: +bidder.disc.toFixed(3), bids: f.bids };
     out.undercutFiresWorstValue = !!sw && sw.hired === bidder && sw.fired === weakest && bidder.job === f.id && weakest.job < 0 && fo.job === f.id && fresh.job === f.id && f.fired >= 1;
-    out.undercutPaysDiscount = Math.abs(bidder.disc - Math.max(1 - d, minHr(essDay) / (f.hr * prodRel(bidder, f.g)))) < 1e-9 && Math.abs(hourly(bidder, f) - f.hr * prodRel(bidder, f.g) * bidder.disc) < 1e-9;
+    out.undercutPaysDiscount = Math.abs(bidder.disc - ucDisc(60)) < 1e-9 && Math.abs(hourly(bidder, f) - f.hr * prodRel(bidder, f.g) * bidder.disc) < 1e-9;
     // under UC_GAIN cheaper: an offer, no swap
     const b2 = cand.filter(c => c !== bidder && c.job >= 0).sort((a, b) => prodRel(b, f.g) - prodRel(a, f.g) || a.id - b.id)[0]; settleJob(b2); b2.job = -1; for (const c of crewOf(f)) c.disc = 0.97; fo.disc = 1.3; for (const c of crewOf(f)) if (c !== fo) c.jobSince = S.day - UC_TENURE;
     b2.idleDays = UC_IDLE; f.bids = 0; for (const c of S.live) if (c.job < 0 && c !== b2) c.idleDays = 0;
-    const n0 = crewOf(f).length, sw2 = undercutDay(essDay).find(x => x.f === f);
+    const n0 = crewOf(f).length, sw2 = undercutDay().find(x => x.f === f);
     out.undercutNeedsGain = !sw2 && f.bids >= 1 && crewOf(f).length === n0 && b2.job < 0;
     // a year on, the discount ends
-    bidder.disc = 0.9; bidder.jobSince = S.day - 365; undercutDay(essDay);
+    bidder.disc = 0.9; bidder.jobSince = S.day - 365; undercutDay();
     out.undercutDiscountEnds = bidder.disc === 1;
     out.undercutMoneyConserved = money() === S.total && m0 === S.total; }
+  // Undercutting has no floor and judges only cost per unit of output (fixture). (1) Someone out of work five years, a
+  // beginner everywhere, asks under 10% of a business's rate: they still get a job, paid less an hour than a week of one
+  // adult's essentials, at a rate above zero. (2) A bidder under 80% as productive as a business's weakest worker, but
+  // cheaper per unit of output, replaces that worker.
+  { reset(7); for (let d = 0; d < 150; d++) tick();
+    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
+    const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+    const crewOf = f => S.cit.filter(c => c.job === f.id), m0 = money();
+    const notFounder = c => !S.firms.some(x => !x.closed && x.founder === c.id);
+    for (const c of S.live) if (c.job < 0) c.idleDays = 0;
+    const poor = S.live.filter(c => inWorkforce(c) && notFounder(c)).sort((a, b) => a.id - b.id)[0];
+    settleJob(poor); poor.job = -1; poor.idleDays = 5 * 365; poor.talent = 1; poor.classes = 0; poor.exp = IND.map(() => 0);
+    const sw = undercutDay().find(x => x.hired === poor), pay = poor.job >= 0 ? hourly(poor, S.firms[poor.job]) : null;
+    out.undercutNoFloor = { disc: +poor.disc.toFixed(3), pay$: pay != null ? +(pay / 100).toFixed(2) : null, essentials$: +(minHr(essDay) / 100).toFixed(2) };
+    out.undercutBelowEssentials = !!sw && poor.job === sw.f.id && Math.abs(poor.disc - ucDisc(5 * 365)) < 1e-12 && poor.disc > 0 && poor.disc < 0.1 && pay > 0 && pay < minHr(essDay);
+    // (2) a business in a skilled industry, every worker paid the plain rate and seasoned; the bidder a beginner there
+    const f = openFirms().filter(x => x.g !== BANK && x.g !== B && IND[x.g].top >= 3 && crewOf(x).length >= 3).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    const staff = crewOf(f).filter(c => c.id !== f.founder);
+    for (const c of staff) { c.disc = 1; c.exp[f.g] = Math.max(c.exp[f.g], IND[f.g].master * 365); if (S.day - c.jobSince < UC_TENURE) c.jobSince = S.day - UC_TENURE; }
+    const weakest = staff.slice().sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id)[0];
+    const bid = S.live.filter(c => inWorkforce(c) && c.job !== f.id && c !== poor && notFounder(c)).sort((a, b) => a.id - b.id)[0];
+    settleJob(bid); bid.job = -1; bid.idleDays = 60; bid.exp[f.g] = 0; bid.classes = 0; bid.talent = 1;
+    for (const c of S.live) if (c.job < 0 && c !== bid) c.idleDays = 0;
+    f.hr *= 20;                                                          // so this is the business that would pay them most
+    const pb = prodRel(bid, f.g), pw = prodRel(weakest, f.g), sw2 = undercutDay().find(x => x.f === f);
+    out.undercutLessProductive = { firm: f.id, bidderProd: +pb.toFixed(2), weakestProd: +pw.toFixed(2), swapped: !!sw2 };
+    out.undercutLessProductiveWins = pb < 0.8 * pw && !!sw2 && sw2.hired === bid && sw2.fired === weakest && bid.job === f.id && weakest.job < 0;
+    out.undercutNoFloorMoneyConserved = money() === S.total && m0 === S.total; }
   // The demand ceiling (fixture): a business with lots left over has cut its price 20% over a week of cuts, and sold almost
   // nothing more units than the week before. Next day it puts the price back where it was before the cuts, lets go of
   // its least productive workers (output far above sales, so the CEIL_LAYOFF cap binds: a quarter of its staff, never the
@@ -5687,16 +5735,39 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     f.price = p0 * 0.8; f.cut = { p0, q0: 1e6, r0: 1e6 * cents(p0), q: 1e6, r: 1e6 * cents(f.price), made: 1e9, n: CEIL_WEEK - 1 };
     const gp = g.price, gl0 = g.ceilLaid || 0, gc0 = g.ceilCuts || 0;
     g.cut = { p0: gp / 0.8, q0: 10, r0: 10 * cents(gp / 0.8), q: 1e5, r: 1e5 * cents(gp), made: 0, n: CEIL_WEEK - 1 };
+    for (const c of S.live) if (c.job < 0) c.idleDays = 0;                // (nobody offers to work for less today: only the ceiling lets people go)
+    const lo0 = new Map(staff0.map(c => [c, c.laidOff]));
     tick();
-    const gone = staff0.filter(c => c.job !== f.id), kept = staff0.filter(c => c.job === f.id), L = f.ceilLast || {};
+    const gone = staff0.filter(c => c.laidOff > lo0.get(c)), kept = staff0.filter(c => c.job === f.id), L = f.ceilLast || {};   // let go (some find a new job the same day); anyone who moved to a better job is neither
     const order = gone.every(x => kept.every(y => y.id === f.founder || prodRel(y, f.g) >= prodRel(x, f.g) - 1e-9)) && !gone.some(x => x.id === f.founder);
     out.ceiling = { firm: f.id, staff: n0, laid: L.laid, cap: Math.floor(n0 * CEIL_LAYOFF), price: +(f.price / p0).toFixed(3), hold: f.ceilHold, other: +(g.price / gp).toFixed(3) };
     out.ceilingRevertsPrice = f.ceilCuts === cc0 + 1 && f.price === p0 && f.cut == null && f.ceilHold === CEIL_HOLD;
-    out.ceilingLaysOffQuarter = L.day === S.day && L.laid === Math.floor(n0 * CEIL_LAYOFF) && gone.length === L.laid && kept.length >= 1 && order && gone.every(c => c.job < 0);
+    out.ceilingLaysOffQuarter = L.day === S.day && L.laid === Math.floor(n0 * CEIL_LAYOFF) && gone.length === L.laid && kept.length >= 1 && order && gone.every(c => c.job !== f.id);
     out.ceilingKeepsCuttingWhenResponding = (g.ceilCuts || 0) === gc0 && (g.ceilLaid || 0) === gl0 && g.cut != null && g.cut.n === 0 && Math.abs(g.price - gp * (1 - k)) < 1e-9 * gp;
     let held = true; for (let d = 0; d < 14; d++) { glut(f); tick(); if (f.short === 0 && f.price !== p0) held = false; }
     out.ceilingHoldsPrice = held && f.ceilHold === CEIL_HOLD - 14;
     out.ceilingMoneyConserved = money() === S.total && m0 === S.total; }
+  // Running stock down after the ceiling (fixture): the business with the biggest crew among goods that keep has ten days'
+  // sales of extra stock when its price cuts stop selling more. It makes less than it sells (weekly averages) until its
+  // stock is back to STOCK_NORM of a day's sales, then the run-down ends, and within 120 days a week's output is back to
+  // at least 90% of that week's sales. Money adds up every day.
+  { reset(7); for (let d = 0; d < 150; d++) tick();
+    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
+    const crewOf = f => S.cit.filter(c => c.job === f.id);
+    const f = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil < 0.5 && !x.vacant && crewOf(x).length >= 4).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    const soldDay = f.sw.reduce((a, e) => a + e[0], 0) / f.sw.length, n0 = crewOf(f).length;
+    f.stock = soldDay * (STOCK_NORM + 10); f.ceilHold = 0;
+    const p0 = f.price / 0.9, Q = CEIL_WEEK * soldDay;                   // a week of 10% cuts that sold no more
+    f.cut = { p0, q0: Q, r0: Q * cents(p0), q: Q - soldDay, r: (Q - soldDay) * cents(f.price), made: (CEIL_WEEK - 1) * f.made, n: CEIL_WEEK - 1 };
+    let ok = true; const days = [];
+    for (let d = 1; d <= 250; d++) { tick(); if (money() !== S.total) ok = false; days.push({ made: f.made, sold: f.sold, stock: f.stock, rd: !!f.rd }); }
+    const wk = i => { const w = days.slice(i - 7, i); return { made: w.reduce((a, x) => a + x.made, 0) / 7, sold: w.reduce((a, x) => a + x.sold, 0) / 7 }; };
+    const end = days.findIndex(x => !x.rd), under = end >= 7 && wk(7).made < wk(7).sold;
+    let back = -1; for (let i = end + 7; end > 0 && i <= Math.min(days.length, end + 120); i++) { const w = wk(i); if (w.made >= 0.9 * w.sold) { back = i; break; } }
+    out.ceilingRunDown = { firm: f.id, staff: n0, soldDay: +soldDay.toFixed(1), firstWeek: { made: +wk(7).made.toFixed(1), sold: +wk(7).sold.toFixed(1) }, rdDays: end, stockAtEnd: end > 0 ? +(days[end].stock / wk(end + 1).sold).toFixed(2) : null, backDay: back };
+    out.ceilingRunsStockDown = days[0].rd && under && end > 0 && end <= 70 && days[end].stock <= STOCK_NORM * wk(end + 1).sold + 1e-9;
+    out.ceilingOutputRecovers = back > 0;
+    out.ceilingRunDownMoneyConserved = ok; }
   Object.assign(params, jobP0);
   // Business capital: buying moves money to builders and manufacturers (conserved), more capital per worker means more
   // output with diminishing returns, wear shrinks it, a company loan pays for what cash can't, closing sells or scraps it.
