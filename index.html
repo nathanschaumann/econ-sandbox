@@ -317,11 +317,11 @@
       </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
         <div class="sec">
-          <div class="sec-h"><b data-tip="Yearly rate of final spending (last 30 days): what people buy, rent (plus what owners would pay to rent their own home), new homes, and business buildings and machines. Left out: resales, land, shares, loans and bank interest.">GDP</b></div>
+          <div class="sec-h"><b data-tip="Yearly rate of final spending (last 30 days): what people buy, rent (plus what owners would pay to rent their own home), new homes, and business buildings and machines. In day-0 dollars. Left out: resales, land, shares, loans and bank interest.">GDP</b></div>
           <div class="cv-wrap"><canvas id="cvGdp"></canvas></div>
         </div>
         <div class="sec">
-          <div class="sec-h"><b data-tip="GDP divided by everyone alive that day, children included. Solid: real, in day-0 dollars (CPI price rises taken out). Dashed: nominal, in that day's dollars. Hover for growth over the past year.">GDP per capita</b></div>
+          <div class="sec-h"><b data-tip="GDP divided by everyone alive that day, children included. In day-0 dollars (CPI price rises taken out). Hover for that day's dollars and growth over the past year.">GDP per capita</b></div>
           <div class="cv-wrap"><canvas id="cvGdpPc"></canvas></div>
         </div>
       </div>
@@ -3843,7 +3843,7 @@ cvBigMac.addEventListener("mousemove", e => {
 });
 cvBigMac.addEventListener("mouseleave", () => { ui.hoverBigMac = null; hideChartTip(); drawBigMac(); });
 
-/* ---- GDP and GDP per capita: real (solid, day-0 dollars) and nominal (dashed, that day's dollars), $ a year ---- */
+/* ---- GDP and GDP per capita: real (day-0 dollars), $ a year; nominal shown in the tooltip ---- */
 // Yearly-rate series (gdpYear), extended a day at a time; rebuilt on a new run or when the CPI fills in its first 60 days.
 let gdpCache = null;
 function gdpSeries() {
@@ -3859,24 +3859,15 @@ function drawGdpChart(cv, key) {
   const { ctx, w, h } = prep(cv), G = gdpSeries(), pc = key === "pc", real = pc ? G.realPc : G.real, nom = pc ? G.nomPc : G.nom;
   const len = real.length, [i0, i1] = rangeIdx(len);
   const area = { x0: 44, x1: w - 48, y0: 20, y1: h - 16 };
-  let mx = 1; for (let i = i0; i <= i1; i++) mx = Math.max(mx, real[i] || 0, nom[i] || 0);
+  let mx = 1; for (let i = i0; i <= i1; i++) mx = Math.max(mx, real[i] || 0);
   const py = yAxis(ctx, area, 0, mx * 1.05, shortUSD, 3);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
   disMarks(ctx, area, px, i0, i1);
-  ctx.setLineDash([5, 4]); line(ctx, nom, i0, i1, px, py, COL.s2); ctx.setLineDash([]);
   line(ctx, real, i0, i1, px, py, COL.s1);
-  { const gap = 14, sw = 16, wide = (a, b) => 2 * (sw + 4) + gap + ctx.measureText(a).width + ctx.measureText(b).width <= area.x1 - area.x0;   // legend row along the top: solid vs dashed
-    const [ra, nm] = [["Real (day-0 $)", "Nominal (that day's $)"], ["Real (day-0 $)", "Nominal"], ["Real", "Nominal"]].find(p => wide(...p)) || ["Real", "Nominal"];
-    const items = [[ra, COL.s1, false], [nm, COL.s2, true]];
-    let x = area.x0; ctx.textAlign = "left"; ctx.lineWidth = 2;
-    for (const [n, c, dash] of items) {
-      ctx.strokeStyle = c; ctx.setLineDash(dash ? [4, 3] : []); ctx.beginPath(); ctx.moveTo(x, 7.5); ctx.lineTo(x + sw, 7.5); ctx.stroke(); ctx.setLineDash([]);
-      x += sw + 4; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + gap;
-    }
-    gdpGeom[key] = { legendEnd: x - gap }; }
-  const labs = [[real[i1], real[i1] == null ? 0 : py(real[i1])], [nom[i1], nom[i1] == null ? 0 : py(nom[i1])]].filter(l => l[0] != null).sort((a, b) => a[1] - b[1]);
+  gdpGeom[key] = { legendEnd: area.x0 };   // one line (real), so no legend; nominal is in the tooltip
+  const labs = [[real[i1], real[i1] == null ? 0 : py(real[i1])]].filter(l => l[0] != null).sort((a, b) => a[1] - b[1]);
   for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 13) labs[k][1] = labs[k - 1][1] + 13;
   ctx.textAlign = "left"; ctx.fillStyle = COL.text;
   for (const [v, y] of labs) ctx.fillText(shortUSD(v), area.x1 + 6, Math.min(y, area.y1 + 4));
@@ -3884,7 +3875,7 @@ function drawGdpChart(cv, key) {
   if (d != null && d >= i0 && d <= i1) {
     const hx = Math.round(px(d)) + .5;
     ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
-    for (const [arr, col] of [[nom, COL.s2], [real, COL.s1]]) if (arr[d] != null) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
+    for (const [arr, col] of [[real, COL.s1]]) if (arr[d] != null) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
   }
   Object.assign(gdpGeom[key], { area, i0, i1, real, nom });
 }
@@ -3898,7 +3889,7 @@ for (const [cv, key] of [[cvGdp, "total"], [cvGdpPc, "pc"]]) {
     if (g.real[d] == null) hideChartTip();
     else {
       const unit = key === "pc" ? " a person a year" : " a year", yoy = d - 365 >= 1 && g.real[d - 365] > 0 ? (g.real[d] / g.real[d - 365] - 1) * 100 : null;
-      showChartTip(`Day ${d}${key === "pc" ? `: ${fmtNum(S.hist.pop[d])} people` : ""}<br><span class="sw" style="background:${COL.s1}"></span>Real <b>${fmtUSD(g.real[d], 0)}</b>${unit} <span style="opacity:.7">(day-0 dollars)</span><br><span class="sw" style="background:${COL.s2}"></span>Nominal ${fmtUSD(g.nom[d], 0)}${unit} <span style="opacity:.7">(that day's dollars)</span>`
+      showChartTip(`Day ${d}${key === "pc" ? `: ${fmtNum(S.hist.pop[d])} people` : ""}<br><span class="sw" style="background:${COL.s1}"></span>Real <b>${fmtUSD(g.real[d], 0)}</b>${unit} <span style="opacity:.7">(day-0 dollars)</span><br><span style="opacity:.7">In that day's dollars: ${fmtUSD(g.nom[d], 0)}${unit}</span>`
         + (yoy == null ? "" : `<br>Real growth over the past year: <b>${fmtPct(yoy, 1)}</b>`), e.clientX, e.clientY);
     }
     drawGdp();
