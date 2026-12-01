@@ -336,3 +336,56 @@
 - Nathan: "I don't care about well being score, that can get taken out."
 - Removed the score, its chart (average / 5 worst-off / 5 poorest), the Citizens column, the detail stats and its self-tests. Nothing in the model read it, so a 20-year run is identical before and after (checked: seed 1, disasters Frequent).
 - Kept: essentials-first shopping (from the wellbeing fix), which is real behavior. Home quality now only changes a home's price and rent.
+
+## 2026-11-30 — Several banks
+- Nathan: "sure, there can be multiple banks. Someone can start a new bank just like they can start any other business". Approved design below; every rule chosen is listed.
+- **Each bank keeps its own books.** Its own vault (`f.res`), savers (`c.bk`), loans (mortgages, founders' loans and company loans carry `.bk`; leftover personal debt `c.debtBk`), equity (`f.eq`) and rates (`f.rate` mortgages, `f.sav` savings). Per bank: savings + equity + what it owes other banks overnight = vault + mortgages + debt principal + founders' loans + company loans + what it lent other banks overnight. All money = pocket cash + business cash + every bank's vault. `depositsBacked` checks this in total and bank by bank (a closed bank must hold nothing). The retirement pool's cash sits in the bank with the most reserves when it's made; children start at a parent's bank.
+- **Equity, the owners' stake, absorbs losses first** (after the bank's own cash). Capital rules: lend only while equity ≥ 8% of loans after the loan (`CAP_REQ`); each payday keep up to half of its cash as equity while equity < 12% of loans (`CAP_TARGET`); above 20% of loans + 2% of all money (`CAP_HI`, `BANK_EQ0`) pay a quarter of the excess out as cash. This retention runs even when a bank has no staff (banks often have none). At 6-8% day-0 equity, single bankruptcies of ~$45k wiped a bank out in year 1.
+- **Day 0, both starts:** two banks. The founding bank becomes "First Bank"; "Second Bank" gets the same owners and stakes, every other bank worker, and every other loan by size. Each starts with equity = max(15% of its loans, 2% of all money) (`CAP_DAY0`), paid by the owners pro rata from savings then cash. Savers are split so the two vaults come out about even; if one vault would go negative, it borrows the gap overnight from the other.
+- **Starting a bank** works like any other startup. It needs no builder or manufacturer; cost = max(20 weeks of the average wage × the startup-cost setting, 2% of all money). It is paid entirely from the founder's own money (no loan) and all of it becomes equity in the new vault. Name: "<founder>'s Bank". It matches the cheapest mortgage rate (no undercut) and pays the best savings rate in town + 0.5 points (within 1.5 points of its mortgage rate). The founder moves their savings there.
+  - Founders are the 5 richest working adults by spendable money, not in debt and not running a business.
+  - Entry: at most one new bank a year (`BANK_GAP`). It happens only when borrowers were turned away on 90% of recent days (`BANK_ENTRY_RAT`, a 90-day average) or the cheapest mortgage rate is at least 3.5 points above the best savings rate (`BANK_ENTRY_SPREAD`).
+  - At most 5 banks, like any industry (`MAX_FIRMS`). Without these rules there were 5 banks within two years.
+  - Banks never close for low sales, only by failing.
+- **Rates, each bank on its own:**
+  - Mortgage rate: the same quarter-vs-quarter profit search as before, per bank. Cost of funds is its savings rate, or the interbank rate while it is borrowing overnight. The "turning away more than it lends → raise the rate" rule now applies only to a bank that is the only one in town. With rivals it ratcheted every bank to ~10% by year 30, because the town as a whole is short of reserves; a turned-away borrower may get the loan elsewhere.
+  - Savings rate, monthly: +0.25 points (`SAV_STEP`) when it is short (borrowing overnight, or it turned borrowers away this month) and a rival has reserves to spare, capped at the interbank rate. −0.25 when it is flush (has savers, holds over twice its required reserve and isn't lending overnight). Kept between 0 and its mortgage rate − 1.5. The Settings slider is now "Starting savings rate", applied on reset.
+  - `S.rate` is the lowest mortgage rate on offer. Business-loan offers are a bank's mortgage rate + the industry's premium (`bizRateAt`).
+- **Borrowers** (mortgages, founders' loans, company loans) go to the cheapest bank that will lend: it has the money in its vault, keeps 8% equity, and its vault plus what rivals could lend it overnight stays at the 10% reserve. If it can't, they try the next cheapest. Leftover debt taken on at a different bank is consolidated: the new bank buys the old principal.
+- **Savers move slowly:** each month a random tenth look around (`SAV_LOOK`; own random stream) and move to the best-paying bank if theirs pays 0.5 points or more less (`SAV_GAP`). Their savings move with them, vault to vault; anything the old vault can't pay becomes an overnight loan.
+- **Interbank overnight market**, daily after loan payments:
+  - Interest on yesterday's positions at yesterday's rate, from the borrower's cash, else its equity. Then borrowers repay out of reserves above their requirement.
+  - Banks below 10% reserves borrow from banks above it. Each lender asks its savings rate + 0.5 points (`IB_ASK`); each short bank bids up to its mortgage rate. Short banks (highest bid first) are filled from the cheapest lenders. The rate is the ask of the last lender used. If demand isn't fully met, the rate is the lowest unfilled bid. With no trades, it is the lowest ask.
+- **Failure** (checked at the end of the day): equity below zero, or a refused withdrawal on 30 days in a row (`LIQ_DAYS`). The bank with the most equity takes over its savers, loans and overnight positions, buying the loans at 80% of their balance (`FAIL_DISC`).
+  - The shortfall (savings + what it owes other banks − vault − loans at 80% − what other banks owe it) is shared pro rata by its savers and its overnight lenders. There is no deposit insurance. A lender's loss comes off its equity and can make it fail too.
+  - The buyer's equity gains the difference between face value and what it paid. Owners lose everything (their shares are gone), staff lose their jobs, and the pension plan closes the usual way. If the failing bank is the last one in town, its savers cover the gap instead (a bail-in).
+  - First version: the buyer took on the failed bank's overnight debts at face value. Then one failure set off the next. Now lenders share the loss.
+- **UI:**
+  - "Mortgage rate" chart: a line per bank (failed banks grey) plus the interbank rate dashed, on one % axis, with the legend along the top (wraps). Hover lists each bank's mortgage and savings rate, the interbank rate, and the average business-loan offer.
+  - Businesses table: a bank's Price reads "5% / 2.5%" (mortgage / savings); its "Loan owed" column shows its own business loans.
+  - Citizens table: a "Bank" column.
+  - Bank failures get the disaster banner and a "Bank failures" list under the Map tab's disaster log.
+- **Self-test** (all pass at 1280×800 and 1680×1050):
+  - `coldStartTwoBanks`, `day0TwoBanks`
+  - `bankFounded`: equity = the cost, the founder's money down by exactly that, best savings rate + 0.5
+  - `cheapestLenderWins`: the next cheapest when the cheapest has no equity
+  - `interbankBorrows` / `interbankRepaid`: savers pull a bank's vault below its reserve; it borrows overnight, then repays when they come back
+  - `saversMoveToBetterRate`: 8 of 51 in the first month, 44 after 20
+  - `bankFails` + `failSaversProRata`: loans and savers move, owners' shares gone, each saver's loss within 1 cent of pro rata, money conserved
+  - `bankFailBanner`
+  - `depositsBackedPerBank`: a $1,000 shift between two vaults passes the total check and fails the per-bank one
+  - `banksLongRun`: 15 years, money every day, books monthly
+  - `bankRateSeries`, `bankRateChart` (legend fits), `citizenBankColumn`
+  - Existing tests now count every vault and move savings with `moveDep`. `richOwnerRebuilds` picks the owner by money they can actually spend and tops them up to the rebuild cost (the richest by savings had them in a bank whose vault couldn't pay out). It then accepts the order still waiting in the queue: seed 7's only builder wants a crew of 13 but has 1 worker for 800+ days, because nobody finds the job worth switching to. This builder hiring problem existed before banks and is not fixed here. `buildingsDelivered` also accepts a business that kept ordering after its first order arrived.
+- **Result, 8 seeds × 30 years, calibrated start, means (before → after; years 1/5/10/20/30):**
+  - Banks open: 1 → 3 / 3.1 / 3.6 / 5 / 4.9. Bank startups (cumulative): 0 → 1 / 2 / 2.8 / 5.8 / 6.4. Failures: 0 → 0 / 0.9 / 1.1 / 2.8 / 3.5.
+  - Mortgage rate (average of banks): 5.9 / 5.8 / 7.4 / 12.0 / 14.6% → 5.5 / 5.3 / 5.4 / 5.4 / 5.1% (lowest 3.7%, highest 7.3% at year 30). Savings rate: 2% → 2.4 / 2.9 / 2.5 / 2.8 / 2.6%. Interbank: 3.0 / 4.3 / 5.3 / 6.0 / 6.3%.
+  - Vault ÷ money: .20 / .19 / .15 / .24 / .27 → .23 / .17 / .09 / .14 / .16. Loans ÷ money: 0.92 / 1.60 / 1.67 / 1.30 / 1.73 → 1.00 / 1.47 / 1.80 / 1.61 / 2.04.
+  - Homeowners: 76 / 67 / 57 / 36 / 37% → 77 / 65 / 55 / 34 / 39%. Home price: $221k / 239k / 270k / 254k / 209k → $218k / 226k / 255k / 234k / 225k.
+  - CPI: 126 / 148 / 149 / 79 / 64 → 102 / 126 / 147 / 86 / 89. Weekly wage: $1,766 / 2,694 / 2,824 / 1,828 / 1,952 → $1,556 / 2,311 / 2,662 / 1,845 / 1,949. Gini: .51 / .56 / .63 / .70 / .68 → .51 / .56 / .62 / .69 / .68.
+- **What changed:** competition ended the single bank's climb to 12-15%. Mortgage rates stay 4-6% on average for 30 years (seed averages 2.8-7.8%).
+- **Not settled:**
+  - Banks fail: 0-8 per seed over 30 years (mean 3.5). Most are cash failures (a vault that can't pay withdrawals for a month) or loan losses at small new banks. Savers usually lose 0-25% at the failed bank; one seed's tiny bank lost everything.
+  - The bank count sits at the 5-bank cap from year ~15 in every seed.
+  - The interbank rate often sits above the average mortgage rate. The town is short of reserves: citizens hold 35-53% of all money as pocket cash and builders up to 39%. Short banks bid their mortgage rate and the rate is set by unmet demand.
+  - CPI is about 20% lower in year 1 and higher by year 30 (89 vs 64); the long-run deflation is milder.
