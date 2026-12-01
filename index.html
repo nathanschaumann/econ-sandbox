@@ -424,7 +424,7 @@ const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30
 // building units a day, each worth 0.55 as much: builders earn the same per day as before.
 const BED_UNITS = [0.7, 1, 1.3, 1.65], QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_NAMES = ["Basic", "Standard", "Good", "Luxury"],
   BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, BLD_FLOOR = 0.25, LAND_W = 0.1, LAND_MIN = 0.02,
-  LOC_K = 1.4, LOC_NB = 0.35, BLD_DAYS = 730, GRAD_LO = 1, GRAD_HI = 1.6, QUAL_PTS = 2, ROOMIER = 1.3, DEV_MARGIN = 0.1;
+  LOC_K = 1.4, LOC_NB = 0.35, BLD_DAYS = 730, GRAD_LO = 1, GRAD_HI = 1.6, ROOMIER = 1.3, DEV_MARGIN = 0.1;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
 const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   INVEST_SHARE = 0.5, BUY_SHARE = 0.5, MIN_ORDER = 20000, PROFIT_AT = 1.3, PROFIT_SELL = 0.1, REBAL_AT = 0.95, REBAL_SELL = 0.1, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9, HOME_STOCKS = 0.5,
@@ -453,12 +453,6 @@ const RS_MAX = 0.3, RS_START = 0.05, RS_STEP = 0.02, RD_P = 0.5, RD_GAIN_LO = 0.
 // (classes in full), bought by whoever they live with. N_CIT is the starting population.
 const RET_CUSHION = 30, ADULT = 18, RETIRE = 65, RETIRE_LATE = 70, RETIRE_YEARS = 5, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
   MORT_M = 0.0005, MORT_A = 3.8e-5, MORT_B = 0.09, HOME_SHARE = 0.35, GROWTH0 = 0.0058;
-// Wellbeing (see wellbeingNow), 0-100: standard of living less unmet needs. Standard of living: real consumption (units of
-// SOL_GOODS bought for them, each valued at its day-0 price, per adult-equivalent, a CONS_DAYS running average) against
-// S.consRef, the typical (geometric-mean) day-0 citizen's: 50 there, SOL_PTS more per doubling, so 100 ≈ 32×. Health care
-// and repairs are left out (needing a doctor or a fix is no gain) and so is housing; those count as needs instead. Needs:
-// NEED_PTS off for each of groceries, power, a doctor, a home that is fully unmet (want 100+, scaled down to BUY_AT).
-const SOL_GOODS = [0, 1, 4, 5, 6, 7, 8, 9], ESS_NEEDS = [0, 1, 3], CONS_DAYS = 30, SOL_PTS = 10, NEED_PTS = 20;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
@@ -531,7 +525,6 @@ function newSim(seed) {
   if (params.coldStart) coldStart(seed); else calibratedStart(seed);
   S.firms[S.bank].price = S.rate;
   countDeps();
-  startWellbeing(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));
   makeTrust();
   recordHistory();
 }
@@ -539,8 +532,8 @@ function makeState(seed, rng, cit, total, mkt) {
   return { seed, rng, day: 0, fi: 0, fo: 0, sp: 0, cit, firms: [], total, startups: 0, closures: 0,
     houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
-            citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], wb: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], landVal: [], bldVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
+            citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], unemp: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
+            index: [], trades: [], vol: [], homesVal: [], landVal: [], bldVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [],
             pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [], capB: [], capM: [], invCum: [],
             raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [] },
     rate: params.mortRate, rq: { mid: params.mortRate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, lent: 0, rat: 0 }, bx: { bal: 0, ended: 0, loss: 0 },
@@ -552,7 +545,7 @@ function makeState(seed, rng, cit, total, mkt) {
 }
 function newCitizen(i, name, job, cash) {
   return { id: i + 1, name, job, cash, taste: null, want: null,
-    wb: 50, cons: 0, earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
+    earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
     lowDays: 0, founded: 0, raiseBlock: 0, dep: 0, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, debtBiz: 0, bizDefAmt: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
     exp: IND.map(() => 0), lastG: Math.max(0, job), talent: 1, cashHist: [cash], log: [],
     born: 0, par: -1, with: -1, dead: false, retired: false, pens: [], ra: 0 };          // born: day of birth; par: parent's index; with: index of whoever's home they live in (-1 = their own)
@@ -2063,23 +2056,6 @@ function countDeps() {
 const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
 // How much faster extras grow for whoever pays for them: their cash and savings over RICH_DAYS of the household's essentials.
 const richOf = (pay, essDay) => Math.min(RICH_CAP, Math.max(0.5, (pay.cash + pay.dep) / Math.max(1, RICH_DAYS * essDay * (1 + depsOf(pay)))));
-// Wellbeing parts (constants at SOL_GOODS): standard of living from c.cons, and how many essentials (of 4) go unmet.
-const solOf = c => 50 + SOL_PTS * Math.log2(Math.max(c.cons, S.consRef / 1024) / S.consRef);
-const unmetOf = c => ESS_NEEDS.reduce((a, g) => a + Math.min(1, Math.max(0, (c.want[g] - BUY_AT) / (100 - BUY_AT))), 0) + (dwelling(c) < 0 ? 1 : 0);
-// Home quality adds a little: QUAL_PTS per step above standard (basic −2, good +2, luxury +4).
-const homeQualPts = c => { const d = dwelling(c); return d >= 0 ? QUAL_PTS * (S.houses[d].q - 1) : 0; };
-const wellbeingNow = c => Math.min(100, Math.max(0, solOf(c) - NEED_PTS * unmetOf(c) + homeQualPts(c)));
-// Day 0: price weights (S.p0, today's prices), each citizen's consumption as what their wants call for at their payer's
-// means (at most one unit per shopping pass a day), the typical day-0 citizen's (S.consRef), and their wellbeing.
-function startWellbeing(essDay) {
-  S.p0 = IND.map((_, g) => SOL_GOODS.includes(g) ? indPrice(g) : 0);
-  for (const c of S.live) {
-    const kid = isMinor(c), rich = richOf(payerOf(c), essDay);
-    c.cons = SOL_GOODS.reduce((a, g) => a + S.p0[g] * Math.min(PASS_AT.length, IND[g].rate * c.taste[g] * params.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * (kid && g !== EDU ? CHILD_NEED : 1) / RELIEF), 0) / (kid ? CHILD_NEED : 1);
-  }
-  S.consRef = Math.exp(S.live.reduce((a, c) => a + Math.log(c.cons), 0) / S.live.length);
-  for (const c of S.live) c.wb = wellbeingNow(c);
-}
 const mortality = c => (MORT_M + MORT_A * Math.exp(MORT_B * ageOf(c))) / 365;   // chance of dying today
 function childTalent(p, r) {                                             // regresses halfway toward the median of 1
   const z = Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
@@ -2091,7 +2067,7 @@ function bear(p) {
   c.born = S.day; c.par = p.id - 1; c.with = p.id - 1; c.cashHist = [0];
   c.taste = IND.map(() => 0.5 + r());
   c.want = IND.map((g, k) => k === H ? r() * 40 : g.shop === false || k === REP ? 0 : -50 + r() * 80);
-  c.talent = childTalent(p, r); c.incRing.fill(0); c.inc = 0; c.cons = p.cons; c.wb = p.wb;   // born into the household's standard of living
+  c.talent = childTalent(p, r); c.incRing.fill(0); c.inc = 0;
   S.cit.push(c); S.live.push(c); S.births++;
   return c;
 }
@@ -2499,7 +2475,6 @@ function tick() {
   // covers what they buy for their children too. Essentials come out of it first.
   const budgets = new Map();
   const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = Math.min(p.cash + Math.min(p.dep, S.firms[S.bank].res), Math.floor(Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30) + Math.max(0, p.cash + p.dep - (p.retired ? RET_CUSHION : CUSHION_DAYS) * essDay * (1 + depsOf(p))) * DRAW)); budgets.set(p, b); } return b; };
-  const real = new Float64Array(S.cit.length);   // today's purchases for each person at day-0 prices
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
   // counts the turned-away if `count`.
   const buy = (c, pc, g, any, count) => {
@@ -2513,7 +2488,7 @@ function tick() {
     if (p > pc.cash) withdraw(pc, p - pc.cash);                     // short of cash: from savings
     if (p > pc.cash) return false;
     pc.cash -= p; budgets.set(pc, budget - p); pc.spent += p; addOut(p); f.cash += p; f.totalSales += p; S.sp += p; f.stock -= 1; f.sold++;
-    c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF); real[c.id - 1] += S.p0[g];
+    c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF);
     if (g === EDU) c.classes++;
     if (g === REP) { const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (h) h.cond = Math.min(100, h.cond + REPAIR_PTS); }
     c.log.unshift({ day: S.day, g, p, f: f.id }); if (c.log.length > 40) c.log.pop();
@@ -2534,9 +2509,6 @@ function tick() {
       const order = gIdx.slice().sort((a, b) => c.want[b] * IND[b].w - c.want[a] * IND[a].w);
       for (const g of order) if (IND[g].shop !== false && c.want[g] >= PASS_AT[pass] && !(isEss(g) && c.want[g] >= BUY_AT)) buy(c, pc, g, false, pass === 0);
     }
-    // Wellbeing: standard of living (real consumption, per adult-equivalent) less unmet needs, smoothed.
-    c.cons += (real[i] / (isMinor(c) ? CHILD_NEED : 1) - c.cons) / CONS_DAYS;
-    c.wb = 0.85 * c.wb + 0.15 * wellbeingNow(c);
   }
   // 3b. Housing market, rent, mortgages, savings.
   housingDay(essDay);
@@ -2805,11 +2777,6 @@ function recordHistory() {
     const tot = nw.reduce((a, b) => a + b, 0), top = nw.slice().sort((a, b) => b - a).slice(0, Math.max(1, Math.round(adults.length / 10))).reduce((a, b) => a + b, 0);
     h.top10.push(tot > 0 ? top / tot * 100 : 0); h.giniInc.push(gini(adults.map(c => c.inc))); h.bkCum.push(S.bankruptcies); }
   h.index.push(S.idx); h.trades.push(S.tradesDay); h.vol.push(S.volDay);
-  h.wb.push(live.reduce((s, c) => s + c.wb, 0) / Math.max(1, live.length));
-  { // The 5 worst-off (lowest wellbeing) and the 5 poorest (lowest net worth): their average wellbeing.
-    const avg5 = a => a.slice(0, 5).reduce((s, c) => s + c.wb, 0) / Math.min(5, a.length);
-    h.wbLow5.push(avg5(live.slice().sort((a, b) => a.wb - b.wb)));
-    h.wbPoor5.push(avg5(adults.map(c => [c, netWorth(c)]).sort((a, b) => a[1] - b[1]).map(x => x[0]))); }
   // Saving rate: share of the last ~30 days' income not spent. Blank until a full window exists.
   h.flowInc.push(S.fi); h.flowOut.push(S.fo); S.fi = 0; S.fo = 0;
   const n = h.flowInc.length;
@@ -3549,8 +3516,6 @@ const MINIS = [
     series: [{ d: inflSeries }], fmt: v => fmtPct(v, 1), axis: v => `${+v.toFixed(1)}%`, ref: 0, pad: true },
   { id: "top10", title: "Top 10% share of wealth", tip: "Share of all adults' net worth held by the richest 10% of adults (children own nothing). 10% would be perfectly equal; 100% means they hold everything.",
     series: [{ d: () => S.hist.top10 }], fmt: v => v.toFixed(0) + "%", axis: v => v + "%", lo: 0 },
-  { id: "wb", title: "Wellbeing", full: true, tip: "0 to 100. 50 = a typical person on day 1; +10 each time what they get to buy doubles, −10 each halving; up to −20 each for no groceries, power, doctor or home. Lines: average; the 5 lowest; the 5 poorest adults.",
-    series: [{ d: () => S.hist.wb, name: "Average" }, { d: () => S.hist.wbLow5, name: "5 worst-off" }, { d: () => S.hist.wbPoor5, name: "5 poorest" }], fmt: v => fmtNum(v), axis: v => String(Math.round(v)), lo: 0, hi: 100, legend: true },
   { id: "gini", title: "Inequality (Gini)", full: true, tip: "Gini score: 0 means everyone has the same, 1 means one person has it all. Net worth counts cash, savings, shares at market price, homes and rent owed to them, minus mortgages and debt. Income is what each adult received over the last 28 days (wages, dividends, rent, interest). Adults only: children own and earn nothing.",
     series: [{ d: () => S.hist.gini, name: "Net worth" }, { d: () => S.hist.giniInc, name: "Income (28 days)" }], fmt: v => v.toFixed(2), axis: v => v.toFixed(1), lo: 0, hi: 1, legend: true },
   { id: "retsave", title: "Retirement savings", full: true, tip: "What's put away for retirement, at today's share prices. Retirement accounts: what people put in from their pay (some save nothing, most 2-10%), locked until they retire. Pension funds: what businesses that offer a pension have set aside to pay their workers' pensions. Both are invested across the whole stock market.",
@@ -4061,7 +4026,6 @@ const tCit = new DataTable({
     { id: "prod",     label: "Productivity",   type: "num",  w: 70,  get: c => isMinor(c) ? null : prodShown(c), fmt: v => v.toFixed(2) + "×", tip: "Output vs a beginner in the same industry (1×). Grows with years there, classes and talent; top workers reach ~2-3× in farming, 5-10× in healthcare. Unemployed: their last industry." },
     { id: "expd",     label: "Days in this industry", type: "num", w: 74, get: c => c.job < 0 ? null : c.exp[indOf(c)], tip: "Days of experience in their current industry, including earlier stints. Gains slow down with time; mastery takes 2 years in farming, 10 in healthcare." },
     { id: "denied",   label: "Turned down",    type: "num",  w: 60,  get: c => c.turnedDown, tip: "Applications rejected because the industry wasn't hiring or picked someone more productive." },
-    { id: "wb",       label: "Wellbeing",      type: "num",  w: 70,  get: c => c.wb, fmt: v => fmtNum(v), tip: "0 to 100. 50 = a typical person on day 1; +10 each time what they get to buy doubles, −10 each halving; up to −20 each for no groceries, power, doctor or home." },
     { id: "top",      label: "Wants most",     type: "text", w: 104, get: c => topWant(c), tip: "Their most urgent unmet want right now. A dash means nothing is at the buying threshold." },
     { id: "classes",  label: "Classes taken",  type: "num",  w: 62,  get: c => c.classes, tip: "Education purchases so far." },
     { id: "switches", label: "Job changes",    type: "num",  w: 60,  get: c => c.switches, tip: "How many times they've moved to a better-paying industry." },
@@ -4096,7 +4060,7 @@ const tHome = new DataTable({
     { id: "land",   label: "Land value",     type: "num",  w: 80,  get: h => landOf(h) / 100, fmt: v => fmtUSD(v, 0), tip: "What the lot alone is worth. More near the town centre and in nicer neighbourhoods. It doesn't wear out and survives a fire or storm. It rises when homes are scarce and falls when they sit unsold." },
     { id: "bldg",   label: "Building value", type: "num",  w: 84,  get: h => bldOf(h) / 100, fmt: v => fmtUSD(v, 0), tip: "What the house itself is worth: today's cost to build one like it (bigger and nicer cost more), less wear. A quarter of it is left at condition 0, when it's torn down." },
     { id: "beds",   label: "Size",           type: "num",  w: 60,  get: h => h.bed, fmt: v => `${v} bed`, tip: "Bedrooms, 1 to 4. A household needs one for the adult who heads it, one for each other adult living there and one per two children. Bigger homes cost more to build and rent." },
-    { id: "qual",   label: "Quality",        type: "num",  w: 70,  get: h => h.q, fmt: v => QUAL_NAMES[v], tip: "Basic, Standard, Good or Luxury. Nicer homes cost more to build and rent, and add a little to the wellbeing of whoever lives there (−2 basic to +4 luxury)." },
+    { id: "qual",   label: "Quality",        type: "num",  w: 70,  get: h => h.q, fmt: v => QUAL_NAMES[v], tip: "Basic, Standard, Good or Luxury. Nicer homes cost more to build and rent,." },
     { id: "ask",    label: "Asking price",   type: "num",  w: 84,  get: h => h.sale ? h.sale.ask / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What the seller wants. Starts 5% over value and drops 2% each week unsold." },
     { id: "rent",   label: "Rent per month", type: "num",  w: 76,  get: h => h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 100 : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk / 100 : null, fmt: v => fmtUSD(v, 0), tip: "The tenant's rent, or the asking rent if it's empty. Blank if the owner lives there." },
     { id: "owed",   label: "Rent owed", type: "num", w: 70, get: h => h.owed > 0 ? h.owed / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Unpaid rent the tenant is behind by. Blank if caught up." },
@@ -4275,7 +4239,7 @@ function renderDetail() {
   const stats = [["Cash", fmtC(c.cash)], ["Savings", fmtC(c.dep)], ["Net worth", fmtC(netWorth(c), 0)],
     ["Shares value", c.hold.length ? fmtC(shareValue(c), 0) : DASH, "At today's share prices."], ["Homes owned", `${homesOf(c).length}${homesOf(c).length ? " · " + fmtC(homeValue(c), 0) : ""}`], ["Mortgage left", loanOf(c) ? fmtC(loanOf(c), 0) : DASH], ["Business loan", bizLoanOf(c) ? fmtC(bizLoanOf(c), 0) : DASH], ["Debt", owes(c) > 0 ? fmtC(owes(c), 0) + (c.rentDebt > 0 ? (c.debt > 0 ? ` · ${fmtC(c.rentDebt, 0)} rent` : " rent") : "") : c.rentClaim > 0 ? `Owed ${fmtC(c.rentClaim, 0)} rent` : DASH],
     ["Last paycheck", fmtC(c.lastPay)], [homeStatus(c) === "Rents" ? "Rent per month" : "Mortgage per month", hm ? fmtC(housingCost(c), 0) : DASH], ["Productivity", prodShown(c).toFixed(2) + "×", prodTip(c)],
-    ["Last dividend", fmtC(c.lastDiv)], ["Pension per year", c.pens.length ? fmtC(penYear(c), 0) : DASH, "Earned so far from businesses with a pension; paid monthly once retired."], ["Retirement savings", c.ra > 0 ? fmtC(raValue(c), 0) : DASH, "Their retirement account at today's share prices; locked until they retire."], ["Wellbeing", fmtNum(c.wb)], ["Buys vs typical day 1", (c.cons / S.consRef).toFixed(2) + "×"]];
+    ["Last dividend", fmtC(c.lastDiv)], ["Pension per year", c.pens.length ? fmtC(penYear(c), 0) : DASH, "Earned so far from businesses with a pension; paid monthly once retired."], ["Retirement savings", c.ra > 0 ? fmtC(raValue(c), 0) : DASH, "Their retirement account at today's share prices; locked until they retire."]];
   document.getElementById("dStats").innerHTML = stats.map(([k, v, t]) => `<div><div class="k"${t ? ` data-tip="${esc(t)}"` : ""}>${k}</div><div class="v">${v}</div></div>`).join("");
   document.getElementById("dWants").innerHTML = IND.map((g, i) => g.w === 0 ? "" : `<div class="want-row"><span class="nm">${esc(g.wantLabel || g.good)}</span><span class="bar"><i style="width:${Math.min(100, c.want[i]).toFixed(1)}%"></i></span><span class="n">${Math.round(c.want[i])}</span></div>`).join("");
   document.getElementById("dHold").innerHTML = c.hold.length ? c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares).map(h => { const f = S.firms[h.f];
@@ -4387,7 +4351,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + S.firms[S.bank].res;
     if (sum !== S.total) conserved = false;
     if (S.firms.some(f => !isFinite(f.price) || f.price <= 0 || !isFinite(f.stock))) valid = false;
-    if (S.cit.some(c => !Number.isInteger(c.cash) || c.cash < 0 || !Number.isInteger(c.dep) || c.dep < 0 || !isFinite(c.wb))) valid = false;
+    if (S.cit.some(c => !Number.isInteger(c.cash) || c.cash < 0 || !Number.isInteger(c.dep) || c.dep < 0)) valid = false;
     if (S.firms[S.bank].res < 0 || S.houses.some(h => !h.gone && (!isFinite(h.cond) || (h.sale && !(h.sale.ask > 0))))) valid = false;
     if (!depositsBacked()) valid = false;
     if (openFirms().some(f => !Number.isInteger(f.sp) || f.sp <= 0 || !isFinite(divYear(f)) || !isFinite(f.mom))) pricesOk = false;
@@ -4415,7 +4379,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.highSkillTop = +Math.max(0, ...hi).toFixed(2); out.highSkillPast3x = out.highSkillTop > 3;
   // Construction hires a crew sized to the homes the town is short of, never a rush of most of the town.
   out.constructionCrew = Math.max(...S.hist.workers[B]) <= 2 * BUILD_MAX + MAX_FIRMS;   // homes crew + building-orders crew + founders
-  out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), wb: +S.hist.wb.at(-1).toFixed(1), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
+  out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
   // Leftover debt and bankruptcy: tear down a mortgaged home so its whole loan becomes the
   // owner's debt, then follow them until they pay it off or file. Pinned to the start from scratch:
   // in the calibrated start nearly every mortgage holder also owns shares, which pay the debt off.
@@ -4662,14 +4626,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.longRun = { pop: S.live.length, born: S.births, died: S.deathsN, estates: S.estates, noHeirs: S.noHeirs, movedIn: S.movedIn, medAge: +S.hist.medAge.at(-1).toFixed(1), kids: S.hist.ag0.at(-1), old: S.hist.ag65.at(-1),
       life: +(S.deaths.reduce((a, x) => a + x.age, 0) / Math.max(1, S.deaths.length)).toFixed(1), homeless: S.hist.homeless.at(-1), own: S.hist.own.at(-1) };
     out.populationChanges = S.births > 5 && S.deathsN >= 5 && S.hist.pop.at(-1) === S.live.length && S.hist.pop.at(-1) === N_CIT + S.births - S.deathsN; }
-  // Wellbeing: day 0 averages about 50 from either start; twice the consumption is 10 points more standard of living;
-  // a housed retiree with no income and only a few weeks of essentials in savings is never short of groceries while any are on the shelf.
-  { const cold0 = params.coldStart, d0 = [];
-    for (const cold of [false, true]) { params.coldStart = cold; reset(7); d0.push(+S.hist.wb[0].toFixed(1)); }
-    params.coldStart = false;
-    out.day0Wellbeing = d0.every(v => v >= 45 && v <= 55);
-    const c = S.live.find(x => !isMinor(x)), s0 = solOf(c), cons0 = c.cons; c.cons *= 2; const s1 = solOf(c); c.cons = cons0;
-    out.solDoubles = Math.abs(s1 - s0 - SOL_PTS) < 1e-9 && SOL_PTS === 10 && Math.abs(solOf({ cons: S.consRef }) - 50) < 1e-9;
+  // A housed retiree with no income and only a few weeks of essentials in savings is never short of groceries while any are on the shelf.
+  { const cold0 = params.coldStart;
+    params.coldStart = false; reset(7);
     for (let d = 0; d < 30; d++) tick();
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     const r = S.live.find(x => x.retired && x.with < 0 && x.home >= 0 && S.houses[x.home].ownerC === x.id - 1 && depsOf(x) === 0 && !owes(x) && !bizLoanOf(x));
@@ -4683,7 +4642,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let hungryWithFood = 0;
     for (let d = 0; d < 20 && !r.dead; d++) { tick(); if (d >= 2) worst = Math.max(worst, r.want[0]); if (d >= 2 && r.want[0] >= 100 && openFirms(0).some(f => f.stock >= 1)) hungryWithFood++; bought += r.log.filter(b => b.day === S.day && b.g === 0).length; }
     out.retireeBuysGroceries = !r.dead && hungryWithFood === 0 && bought >= 10;   // hungry only when groceries sold out
-    out.retireeGroceries = { units: bought, worstWant: Math.round(worst), hungryWithFood, spent$: Math.round((r.spent - spent0) / 100), day0wb: d0 };
+    out.retireeGroceries = { units: bought, worstWant: Math.round(worst), hungryWithFood, spent$: Math.round((r.spent - spent0) / 100) };
     params.coldStart = cold0; }
   // Determinism.
   const snap = () => S.cit.map(c => c.cash + ":" + c.job).join(",");
@@ -4760,7 +4719,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
     out.onlyDayTile = document.querySelectorAll(".tile").length === 1 && document.getElementById("tile-day").textContent === fmtNum(S.day);
     drawMinis();
-    out.miniSeries = ["bkCum", "giniInc", "top10", "wbLow5", "wbPoor5", "capB", "capM", "invCum"].every(k => H[k].length === n && H[k].every(Number.isFinite)) && H.giniInc.every(v => v >= -0.01 && v <= 1.01) && H.top10.every(v => v >= 0 && v <= 150) && H.bkCum.at(-1) === S.bankruptcies;
+    out.miniSeries = ["bkCum", "giniInc", "top10", "capB", "capM", "invCum"].every(k => H[k].length === n && H[k].every(Number.isFinite)) && H.giniInc.every(v => v >= -0.01 && v <= 1.01) && H.top10.every(v => v >= 0 && v <= 150) && H.bkCum.at(-1) === S.bankruptcies;
     out.miniChartsDrawn = MINIS.map(m => [m.id, ink(m.cv) > 200 && m.geom != null]).filter(x => !x[1]).map(x => x[0]);
     out.miniTitlesFit = MINIS.filter(m => !one(m.cv.closest(".sec").querySelector(".sec-h b"))).map(m => m.id);
     out.miniLegendFits = MINIS.filter(m => { const h = m.cv.closest(".sec").querySelector(".sec-h"); return h.scrollWidth > h.clientWidth + 1 || h.getClientRects().length !== 1 || h.offsetHeight > 24; }).map(m => m.id);
