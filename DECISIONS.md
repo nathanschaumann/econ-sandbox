@@ -389,3 +389,13 @@
   - The bank count sits at the 5-bank cap from year ~15 in every seed.
   - The interbank rate often sits above the average mortgage rate. The town is short of reserves: citizens hold 35-53% of all money as pocket cash and builders up to 39%. Short banks bid their mortgage rate and the rate is set by unmet demand.
   - CPI is about 20% lower in year 1 and higher by year 30 (89 vs 64); the long-run deflation is milder.
+
+## 2026-11-30 — Workers with a job look for another one every 90 days
+- Nathan's rule: the unemployed look for work every day; someone with a job looks for a different one only every 3 months. Before, every worker compared every opening every day, so the median job lasted ~5-8 days (real life: ~4 years).
+- Each person's check day is 90 days counted from when they started their current job (`jobSince`, `JOB_CHECK_DAYS`), so the town doesn't switch in step. People who start the game employed get a start date a year back plus a spread of 0-89 days. On the check day the old rules apply (20% more pay, or any raise on a "restless" day: Job-switch chance, now a chance per check day, not per day).
+- Not gated: layoffs (the laid-off person is unemployed and searches daily), retirement, death, closures, starting or buying a business (low earners still open businesses), and the founder's 1-year rule.
+- Citizens table: "Days in job" column; a "Median days in job" mini chart.
+- Result (8 seeds x 20 years): median job so far ~190-260 days (was not tracked; finished jobs lasted a median 8 days, now 73-90, i.e. mostly the first check). Job-to-job moves per worker-year 13 -> 1.5. Unemployment ~0 either way. Weekly wage ~20-25% lower, worst-5 wellbeing lower, more startups and businesses (low earners can't move, so they open their own). Year-1 shortages are bigger (nobody rebalances at once).
+- Hiring: businesses hire the unemployed and whoever's check day it is. A builder with a big order and nobody unemployed can stay short-handed for a long time (its pay isn't 20% better, so checkers don't come); no poaching was added. Self-test fixtures that assumed fast job moves were changed (a full building crew, a loan-eligible industry, a richer rebuilder, firms with no capital yet).
+- Pensions: vesting stays immediate. A job now lasts months to years, so a 3-year vesting period would start to bite for some workers (most would still not vest), so it is a real choice now; not implemented.
+- Self-test: `employedSwitchOnlyOnCheckDay`, `unemployedFindWorkAnyDay`, `jobSearchMoneyConserved`.
