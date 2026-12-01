@@ -6383,7 +6383,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // 7. Long run: money adds up every day and every bank's books balance, for 15 years.
     reset(3); let bad = 0, unbacked = 0, nMax = 0;
     for (let d = 0; d < 365 * 15; d++) { tick(); if (!money()) bad++; if (d % 30 === 0 && !depositsBacked()) unbacked++; nMax = Math.max(nMax, bankList().length); }
-    out.banksLongRun = bad === 0 && unbacked === 0 && bankList().length >= 1 && nMax <= MAX_FIRMS && S.rate >= RATE_MIN && S.rate <= RATE_MAX;
+    out.banksLongRun = bad === 0 && unbacked === 0 && bankList().length >= 1 && nMax <= MAX_FIRMS && S.rate >= RATE_MIN && S.rate <= RATE_MAX + LAM_MAX && bankList().every(b => b.rq.mid >= RATE_MIN && b.rq.mid <= RATE_MAX && b.lam >= 0 && b.lam <= LAM_MAX);   // a bank's rate = its base (RATE_MIN-RATE_MAX) + what scarce money costs it (0-LAM_MAX)
     out.banksAfter15y = { banks: bankList().length, starts: S.bankStarts || 0, fails: S.bankFails || 0, rates: bankList().map(b => b.rate + "/" + b.sav).join(" "), ib: S.ib && S.ib.rate };
     // The chart: a line per bank and the interbank rate, legend fits; the Citizens table has a Bank column.
     { const H = S.hist, n = H.rate.length;
