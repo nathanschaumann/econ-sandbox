@@ -1214,6 +1214,7 @@ function bankFail(b) {
   if (b.closed) return;
   const acq = bankList().filter(x => x !== b).sort((x, y) => y.eq - x.eq || x.id - y.id)[0];
   if (!acq) return;
+  penClose(b);   // first: an overfunded pension's surplus comes back as cash, which goes to the savers below (after it, nobody would own it)
   b.res += b.cash; b.eq += b.cash; b.cash = 0;
   const k = bookOf(b), A = b.res + FAIL_DISC * k.L + k.lent, owed = k.D + k.owe;
   // The shortfall is shared pro rata by its savers and the banks that lent to it overnight (a lender's loss comes off its equity).
@@ -1231,7 +1232,6 @@ function bankFail(b) {
   acq.res += b.res; acq.eq += gain; b.res = 0; b.eq = 0;
   acq.bx.bal += b.bx.bal; acq.bx.ended += b.bx.ended; acq.bx.loss += b.bx.loss;
   for (const c of S.cit) if (c.job === b.id) c.job = -1;
-  penClose(b);
   for (const o of b.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== b.id);
   b.owners = []; b.closed = true; b.closedDay = S.day; b.failed = true; S.closures++; S.bankFails = (S.bankFails || 0) + 1;
   const e = { day: S.day, kind: "bank", name: b.name, to: acq.name, lost, lostIB, D: k.D, loans: k.L, why: b.why || "losses" };
@@ -4729,6 +4729,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // without gets a loan at the mortgage rate + the premium; closing with the loan unpaid turns the
   // rest into the founder's debt. Money is conserved throughout.
   { reset(7); for (let d = 0; d < 200; d++) tick();
+    // Fixture: banks go through dry spells when every vault sits at its reserve floor (on seed 7, roughly days 170-300) and
+    // refuse every loan; wait for a day when one could lend a founder $50,000, so the loan below is judged on the founder.
+    while (S.day < 600 && !bankList().some(b => canLend(b, 5000000, bookMap()))) tick();
     const money = () => S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + vaultTotal();
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
@@ -4783,6 +4786,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.bizLoanMoneyConserved = ok3; }
   // Handing off and selling a business instead of closing it.
   { reset(7); for (let d = 0; d < 200; d++) tick();
+    // Fixture: banks go through dry spells when every vault sits at its reserve floor (on seed 7, roughly days 170-300) and
+    // refuse every loan; wait for a day when one could lend a founder $50,000, so the loan below is judged on the founder.
+    while (S.day < 600 && !bankList().some(b => canLend(b, 5000000, bookMap()))) tick();
     const money = () => S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + vaultTotal();
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
@@ -5357,6 +5363,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       disFire(h); const L = S.lots[h.lot];
       out.landSurvivesFire = h.gone && L.own === c.id - 1 && Math.abs(lotLand(h.lot) - land0) < 1 && Math.abs(homeValue(c) - homesOf(c).reduce((a, x) => a + houseValue(x), 0) - land0) < 1;
       const spare = c.cash + c.dep - 30 * essOf() * (1 + depsOf(c));
+      // Fixture: a builder only buys a lot with cash it has not already been paid for work (f.cash - f.pre); if the town's
+      // builders are short on this day, the richest citizen invests the difference in the best-off one (money just moves).
+      { const bs = openFirms(B).sort((a, b) => (b.cash - b.pre) - (a.cash - a.pre) || a.id - b.id), need = Math.round(lotLand(h.lot)) - (bs[0].cash - bs[0].pre);
+        const r = S.live.filter(x => x !== c).sort((a, b) => cashAvail(b) - cashAvail(a))[0];
+        if (need > 0 && payOut(r, need)) bs[0].cash += need; }
       lotDecide(h.lot, essOf());
       out.poorOwnerSellsLot = (owes(c) > 0 || spare < bldOf({ ...h, cond: 100 })) && L.own === -1 && L.paid === Math.round(land0) && Math.abs(liq(c) - fw0 - L.paid) <= 1 && money(); }
     { const h = oo.filter(x => !x.gone && ageOf(S.cit[x.ownerC]) < 60).sort((a, b) => cashAvail(S.cit[b.ownerC]) - owes(S.cit[b.ownerC]) - cashAvail(S.cit[a.ownerC]) + owes(S.cit[a.ownerC]))[0], c = S.cit[h.ownerC], ci = c.id - 1, lot = h.lot, bed = h.bed, q = h.q, d0 = S.day, rb0 = S.rebuilds;
