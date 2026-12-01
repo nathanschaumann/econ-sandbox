@@ -315,6 +315,16 @@
           <div class="cv-wrap"><canvas id="cvBigMac"></canvas></div>
         </div>
       </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Yearly rate of final spending (last 30 days): what people buy, rent (plus what owners would pay to rent their own home), new homes, and business buildings and machines. In day-0 dollars. Left out: resales, land, shares, loans and bank interest.">GDP</b></div>
+          <div class="cv-wrap"><canvas id="cvGdp"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="GDP divided by everyone alive that day, children included. In day-0 dollars (CPI price rises taken out). Hover for that day's dollars and growth over the past year.">GDP per capita</b></div>
+          <div class="cv-wrap"><canvas id="cvGdpPc"></canvas></div>
+        </div>
+      </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
         <div class="sec">
           <div class="sec-h"><b id="techTitle" data-tip="Output per worker from research, 1.0 on day 0, for the three industries furthest ahead and the average of all 11 (banking does no research). Businesses spend some of their workers' time on research; breakthroughs raise output per worker 5-15% for good, and rivals copy them over a few years. Hover for every industry.">Technology by industry</b></div>
@@ -652,13 +662,14 @@ function makeState(seed, rng, cit, total, mkt) {
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], unemp: [], tenure: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
             index: [], trades: [], vol: [], homesVal: [], landVal: [], bldVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
             pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [], capB: [], capM: [], invCum: [],
-            raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [] },
+            raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [],
+            gdp: [], gdpReal: [], gdpParts: { cons: [], rep: [], rent: [], imp: [], home: [], bizB: [], mach: [] } },
     rate: params.mortRate, savAvg: params.saveRate, ibl: [], ib: null, failQ: new Set(), bankLog: [], bankFails: 0, bailIns: 0, brng: mulberry32((seed * 1597334677) ^ 0xba4c),
     bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
     rrng: mulberry32((seed * 2654435761) ^ 0x5eed), rd: { exp: IND.map(() => 0), val: IND.map(() => 0) }, breakthroughs: 0,
     live: cit.slice(), lrng: mulberry32((seed * 2246822519) ^ 0xa9e5), names: new Set(cit.map(c => c.name)), births: 0, deathsN: 0, deaths: [], noHeirs: 0, movedIn: 0, estates: 0, estateLoss: 0, depN: null,
-    kref: IND.map(() => ({ b: 0, m: 0 })), cl: [], invDay: 0, invCum: 0, coLent: 0, wageLent: 0, premPaid: 0, coDefaults: 0, coWritten: 0, kSold: 0, kScrap: 0, kLostDis: 0, bDel: 0 };
+    kref: IND.map(() => ({ b: 0, m: 0 })), cl: [], invDay: 0, invCum: 0, coLent: 0, wageLent: 0, premPaid: 0, coDefaults: 0, coWritten: 0, kSold: 0, kScrap: 0, kLostDis: 0, bDel: 0, gdpD: gdpZero() };
 }
 // A worker's own loyalty, 0-LOY_MAX, spread evenly by id (golden-ratio steps) so it uses no random draws.
 const baseLoyalty = id => ((id * 0.6180339887498949) % 1) * LOY_MAX;
@@ -1376,7 +1387,7 @@ function payRentDebt(t, amt) {                                         // oldest
   while (left > 0 && t.rentTo.length) {
     const e = t.rentTo[0], x = Math.min(left, e.amt);
     if (!payOut(t, x)) break;
-    const ll = S.cit[e.ci]; ll.cash += x; addInc(ll, x); addOut(x); ll.rentIn += x; ll.rentClaim -= x; t.rentPaid += x; S.sp += x;
+    const ll = S.cit[e.ci]; ll.cash += x; addInc(ll, x); addOut(x); ll.rentIn += x; ll.rentClaim -= x; t.rentPaid += x; S.sp += x; S.gdpD.rent += x;
     e.amt -= x; t.rentDebt -= x; left -= x; paid += x;
     if (e.amt === 0) t.rentTo.shift();
   }
@@ -1562,7 +1573,7 @@ function deliverOrders(f) {
     if (b.closed) { f.pre -= o.c; f.bo.shift(); continue; }
     if (avail <= 1e-9) break;
     const x = Math.min(o.u, avail), c = x >= o.u ? o.c : Math.round(o.c * x / o.u);
-    o.u -= x; o.c -= c; f.pre -= c; avail -= x; f.stock -= x; b.kb += x; S.bDel += x; b.onB = Math.max(0, b.onB - x);
+    o.u -= x; o.c -= c; f.pre -= c; avail -= x; f.stock -= x; b.kb += x; S.bDel += x; b.onB = Math.max(0, b.onB - x); S.gdpD.bizB += c;
     if (o.u <= 1e-9) f.bo.shift();
   }
 }
@@ -1586,7 +1597,7 @@ function buyMachines() {
       const amt = Math.min(want, Math.round(u * p)); if (amt <= 0) continue;
       room.set(s, room.get(s) - u); s.stock -= u;
       if (s !== f) { f.cash -= amt; s.cash += amt; } s.totalSales += amt;
-      f.mBud -= amt; f.km += u; want -= amt; S.invDay += amt; f.invTot += amt;
+      f.mBud -= amt; f.km += u; want -= amt; S.invDay += amt; f.invTot += amt; S.gdpD.mach += amt;
     }
     if (want >= 1 && sellers.length) { sellers[0].short += want / cents(sellers[0].price); sellers[0].lost += want / cents(sellers[0].price); }   // couldn't get them: turned away
   }
@@ -1769,7 +1780,7 @@ function housingDay(essDay) {
       if (o.f !== f.id) { o.f = f.id; o.c = 0; }                         // its builder closed: another takes it over (the money went with the first)
       if (f.stock < o.u) break;
       f.stock -= o.u; f.pre -= o.c; S.hq.splice(oi, 1);
-      const h = newHouse(o.lot, 100, S.day, o.bed, o.q), c = S.cit[o.ci]; S.houses.push(h); S.built++; S.rebuilds++;
+      const h = newHouse(o.lot, 100, S.day, o.bed, o.q), c = S.cit[o.ci]; S.houses.push(h); S.built++; S.rebuilds++; S.gdpD.home += o.u * S.mkt.bld;
       if (c.dead) { h.ownerF = f.id; list(h); } else { h.ownerC = o.ci; h.rentAsk = Math.round(S.mkt.rent * rentF(h)); }
       continue;
     }
@@ -1779,7 +1790,7 @@ function housingDay(essDay) {
     if (!permitOk()) { S.permitWaits++; break; }
     const lot = freeLot(); if (lot < 0) break;
     f.stock -= u; const h = newHouse(lot, 100, S.day, f.plan.bed, f.plan.q); f.plan = null;
-    h.ownerF = f.id; S.houses.push(h); list(h); S.built++; S.permitLog.push(S.day);
+    h.ownerF = f.id; S.houses.push(h); list(h); S.built++; S.permitLog.push(S.day); S.gdpD.home += u * S.mkt.bld;   // GDP: the building's value, not the land
   }
   // 3. Rent day. Tenants pay a month ahead. One who can't pay in full falls behind: the lease still
   //    rolls on, and the unpaid part is owed to the landlord. Next rent day they owe this month plus
@@ -1802,7 +1813,7 @@ function housingDay(essDay) {
     if (!cheaper && h.owed <= 0 && h.bed < need(t)) cheaper = vacant().filter(v => v.bed >= need(t) && v.rentAsk <= Math.max(h.rent * ROOMIER, 0) && v.rentAsk <= HOME_SHARE * monthlyInc(t) && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0];
     if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * rentF(h)); continue; }
     const wasBehind = h.owed > 0, bill = h.owed + h.rent, pay = Math.min(bill, t.cash + Math.min(t.dep, S.firms[t.bk].res));
-    if (pay > 0) { payOut(t, pay); const ll = S.cit[h.ownerC]; ll.cash += pay; addInc(ll, pay); addOut(pay); ll.rentIn += pay; t.rentPaid += pay; S.sp += pay; }
+    if (pay > 0) { payOut(t, pay); const ll = S.cit[h.ownerC]; ll.cash += pay; addInc(ll, pay); addOut(pay); ll.rentIn += pay; t.rentPaid += pay; S.sp += pay; S.gdpD.rent += pay; }
     h.owed = bill - pay;
     if (wasBehind && h.owed >= h.rent) { evict(h, true); continue; }
     h.due = S.day + LEASE_DAYS;
@@ -1934,7 +1945,7 @@ function housingDay(essDay) {
     const h = rentalFor(vac, max, need(c));
     if (!h) continue;
     c.with = -1;
-    payOut(c, h.rentAsk); const ll = S.cit[h.ownerC]; ll.cash += h.rentAsk; addInc(ll, h.rentAsk); addOut(h.rentAsk); ll.rentIn += h.rentAsk; c.rentPaid += h.rentAsk; S.sp += h.rentAsk;
+    payOut(c, h.rentAsk); const ll = S.cit[h.ownerC]; ll.cash += h.rentAsk; addInc(ll, h.rentAsk); addOut(h.rentAsk); ll.rentIn += h.rentAsk; c.rentPaid += h.rentAsk; S.sp += h.rentAsk; S.gdpD.rent += h.rentAsk;
     h.occ = c.id - 1; h.rent = h.rentAsk; h.owed = 0; h.due = S.day + LEASE_DAYS; c.home = h.id;
   }
   // 9. Market rent = average current rent (at full condition). Builders: would-be buyers with
@@ -2836,6 +2847,7 @@ function tick() {
     if (p > pc.cash) withdraw(pc, p - pc.cash);                     // short of cash: from savings
     if (p > pc.cash) return false;
     pc.cash -= p; budgets.set(pc, budget - p); pc.spent += p; addOut(p); f.cash += p; f.totalSales += p; S.sp += p; f.stock -= 1; f.sold++;
+    S.gdpD[g === REP ? "rep" : "cons"] += p;                         // GDP: a final sale to a household
     c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF);
     if (g === EDU) c.classes++;
     if (g === REP) { const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (h) h.cond = Math.min(100, h.cond + REPAIR_PTS); }
@@ -3218,6 +3230,7 @@ function recordHistory() {
     h.capB.push(vb / 100); h.capM.push(vm / 100); S.invCum += S.invDay; S.invDay = 0; h.invCum.push(S.invCum / 100); }                   // %/yr on new mortgages; average business-loan offer
   recordCpi(h);
   recordBigMac(h);
+  recordGdp(h);
 }
 
 // Consumer price index: fixed-basket (Laspeyres), 100 on day 0. The basket is every shopped good
@@ -3274,6 +3287,30 @@ function recordBigMac(h) {
   if (i < CPI_WIN) { h.bigmac.push(null); return; }
   if (i === CPI_WIN) for (let j = 1; j < i; j++) h.bigmac[j] = bigMacAt(h, j);
   h.bigmac.push(bigMacAt(h, i));
+}
+/* ---- GDP (expenditure side): final spending only, in cents a day (see DECISIONS, "GDP") ----
+   cons: everything households buy from businesses but repairs (rep); rent: rent paid to landlords; imp: the rent an
+   owner-occupier would pay for their own home (market rent for that home, a day's worth); home: new homes and rebuilds
+   finished today, at the cost of a building (S.mkt.bld a unit; the land under them is not produced, so it's left out);
+   bizB / mach: business buildings delivered and machines bought (investment). Home resales, share trades, loans, interest
+   and secondhand capital only swap existing things or money and are not counted. Real GDP is in day-0 dollars (÷ CPI/100;
+   the CPI's first 60 days are filled in once its basket exists, so real GDP's are too). */
+const gdpZero = () => ({ cons: 0, rep: 0, rent: 0, home: 0, bizB: 0, mach: 0 });
+const cpiOr100 = (h, i) => h.cpi[i] > 0 ? h.cpi[i] : 100;
+function recordGdp(h) {
+  const d = S.gdpD, P = h.gdpParts; let imp = 0;
+  for (const x of liveHouses()) if (x.occ >= 0 && x.occ === x.ownerC) imp += S.mkt.rent * rentF(x) / 30;
+  const parts = { ...d, imp: Math.round(imp) }; let tot = 0;
+  for (const k in P) { P[k].push(Math.round(parts[k])); tot += Math.round(parts[k]); }
+  h.gdp.push(tot); h.gdpReal.push(tot * 100 / cpiOr100(h, h.gdp.length - 1)); S.gdpD = gdpZero();
+  const i = h.gdp.length - 1;
+  if (i === CPI_WIN) for (let j = 1; j < i; j++) h.gdpReal[j] = h.gdp[j] * 100 / cpiOr100(h, j);   // the CPI was just filled in back to day 1
+}
+// Yearly rate at day i: the last 30 days (fewer at the start; day 0 has no spending) × 365 ÷ days, in dollars; pc: per person alive.
+function gdpYear(arr, i, pc) {
+  const j0 = Math.max(1, i - 29); if (i < 1) return null;
+  let s = 0; for (let j = j0; j <= i; j++) s += pc ? arr[j] / Math.max(1, S.hist.pop[j]) : arr[j];
+  return s / (i - j0 + 1) * 365 / 100;
 }
 // Share of the day-0 basket's cost held by each good (and rent): what the index weights come to.
 function cpiWeights() {
@@ -3805,6 +3842,60 @@ cvBigMac.addEventListener("mousemove", e => {
   drawBigMac();
 });
 cvBigMac.addEventListener("mouseleave", () => { ui.hoverBigMac = null; hideChartTip(); drawBigMac(); });
+
+/* ---- GDP and GDP per capita: real (day-0 dollars), $ a year; nominal shown in the tooltip ---- */
+// Yearly-rate series (gdpYear), extended a day at a time; rebuilt on a new run or when the CPI fills in its first 60 days.
+let gdpCache = null;
+function gdpSeries() {
+  const H = S.hist, n = H.gdp.length;
+  if (!gdpCache || gdpCache.hist !== H || gdpCache.len > n || gdpCache.len <= CPI_WIN + 1) gdpCache = { hist: H, len: 0, real: [], nom: [], realPc: [], nomPc: [] };
+  const c = gdpCache;
+  for (let i = c.len; i < n; i++) { c.real[i] = gdpYear(H.gdpReal, i, false); c.nom[i] = gdpYear(H.gdp, i, false); c.realPc[i] = gdpYear(H.gdpReal, i, true); c.nomPc[i] = gdpYear(H.gdp, i, true); }
+  c.len = n; return c;
+}
+const cvGdp = document.getElementById("cvGdp"), cvGdpPc = document.getElementById("cvGdpPc");
+const gdpGeom = { total: null, pc: null };
+function drawGdpChart(cv, key) {
+  const { ctx, w, h } = prep(cv), G = gdpSeries(), pc = key === "pc", real = pc ? G.realPc : G.real, nom = pc ? G.nomPc : G.nom;
+  const len = real.length, [i0, i1] = rangeIdx(len);
+  const area = { x0: 44, x1: w - 48, y0: 20, y1: h - 16 };
+  let mx = 1; for (let i = i0; i <= i1; i++) mx = Math.max(mx, real[i] || 0);
+  const py = yAxis(ctx, area, 0, mx * 1.05, shortUSD, 3);
+  const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
+  ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  disMarks(ctx, area, px, i0, i1);
+  line(ctx, real, i0, i1, px, py, COL.s1);
+  gdpGeom[key] = { legendEnd: area.x0 };   // one line (real), so no legend; nominal is in the tooltip
+  const labs = [[real[i1], real[i1] == null ? 0 : py(real[i1])]].filter(l => l[0] != null).sort((a, b) => a[1] - b[1]);
+  for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 13) labs[k][1] = labs[k - 1][1] + 13;
+  ctx.textAlign = "left"; ctx.fillStyle = COL.text;
+  for (const [v, y] of labs) ctx.fillText(shortUSD(v), area.x1 + 6, Math.min(y, area.y1 + 4));
+  const d = ui.hoverGdp;
+  if (d != null && d >= i0 && d <= i1) {
+    const hx = Math.round(px(d)) + .5;
+    ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+    for (const [arr, col] of [[real, COL.s1]]) if (arr[d] != null) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
+  }
+  Object.assign(gdpGeom[key], { area, i0, i1, real, nom });
+}
+function drawGdp() { drawGdpChart(cvGdp, "total"); drawGdpChart(cvGdpPc, "pc"); }
+for (const [cv, key] of [[cvGdp, "total"], [cvGdpPc, "pc"]]) {
+  cv.addEventListener("mousemove", e => {
+    const g = gdpGeom[key]; if (!g || !g.area) return;
+    const r = cv.getBoundingClientRect(), a = g.area;
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
+    const d = Math.round(g.i0 + f * (g.i1 - g.i0)); ui.hoverGdp = d;
+    if (g.real[d] == null) hideChartTip();
+    else {
+      const unit = key === "pc" ? " a person a year" : " a year", yoy = d - 365 >= 1 && g.real[d - 365] > 0 ? (g.real[d] / g.real[d - 365] - 1) * 100 : null;
+      showChartTip(`Day ${d}${key === "pc" ? `: ${fmtNum(S.hist.pop[d])} people` : ""}<br><span class="sw" style="background:${COL.s1}"></span>Real <b>${fmtUSD(g.real[d], 0)}</b>${unit} <span style="opacity:.7">(day-0 dollars)</span><br><span style="opacity:.7">In that day's dollars: ${fmtUSD(g.nom[d], 0)}${unit}</span>`
+        + (yoy == null ? "" : `<br>Real growth over the past year: <b>${fmtPct(yoy, 1)}</b>`), e.clientX, e.clientY);
+    }
+    drawGdp();
+  });
+  cv.addEventListener("mouseleave", () => { ui.hoverGdp = null; hideChartTip(); drawGdp(); });
+}
 
 /* ---- Technology by industry: the three furthest ahead (at the range's last day) plus the average of all 11 ---- */
 const TECH_G = IND.map((_, g) => g).filter(g => g !== BANK);
@@ -4699,7 +4790,7 @@ function renderTiles() {
 
 let dirty = true, lastTable = 0;
 function renderAll(forceTables) {
-  renderTiles(); disUI(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
+  renderTiles(); disUI(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawGdp(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
   const now = performance.now();
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }
@@ -5143,12 +5234,18 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.valueSeries = fin(H.homesVal) && fin(H.bizVal);
     out.cpiSeries = H.cpi.length === n && H.cpi[0] === 100 && H.cpi.every(v => Number.isFinite(v) && v > 0) && !!S.cpiQ;
     out.cpiBasket = (() => { const w = cpiWeights(); return !!w && w[B] === undefined && w[BANK] === undefined && Math.abs(Object.values(w).reduce((a, b) => a + b, 0) - 1) < 1e-9 && w.rent > 0; })();
-    setTab("ind"); drawWorth(); drawCpi(); drawBigMac(); drawRate();
+    setTab("ind"); drawWorth(); drawCpi(); drawBigMac(); drawGdp(); drawRate();
     const ink = cv => { const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) k++; return k; };
     out.worthChartDrawn = ink(cvWorth) > 200 && worthGeom != null;
     out.cpiChartDrawn = ink(cvCpi) > 200 && cpiGeom != null;
     out.bigMacSeries = H.bigmac.length === n && !!S.cpiQ && H.bigmac.slice(CPI_WIN).every(v => Number.isFinite(v) && v > 0) && H.bigmac.slice(1, CPI_WIN).every(v => v == null || (Number.isFinite(v) && v > 0));
     out.bigMacChartDrawn = ink(cvBigMac) > 200 && bmGeom != null;
+    // GDP: one entry a day, never negative, parts add up to the total; real = nominal ÷ CPI; both charts drawn with their legends inside.
+    { const P = H.gdpParts, ok = a => a.length === n && a.every(v => Number.isFinite(v) && v >= 0);
+      out.gdpSeries = ok(H.gdp) && ok(H.gdpReal) && Object.values(P).every(ok) && H.gdp.every((v, i) => Object.values(P).reduce((a, p) => a + p[i], 0) === v)
+        && H.gdpReal.every((v, i) => Math.abs(v - H.gdp[i] * 100 / cpiOr100(H, i)) <= 1e-6 * Math.max(1, v)) && H.gdp.slice(1).some(v => v > 0);
+      out.gdpChartsDrawn = ink(cvGdp) > 200 && ink(cvGdpPc) > 200 && !!gdpGeom.total?.area && !!gdpGeom.pc?.area && gdpGeom.total.legendEnd <= gdpGeom.total.area.x1 && gdpGeom.pc.legendEnd <= gdpGeom.pc.area.x1;
+      const G = gdpSeries(); out.gdpEnd = { realPc: Math.round(G.realPc.at(-1)), nomPc: Math.round(G.nomPc.at(-1)), real: Math.round(G.real.at(-1)) }; }
     out.rateSeries = H.rate.length === n && H.bizRate.length === n && H.rate.every(v => Number.isFinite(v) && v >= RATE_MIN && v <= RATE_MAX)
       && H.bizRate.every((v, i) => Number.isFinite(v) && v >= H.rate[i] + BL_MARGIN - 0.01 && v <= H.rate[i] + BL_PREM_MAX + 0.01) && H.rate.at(-1) === S.rate;
     out.rateChartDrawn = ink(cvRate) > 200 && rateGeom != null;
@@ -5160,7 +5257,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.techEnd = { avg: +techGeom.avg.at(-1).toFixed(3), top: techGeom.top.map(g => IND[g].id + " " + H.tech[g].at(-1).toFixed(2)).join(", "), breakthroughs: S.breakthroughs, research: +(H.rsAvg.at(-1) * 100).toFixed(1) };
     const one = el => !!el && el.scrollWidth <= el.clientWidth + 1 && el.getClientRects().length === 1;
     const ttl = t => [...document.querySelectorAll("#mid-card .sec-h b")].find(b => b.textContent === t);
-    out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)")); out.bigMacTitleFits = one(ttl("Hours to buy the basket")); out.rateTitleFits = one(ttl("Mortgage rate")); out.techTitleFits = one(ttl("Technology by industry"));
+    out.worthTitleFits = one(ttl("Total wealth")); out.cpiTitleFits = one(ttl("Consumer prices (CPI)")); out.bigMacTitleFits = one(ttl("Hours to buy the basket")); out.gdpTitlesFit = one(ttl("GDP")) && one(ttl("GDP per capita")); out.rateTitleFits = one(ttl("Mortgage rate")); out.techTitleFits = one(ttl("Technology by industry"));
     out.bigMacRange = { lo: +Math.min(...H.bigmac.filter(v => v != null)).toFixed(1), hi: +Math.max(...H.bigmac.filter(v => v != null)).toFixed(1) };
     out.tileLabelsFit = [...document.querySelectorAll(".tile .k, .tile .v")].every(one);
     out.onlyDayTile = document.querySelectorAll(".tile").length === 1 && document.getElementById("tile-day").textContent === fmtNum(S.day);
