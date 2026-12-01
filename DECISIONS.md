@@ -400,3 +400,6 @@
 - Pensions: vesting stays immediate. A job now lasts months to years, so a 3-year vesting period would start to bite for some workers (most would still not vest), so it is a real choice now; not implemented.
 - Self-test: `employedSwitchOnlyOnCheckDay`, `unemployedFindWorkAnyDay`, `jobSearchMoneyConserved`.
 - 2026-11-30 fix: a failing bank closed its pension plan after its cash had gone to its savers, so an overfunded plan's surplus was left as cash in a closed bank nobody owned (money still added up, but no one's net worth held it; `retirementLongRun` caught it on seed 3, year 19). The plan now closes first, so the surplus goes to the savers with the rest of its cash.
+
+## 2026-11-30 - Fresh start per run
+- `newSim` clears the old state first. Before, a new run read the previous run's average savings rate during setup, so the same seed could play out differently depending on what ran before.
