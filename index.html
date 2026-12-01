@@ -413,6 +413,13 @@ const HOP_PTS = [[0, 0], [0.05, 0.01], [0.25, 0.25], [0.5, 0.75], [0.6, 1]], HOP
 // Loyalty: each worker's own pay bonus a new job must beat, 0-LOY_MAX of pay, plus LOY_YEAR a year in the same job
 // (back to their own base on switching).
 const LOY_MAX = 0.10, LOY_YEAR = 0.01;
+// Undercutting. Someone out of work UC_IDLE+ days offers to work for less than a business pays: UC_START below its rate
+// at first, UC_WEEK more for each further week out of work, at most UC_MAX below, and never under minHr (one adult's
+// essentials for a 40-hour week). A business takes the offer when it costs at least UC_GAIN less per unit of output
+// than its worst-value worker (pay ÷ productivity; ties: the least productive), the offer comes from someone at least
+// UC_PROD as productive as that worker, and that worker has been there UC_TENURE+ days and isn't the founder. At most one
+// swap a business a day. The discount ends after UC_YEARS in the job.
+const UC_IDLE = 7, UC_START = 0.05, UC_WEEK = 0.01, UC_MAX = 0.30, UC_GAIN = 0.05, UC_PROD = 0.9, UC_TENURE = 30, UC_YEARS = 1;
 // Hourly pay (see "5. Payday" and "Hourly rates" in tick). Each business posts one hourly rate, f.hr, in cents for a 1.0×
 // worker (a beginner, the "Productivity" column's 1.00×); each worker earns f.hr × their productivity there × c.disc (1, or
 // less for someone hired on their own lower offer) for HOURS_WEEK hours a week, paid on payday for the days worked.
@@ -687,6 +694,42 @@ function settleJob(c) {
 }
 // Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
 function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
+// Undercutting (see UC_*). Each day, after hiring, everyone still out of work UC_IDLE+ days offers themselves to the
+// business that would pay them most at their discount, among those where they'd cost less per unit of output than its
+// rate and could fill in for its weakest worker. The business counts the offer (f.bids, a reason to cut its rate) and
+// takes it if it beats its worst-value worker by UC_GAIN: that worker is let go (paid for the days worked), the bidder
+// hired at the discount (c.disc). Returns the swaps made [{f, hired, fired}].
+function undercutDay(essDay) {
+  const floor = minHr(essDay), crew = S.firms.map(() => []), done = new Set(), swaps = [];
+  for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
+  const bidders = S.cit.filter(c => c.job < 0 && inWorkforce(c) && c.idleDays >= UC_IDLE).sort((a, b) => b.idleDays - a.idleDays || a.id - b.id);
+  for (const c of bidders) {
+    const d = Math.min(UC_MAX, UC_START + UC_WEEK * Math.floor((c.idleDays - UC_IDLE) / 7));
+    let best = null;
+    for (const f of S.firms) {
+      if (f.closed || !(f.hr > 0) || done.has(f.id)) continue;
+      const pr = prodRel(c, f.g), disc = Math.max(1 - d, floor / (f.hr * pr));
+      if (disc >= 1) continue;                                          // their floor is above what it pays: no undercut
+      const outs = crew[f.id].filter(w => w.id !== f.founder && S.day - w.jobSince >= UC_TENURE);
+      if (!outs.length) continue;
+      const worst = outs.reduce((x, w) => { const vx = f.hr * x.disc, vw = f.hr * w.disc; return vw > vx + 1e-9 || (Math.abs(vw - vx) <= 1e-9 && (prodRel(w, f.g) < prodRel(x, f.g) || (prodRel(w, f.g) === prodRel(x, f.g) && w.id < x.id))) ? w : x; });
+      if (pr < UC_PROD * prodRel(worst, f.g)) continue;                 // couldn't fill in for the weakest worker
+      const pay = f.hr * pr * disc;
+      if (!best || pay > best.pay) best = { f, disc, pay, worst };
+    }
+    if (!best) continue;
+    const { f, disc, worst } = best;
+    f.bids++;
+    if (f.hr * disc > (1 - UC_GAIN) * f.hr * worst.disc + 1e-9) continue;   // not cheap enough per unit of output
+    layOff(worst, f); f.fired++; S.undercuts = (S.undercuts || 0) + 1;
+    crew[f.id] = crew[f.id].filter(w => w !== worst);
+    c.job = f.id; c.jobSince = S.day; c.disc = disc; c.offerSince = S.day;
+    c.postAt = f.hr * prodRel(c, f.g) * disc * HOURS_WEEK; c.offerAt = offerValue(c, f, c.postAt);
+    crew[f.id].push(c); done.add(f.id); swaps.push({ f, hired: c, fired: worst });
+  }
+  for (const c of S.cit) if (c.job >= 0 && c.disc < 1 && S.day - c.jobSince >= UC_YEARS * 365) c.disc = 1;
+  return swaps;
+}
 function newCitizen(i, name, job, cash) {
   return { id: i + 1, name, job, cash, taste: null, want: null,
     earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
@@ -3037,6 +3080,7 @@ function tick() {
     }
     if (hiring.includes(f) && f.hired < f.openings) f.unf++;           // still short-handed after today's hiring
   }
+  undercutDay(essDay);                                                // people out of work offer to work for less
   // Hourly rates, once a week (never twice within 7 days). A business short of workers on HR_SHORT+ days of the week, or
   // that lost a worker to a better job while its sales still cover a raise, raises its rate by HR_STEP (at least to 80%
   // of what a 1.0x worker's output is worth an hour when short), capped at HR_MAX x the larger of that and its industry's
@@ -4472,7 +4516,7 @@ const tCit = new DataTable({
     { id: "job",      label: "Job",            type: "text", w: 100, get: c => c.job < 0 ? (isMinor(c) ? "Child" : c.retired ? "Retired" : "Unemployed") : IND[indOf(c)].ind, tip: "The industry they work in today, or Child, Retired, Unemployed." },
     { id: "biz",      label: "Business",       type: "text", w: 130, get: c => c.job < 0 ? null : S.firms[c.job].name, tip: "The business they work for." },
     { id: "founded",  label: "Businesses started", type: "num", w: 70, get: c => c.founded, tip: "Businesses they've opened themselves after a stretch of low pay." },
-    { id: "idle",     label: "Days unemployed", type: "num", w: 74,  get: c => c.job < 0 ? c.idleDays : null, tip: "How long they've been out of work this time. Blank if they have a job." },
+    { id: "idle",     label: "Days unemployed", type: "num", w: 74,  get: c => c.job < 0 ? c.idleDays : null, tip: "How long they've been out of work this time. After a week they offer to work for 5% less than a business pays, 1% less for each further week (at most 30%, never below a week of essentials). Blank if they have a job." },
     { id: "laid",     label: "Times laid off", type: "num",  w: 62,  get: c => c.laidOff, tip: "How many times an industry has let them go." },
     { id: "home",     label: "Home",           type: "text", w: 88,  get: c => homeStatus(c), tip: "Owns the home they live in, rents it, lives with family (a child, or a grown child not yet moved out), or has none." },
     { id: "nhomes",   label: "Homes owned",    type: "num",  w: 62,  get: c => homesOf(c).length, tip: "Homes they own, including ones they rent out." },
@@ -5541,6 +5585,40 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let r = null; for (const sd of [3, 8, 1, 2, 4, 5, 6, 7]) { r = crewRun(sd); if (r.crewWanted >= 3) break; }
     out.rateFillsCrew = r.crewWanted >= 3 && r.n0 <= 2 && r.filledDay != null && r.filledStaff >= r.n0 + 2 && r.raisedX > 1.5 && r.ok;
     out.rateFillsCrewCounts = r; }
+  // Undercutting (fixture): one business, its founder (its least productive worker) given the worst value (pay 1.3× the rate), a
+  // worker hired today at 1.2×, the rest at 1.0×; someone out of work 60 days who could fill in for its weakest worker
+  // offers to work for less, its rate doubled so they pick it. It takes the offer and lets go of its least productive
+  // long-time worker (never the founder or the new hire); the newcomer is paid their discount; money adds up. Asked
+  // again with everyone at 0.97×, a 5% discount is under UC_GAIN cheaper per unit: counted as an offer, no swap. A year
+  // on, the discount ends.
+  { reset(7); for (let d = 0; d < 150; d++) tick();
+    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
+    const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+    const crewOf = f => S.cit.filter(c => c.job === f.id);
+    const f = openFirms().filter(x => x.g !== BANK && x.g !== B && crewOf(x).length >= 4).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    if (!S.cit[f.founder - 1] || S.cit[f.founder - 1].job !== f.id) f.founder = crewOf(f).sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0].id;   // fixture: its least productive worker founded it (day-0 businesses have none)
+    const fo = S.cit[f.founder - 1], staff = crewOf(f).filter(c => c !== fo).sort((a, b) => a.id - b.id), fresh = staff[0];
+    for (const c of staff) { c.disc = 1; if (S.day - c.jobSince < UC_TENURE) c.jobSince = S.day - UC_TENURE; }
+    fo.disc = 1.3; fresh.disc = 1.2; fresh.jobSince = S.day;
+    const tenured = staff.filter(c => c !== fresh), weakest = tenured.slice().sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0];
+    for (const c of S.live) if (c.job < 0) c.idleDays = 0;
+    const cand = S.live.filter(c => inWorkforce(c) && c.job !== f.id && !S.firms.some(x => !x.closed && x.founder === c.id) && prodRel(c, f.g) >= prodRel(weakest, f.g)).sort((a, b) => a.id - b.id);
+    const bidder = cand[0]; settleJob(bidder); bidder.job = -1; bidder.idleDays = 60;
+    f.hr *= 2; f.bids = 0;
+    const m0 = money(), swaps = undercutDay(essDay), sw = swaps.find(x => x.f === f);
+    const d = Math.min(UC_MAX, UC_START + UC_WEEK * Math.floor((60 - UC_IDLE) / 7));
+    out.undercut = { firm: f.id, staff: staff.length + 1, swaps: swaps.length, fired: sw ? sw.fired.id : null, weakest: weakest.id, founder: fo.id, disc: +bidder.disc.toFixed(3), bids: f.bids };
+    out.undercutFiresWorstValue = !!sw && sw.hired === bidder && sw.fired === weakest && bidder.job === f.id && weakest.job < 0 && fo.job === f.id && fresh.job === f.id && f.fired >= 1;
+    out.undercutPaysDiscount = Math.abs(bidder.disc - Math.max(1 - d, minHr(essDay) / (f.hr * prodRel(bidder, f.g)))) < 1e-9 && Math.abs(hourly(bidder, f) - f.hr * prodRel(bidder, f.g) * bidder.disc) < 1e-9;
+    // under UC_GAIN cheaper: an offer, no swap
+    const b2 = cand.filter(c => c !== bidder && c.job >= 0).sort((a, b) => prodRel(b, f.g) - prodRel(a, f.g) || a.id - b.id)[0]; settleJob(b2); b2.job = -1; for (const c of crewOf(f)) c.disc = 0.97; fo.disc = 1.3; for (const c of crewOf(f)) if (c !== fo) c.jobSince = S.day - UC_TENURE;
+    b2.idleDays = UC_IDLE; f.bids = 0; for (const c of S.live) if (c.job < 0 && c !== b2) c.idleDays = 0;
+    const n0 = crewOf(f).length, sw2 = undercutDay(essDay).find(x => x.f === f);
+    out.undercutNeedsGain = !sw2 && f.bids >= 1 && crewOf(f).length === n0 && b2.job < 0;
+    // a year on, the discount ends
+    bidder.disc = 0.9; bidder.jobSince = S.day - 365; undercutDay(essDay);
+    out.undercutDiscountEnds = bidder.disc === 1;
+    out.undercutMoneyConserved = money() === S.total && m0 === S.total; }
   Object.assign(params, jobP0);
   // Business capital: buying moves money to builders and manufacturers (conserved), more capital per worker means more
   // output with diminishing returns, wear shrinks it, a company loan pays for what cash can't, closing sells or scraps it.
