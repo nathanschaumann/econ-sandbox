@@ -4457,6 +4457,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
     const avgWage = ws / wn, ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;
     // 1. Self-funded: the richest citizen opens a repair shop.
+    // Fixture: everyone banks pocket cash beyond two months of basics, so the bank has room to lend whatever day this lands
+    // on (its vault swings with paydays and home sales; on a thin day every loan below would be refused for reserves).
+    for (const c of S.live) { const x = Math.max(0, c.cash - 60 * essDay * (1 + depsOf(c))); c.cash -= x; c.dep += x; S.firms[S.bank].res += x; }
     const rich = S.live.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
     const t1 = startupTerms(rich, REP, avgWage, essDay), b1 = t1.builder, bc0 = b1.cash, w0 = rich.cash + rich.dep, nbl0 = S.bl.length;
     const f1 = foundBusiness(rich, REP, t1);
@@ -4502,6 +4505,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
     const avgWage = ws / wn, ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;
     const rich = S.live.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
+    for (const c of S.live) { const x = Math.max(0, c.cash - 60 * essDay * (1 + depsOf(c))); c.cash -= x; c.dep += x; S.firms[S.bank].res += x; }   // fixture: spare pocket cash banked (see the startup tests)
     // A founder with only the down payment opens a business on a loan (as in the startup test above).
     const open1 = g => openFirms(g).length < MAX_FIRMS && openFirms(g).length >= 1;
     const founder = S.cit.filter(c => c !== rich && owes(c) === 0 && !(c.bkUntil > S.day) && bizLoanOf(c) === 0 && c.job >= 0 && S.firms[c.job].founder !== c.id)[0];
@@ -4535,12 +4539,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       f.divLog = []; f.revEma = 0;   // priced on its cash alone, so the buyer below can afford it
       const ask = Math.max(Math.max(1, Math.ceil((cashPS(f) + RESALE * capVal(f) / f.shares) * f.shares)), Math.round(fundPS(f) * f.shares));   // as sellBusiness prices it
       const top = ask + 60 * essDay + 2 * housingCost(buyer); if (buyer.cash + buyer.dep < top) { const x = Math.min(rich.dep, top - buyer.cash - buyer.dep); rich.dep -= x; buyer.dep += x; }
-      const balS = l.bal, fc0 = founder.cash + founder.dep, bw0 = buyer.cash + buyer.dep, sales0 = S.bizSales;
+      const balS = l.bal, fc0 = founder.cash + founder.dep, bw0 = buyer.cash + buyer.dep, sales0 = S.bizSales, bl0 = bizLoanOf(buyer);
       const got = sellBusiness(f, essDay);
       const repaid = Math.min(ask, balS);
       sold = got === buyer && holdOf(buyer, f)?.shares === f.shares && !holdOf(founder, f) && f.founder === buyer.id && f.starter === founder.id && buyer.job === f.id
         && f.soldFor === ask && balS - l.bal === repaid && (repaid < balS || l.closed) && S.saleRepaid >= repaid && founder.cash + founder.dep - fc0 === ask - repaid
-        && bw0 - buyer.cash - buyer.dep === ask && S.bizSales === sales0 + 1 && ok();
+        && bw0 - buyer.cash - buyer.dep === ask - (bizLoanOf(buyer) - bl0) && S.bizSales === sales0 + 1 && ok();
       out.bizSale = { price$: Math.round(ask / 100), loanBefore$: Math.round(balS / 100), loanAfter$: Math.round(l.bal / 100), toFounder$: Math.round((ask - repaid) / 100) };
       for (let d = 0; d < 200; d++) { tick(); if (!ok()) okAll = false; }
     }
@@ -4902,7 +4906,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         if (ps.reduce((s, c) => s + c.cash, 0) < amt) return false;
         for (const c of ps) { const x = Math.min(c.cash, left); c.cash -= x; left -= x; if (!left) break; } }
       f.pen.u += buyUnits(amt); return true; };
-    const staffed = openFirms().filter(x => x.g !== BANK && !x.pen && S.cit.some(c => c.job === x.id)).sort((a, b) => S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length);
+    const staffed = openFirms().filter(x => x.g !== BANK && x.g !== B && !x.pen && S.cit.some(c => c.job === x.id)).sort((a, b) => (openFirms(a.g).length === 1) - (openFirms(b.g).length === 1) ? (openFirms(b.g).length === 1) - (openFirms(a.g).length === 1) : S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length);   // the last business in its industry first (it can't close mid-test), then the biggest
     // (Businesses that never had a pension, so their funds start empty.)
     // 1. A business that offers a pension moves part of each payday into its fund; its workers each earn a period's service.
     const f = staffed[0]; f.pen = { on: true, u: 0, since: S.day }; f.pen.paidIn = 0;
@@ -4984,7 +4988,6 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash, kb0 = f.kb, inv0 = S.invDay;
       f.cash += 10000000; for (const c of S.cit) if (c.dep >= 10000000) { c.dep -= 10000000; S.firms[S.bank].res -= 10000000; break; }   // give it the cash from someone's savings
       const room0 = buildRoom(), took = invest(f, 5000000), bpart = f.onB * S.mkt.bld;
-      out.investDiag = [took, room0, f.onB, Math.round(bs.cash - bc0 - bpart), Math.round(f.mBud + bpart - took), S.invDay > inv0, ok()].join("/");
       out.investPaysBuilders = took > 0 && took <= 5000000 && (f.onB > 0 || room0 === 0) && Math.abs(bs.cash - bc0 - bpart) <= 2 && f.mBud > 0 && Math.abs(f.mBud + bpart - took) <= 2 && S.invDay > inv0 && ok();
       for (const s of openFirms(MFG)) s.stock += 1000;                   // plenty to buy
       const mc0 = openFirms(MFG).reduce((a, s) => a + s.cash, 0), fc1 = f.cash, km1 = f.km, mb1 = f.mBud, others = S.firms.filter(x => x !== f && x.mBud > 0).map(x => [x, x.mBud]);
@@ -4997,8 +5000,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // A company loan: an old business with no cash to spare borrows in its own name at the business-loan rate.
     { const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.founded === 0 && !x.cls.length).sort((a, b) => b.revY - a.revY)[0];
       f.kb *= 0.8; f.km *= 0.8; const n0 = S.cl.length, v0 = S.firms[S.bank].res, bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash;
-      const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * K_ADJ, wl = capWant(f, bizRate(f.g) / 100, rev), amt = Math.round(Math.min((wl[0] + wl[1]) * K_ADJ, tc));
-      const canLend = S.firms[S.bank].res - amt >= RESERVE * S.cit.reduce((a, x) => a + x.dep, 0) && coPayOf(f) + annuity(amt, bizRate(f.g), BL_MONTHS) <= BL_DTI * rev / 12;
+      const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * K_ADJ, wl = capWant(f, bizRate(f.g) / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / K_ADJ);   // as invest() does: builders booked up = wait
+      const amt = Math.round(Math.min((wl[0] + wl[1]) * K_ADJ, tc));
+      const canLend = amt >= CO_MIN * rev && S.firms[S.bank].res - amt >= RESERVE * S.cit.reduce((a, x) => a + x.dep, 0) && coPayOf(f) + annuity(amt, bizRate(f.g), BL_MONTHS) <= BL_DTI * rev / 12;
       invest(f, 0); const l = S.cl[n0];
       out.companyLoanCase = l ? "made" : "refused (reserve or payments)";
       out.companyLoan = !canLend ? !l && ok() : !!l && l.f === f.id && l.rate === bizRate(f.g) && v0 - S.firms[S.bank].res === l.amt && bs.cash - bc0 + (f.cash - fc0) === l.amt && coLoanOf(f) === l.amt && bizLoanOf(S.cit[0]) >= 0 && ok();
@@ -5013,9 +5017,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // Startup cost becomes the new business's own buildings and machines.
     { let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
       const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), rich = S.cit.filter(c => !c.dead && inWorkforce(c) && owes(c) === 0 && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
+      for (const c of S.live) { const x = Math.max(0, c.cash - 60 * essDay * (1 + depsOf(c))); c.cash -= x; c.dep += x; S.firms[S.bank].res += x; }   // fixture: spare pocket cash banked (see the startup tests)
       const g = [6, 9, 10].find(x => openFirms(x).length < MAX_FIRMS), t = startupTerms(rich, g, ws / wn, essDay), f = foundBusiness(rich, g, t), cost = t.cost;
+
       const before = f.kb === 0 && f.km === 0 && f.onB > 0 && f.mBud > 0;
-      for (let d = 0; d < 60 && !f.closed; d++) tick();
+      for (let d = 0; d < 200 && !(f.kb > 0) && !f.closed; d++) tick();   // builders can be busy with homes for a while
       out.startupBecomesCapital = before && (f.closed || (f.kb > 0 && f.km > 0 && f.invTot + f.mBud === cost)) && ok(); }
     // Long run: money and savings identities every day, capital and investment stay sensible.
     { reset(3); let bad = 0; for (let d = 0; d < 365 * 8; d++) { tick(); if (money() !== S.total || (d % 30 === 0 && !depositsBacked())) bad++; }
