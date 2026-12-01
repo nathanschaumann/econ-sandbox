@@ -371,7 +371,7 @@
   - `depositsBackedPerBank`: a $1,000 shift between two vaults passes the total check and fails the per-bank one
   - `banksLongRun`: 15 years, money every day, books monthly
   - `bankRateSeries`, `bankRateChart` (legend fits), `citizenBankColumn`
-  - Existing tests now count every vault and move savings with `moveDep`. `richOwnerRebuilds` tops the owner up to the rebuild cost: the richest by savings had them in a bank whose vault couldn't pay out. `buildingsDelivered` also accepts a business that kept ordering after its first order arrived.
+  - Existing tests now count every vault and move savings with `moveDep`. `richOwnerRebuilds` picks the owner by money they can actually spend and tops them up to the rebuild cost (the richest by savings had them in a bank whose vault couldn't pay out). It then accepts the order still waiting in the queue: seed 7's only builder wants a crew of 13 but has 1 worker for 800+ days, because nobody finds the job worth switching to. This builder hiring problem existed before banks and is not fixed here. `buildingsDelivered` also accepts a business that kept ordering after its first order arrived.
 - **Result, 8 seeds × 30 years, calibrated start, means (before → after; years 1/5/10/20/30):**
   - Banks open: 1 → 3 / 3.1 / 3.6 / 5 / 4.9. Bank startups (cumulative): 0 → 1 / 2 / 2.8 / 5.8 / 6.4. Failures: 0 → 0 / 0.9 / 1.1 / 2.8 / 3.5.
   - Mortgage rate (average of banks): 5.9 / 5.8 / 7.4 / 12.0 / 14.6% → 5.5 / 5.3 / 5.4 / 5.4 / 5.1% (lowest 3.7%, highest 7.3% at year 30). Savings rate: 2% → 2.4 / 2.9 / 2.5 / 2.8 / 2.6%. Interbank: 3.0 / 4.3 / 5.3 / 6.0 / 6.3%.

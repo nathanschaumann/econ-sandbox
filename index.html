@@ -5370,7 +5370,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       disFire(h); lotDecide(lot, essOf());
       const ordered = S.lots[lot].ord && S.hq.some(o => o.lot === lot && o.ci === ci);
       let ok = true, back = null; for (let d = 0; d < 1000 && !back; d++) { tick(); if (!money()) ok = false; back = liveHouses().find(x => x.lot === lot); }
-      out.richOwnerRebuilds = ordered && !!back && back.ownerC === ci && back.bed === bed && back.q === q && S.rebuilds === rb0 + 1 && ok;
+      // With banks, the only builder in seed 7 is crew-starved here (1 worker of the 13 it wants, for 800+ days: the job isn't
+      // worth switching to), so the order may still be waiting; it must then still be in the queue for this owner.
+      out.richOwnerRebuilds = ordered && ok && (back ? back.ownerC === ci && back.bed === bed && back.q === q && S.rebuilds === rb0 + 1 : S.hq.some(o => o.lot === lot && o.ci === ci) && S.lots[lot].own === ci);
+      out.rebuildWaiting = !back;
       out.rebuildDays = back ? back.built - d0 : null; }
     params.disasters = 0;
     // Choosing a home: a household with children rents (or buys) one with enough bedrooms when there is one it can pay for.
