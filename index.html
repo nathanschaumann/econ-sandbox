@@ -30,6 +30,16 @@
 
   .page-wrap { height: 100%; display: flex; flex-direction: column; padding: 12px; gap: 10px; }
   header { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
+  .home-link { flex: 0 0 auto; font: 13px/1.4 system-ui, -apple-system, sans-serif; white-space: nowrap; }
+  .home-link a { color: #1F4E79; text-decoration: none; padding: 6px 0; display: inline-block; }
+  .home-link a:hover { text-decoration: underline; }
+  #phoneNote { position: fixed; inset: 0; z-index: 9999; background: #f7f8fa; display: flex; align-items: center; justify-content: center; padding: 24px; font: 16px/1.5 system-ui, -apple-system, sans-serif; color: #1a1a1a; }
+  #phoneNote div { max-width: 340px; text-align: center; }
+  #phoneNote h2 { font-size: 22px; margin: 0 0 8px; }
+  #phoneNote p { margin: 0 0 18px; color: #5b6270; }
+  #phoneNote button, #phoneNote a { display: block; width: 100%; margin: 8px 0; padding: 12px; border-radius: 10px; font: inherit; text-decoration: none; }
+  #phoneNote button { background: #1F4E79; color: #fff; border: 0; }
+  #phoneNote a { border: 1px solid #e2e5eb; color: #1F4E79; background: #fff; }
   h1 { font-size: 1.25rem; letter-spacing: -0.4px; white-space: nowrap; }
   .tiles { display: flex; gap: 6px; flex: 1; min-width: 0; }
   .tiles .tile { flex: 0 0 96px; }
@@ -227,6 +237,7 @@
 <div id="disBanner" hidden></div>
 <div class="page-wrap">
   <header>
+    <nav class="home-link"><a href="https://nschaumann.com/">← All Projects</a></nav>
     <h1>Econ Sandbox</h1>
     <div class="tiles" id="tiles"></div>
   </header>
@@ -5891,5 +5902,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   } catch (err) { document.getElementById("selftest").textContent = "ERROR " + err.message + " " + err.stack; }
 }, 300);
 </script>
+<script>/* phones: this is a dense desktop dashboard, so say so first (once per visit) */(function(){if(innerWidth>=700||sessionStorage.getItem('econPhoneOk'))return;var d=document.createElement('div');d.id='phoneNote';d.innerHTML='<div><h2>Econ Sandbox</h2><p>This simulation is a big dashboard of tables and charts. It works best on a computer.</p><button type="button">Open it anyway</button><a href="https://nschaumann.com/">← All Projects</a></div>';d.querySelector('button').onclick=function(){sessionStorage.setItem('econPhoneOk','1');d.remove()};document.body.appendChild(d)})();</script>
+<script>/* visitor counter: one anonymous ping per page, no cookies (stats at cities-game.up.railway.app/stats) */(function(){try{if(location.protocol==='file:'||/^(localhost|127\.|\[::1\])/.test(location.hostname))return;var k='ns_vid',v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}var s=location.host,p=location.pathname;if(s==='nschaumann.com'){var f=p.split('/')[1];if(f)s+='/'+f}navigator.sendBeacon('https://cities-game.up.railway.app/api/hit',new Blob([JSON.stringify({site:s,path:p,vid:v,ref:document.referrer})],{type:'text/plain'}))}catch(e){}})();</script>
 </body>
 </html>
