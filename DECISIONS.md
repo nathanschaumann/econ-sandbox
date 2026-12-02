@@ -81,10 +81,6 @@ choices; those are settled unless he reopens them.
   "Price change per week" (10%) a week. A business that sold nothing all week cuts a step (not below marginal cost).
 - **Marginal cost** = pay per unit at its own hourly rate ÷ labour's share. Stock beyond half a day's sales counts as
   cheaper (it would spoil), so extra stock clears by price, not layoffs.
-- **Lone owner-operator** (Nathan, 2026-12-02): a business of goods that keep whose only worker is its founder makes
-  no more than tops its stock back up to a day's expected sales plus half a day (`STOCK_NORM`); the owner idles rather
-  than piling up goods nobody buys (they can't be laid off). Not the day after it sold out: expected sales lag real
-  demand then, and capping it starved lone farms (3 of 16 towns collapsed in the first version).
 - **Staffing:** output aims at expected sales at the new price (goods: plus closing the gap to half a day's stock over
   a week; services: up to 25% for busy days). Layoffs only when output beats need (+10% and two standard errors) two
   decisions running: least productive first, never the founder or the last worker, at most a quarter a week.
@@ -262,8 +258,6 @@ Before = main (commit a489eff, the table from that commit); now = with the lone 
   `rateFillsCrew`, `easyEntryLimitPrices`, `loanRateRisesWithRisk` and a thrown error fail. Each passed at some point on
   2026-12-02; every change to the town's path (the lone owner-operator rule, then its sold-out exception) moves which
   fixtures break, because these still take their case from seed 7's random town. Each needs its case built directly.
-- **Lone owner-operator rule:** the town is somewhat less stable with it (compare the table with main's: unemployment
-  and the CPI are higher). Worth a look at what lone businesses do instead of producing.
 - **Early overshoot and slump.** The start's spare money drives prices up ~10-18× in two years (most of the CPI path),
   and the years-3-5 slump brings most unemployment. Matching the start's prices to its money would remove it.
 - **Missed payrolls** (~450 a year): mostly businesses whose sales don't cover pay, many one-person businesses whose

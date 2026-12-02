@@ -3091,12 +3091,7 @@ function tick() {
     f.km *= 1 - DEP_M / 365;                                           // wear and tear (buildings: on their lots, above)
     if (effSum[f.id] > 0) f.kx = capMult(f, effSum[f.id]);
     f.kxs = f.kxs ? f.kxs + (f.kx - f.kxs) / 30 : f.kx;              // ~30-day average, for costing (see unitPay)
-    f.made = f.darkUntil > S.day ? 0 : effSum[f.id] * IND[f.g].per * f.tech * f.kx * (1 - f.rs); f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1);
-    // A lone owner-operator (no one else to lay off) of goods that keep makes no more than tops its stock back up to a
-    // day's expected sales plus STOCK_NORM: the owner idles rather than piling up goods nobody buys (Nathan, 2026-12-02).
-    // Not the day after it sold out (expected sales lag real demand then; capping it starved lone farms and towns collapsed).
-    if (counts[f.id] === 1 && !(f.short > 0) && IND[f.g].spoil < 1 && f.g !== B && f.g !== BANK && S.cit[f.founder - 1]?.job === f.id) f.made = Math.min(f.made, Math.max(0, (1 + STOCK_NORM) * f.qd - f.stock));
-    f.stock += f.made; f.sold = 0; f.short = 0; f.lost = 0;
+    f.made = f.darkUntil > S.day ? 0 : effSum[f.id] * IND[f.g].per * f.tech * f.kx * (1 - f.rs); f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0; f.lost = 0;
     if (f.g === B) f.yEma = (1 - REV_EMA) * f.yEma + REV_EMA * f.made * S.mkt.bld;   // builders' sales are lumpy: value built instead
     f.revY += ((f.g === B ? f.yEma : f.revEma) - f.revY) / REV_Y_DAYS;
     if (f.bo.length) deliverOrders(f);
