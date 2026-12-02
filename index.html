@@ -6060,6 +6060,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id), cx0 = params.startCostX; params.startCostX = cx0 / 10;
     const f = openFirms(0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(0).filter(x => x !== f), n0 = openFirms(0).length;
+    S.su = null;                                                         // fixture: easy entry includes confident founders (no record of startups disappointing yet)
     const topUp = () => { const fo = founderPool()[0], essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), need = Math.round(2 * IND[0].capWk * avgWageNow() * params.startCostX + 60 * essDay + housingCost(fo));   // kept topped up each day (they spend spare cash)
       for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (fo.cash >= need) break; const y = Math.min(need - fo.cash, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; } };
     believe(f);
@@ -6121,7 +6122,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const cx0 = params.startCostX; params.startCostX = cx0 / 10;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const pick = () => openFirms().filter(x => IND[x.g].shop !== false && x.made > 0 && openFirms(x.g).length < MAX_FIRMS && !openFirms(x.g).some(y => S.day - y.founded < ENTRY_LAG + 14)).sort((a, b) => b.made * b.price - a.made * a.price || a.id - b.id)[0];
-    const setUp = (f, k) => { while ((S.day + 1 + f.id) % 7 === 0) tick(); for (const c of S.cit) c.lowDays = 0;
+    const setUp = (f, k) => { while ((S.day + 1 + f.id) % 7 === 0) tick(); for (const c of S.cit) { c.lowDays = 0; c.goal = null; }   // (nobody saving toward a target: this checks the draw)
       for (const x of openFirms(f.g)) x.qd = 10 * x.made;
       let v; for (let i = 0; i < 6; i++) { v = entryView(f.g); for (const x of openFirms(f.g)) x.price = k * v.pLim; }
       return entryView(f.g); };
@@ -6198,7 +6199,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const crewOf = x => S.cit.filter(c => c.job === x.id), mono = openFirms(g).filter(x => x.made > 0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(g).filter(x => x !== mono);
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), spare = c => cashAvail(c) - 30 * essDay - housingCost(c);
     for (const c of S.cit) c.lowDays = 0;
-    const fo = founderPool()[0], cost = C0(), m0 = money();
+    const fo = founderPool()[0], cost = C0(), m0 = money(); fo.goal = null;   // (not saving toward a target of their own: they'd ask only every GOAL_ASK days)
     let k = Math.round(cost / 2) - spare(fo);
     if (k < 0) { const y = Math.min(-k, fo.cash); fo.cash -= y; S.live.filter(c => c !== fo).sort((a, b) => a.cash - b.cash || a.id - b.id)[0].cash += y; }
     for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (k <= 0) break; const y = Math.min(k, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; k -= y; }
