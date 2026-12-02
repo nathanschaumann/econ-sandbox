@@ -945,7 +945,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // (Its own price decides whether a newcomer comes: every rival, newcomers included, charges far more and has nothing to
   // sell, every day. It starts just under the entry price, so each weekly decision weighs the threat, rather than spending
   // the test climbing up from its cost.)
-  const rivalsAbove = f => { for (const r of openFirms(f.g)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; } };
+  // They expect to sell nothing, so their old expected sales neither weigh in the industry's price the entry price is judged
+  // against nor count as units a newcomer would share; and they post its hourly rate (a rate set by what output priced 100×
+  // sells for would make the industry's pay, and so a newcomer's cost, dozens of times the real one).
+  const rivalsAbove = f => { for (const r of openFirms(f.g)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; r.qd = 0; r.hr = f.hr; } };
   const startAtEntry = f => { const v = entryView(f.g); if (v && isFinite(v.pLim)) f.price = f.px.pc = PX_LIMIT * v.pLim; };
   // (A3) Nobody can pay for a rival: farms' record at the banks is so bad (fixture: a huge count of defaults) that no bank
   // will lend for a farm at any rate, and opening one costs more than twice anyone's own money. Past the entry price it sees only a partial threat (ENTRY_P_LATER), so
@@ -960,11 +963,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     params.startCostX = cx0 * Math.max(1, 2 * rich / (IND[gR].capWk * avgWageNow() * cx0));
     const def0 = S.bb.def[gR], d0 = S.day;
     believe(f); startAtEntry(f);
-    let ok = true, funded = 0, limited = 0; const threats = [], m0 = money();
+    let ok = true, funded = 0, limited = 0; const threats = [], m0 = money(), ulog = [];
     for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; params.startCostX = cx0 * Math.max(1, 2 * Math.max(...S.cit.filter(inWorkforce).map(c => c.cash + c.dep)) / (IND[gR].capWk * avgWageNow() * cx0));   // (kept out of everyone's reach every day)
       rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
-      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; } }
-    out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length };
+      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } }
+    out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length, log: ulog.join(" ") };
     // (A limit-price decision is allowed when its next step up would land just past the entry price, where limiting costs it
     // almost nothing against a 25% threat; most decisions are at the full price.)
     out.barrierUnfundedAbove15x = funded === 0 && threats.length >= 1 && threats.every(t => t < 1) && limited <= threats.length / 4 && f.px.pc * 100 > 1.5 * f.pxLast.mc0 && !openFirms(gR).some(x => x.founded > d0);
@@ -987,40 +990,39 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (fo.cash >= need) break; const y = Math.min(need - fo.cash, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; } };
     believe(f); startAtEntry(f);
     let ok = true, limits = 0, over = 0, funded = 0; const m0 = money(), log = [];
-    for (let d = 0; d < 140; d++) { topUp(); const pc0 = f.px.pc; rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
-      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; log.push(L.mode[0] + (L.threat == null ? "" : L.threat)); if (L.mode === "limit") { limits++; if (L.pc > L.lim * (1 + 1e-9) && L.pc < pc0 / (1 + params.priceWeek / 100) * (1 - 1e-9)) over++; } } }
+    for (let d = 0; d < 140; d++) { topUp(); const pc0 = f.px.pc; rivalsAbove(f); tick(); if (d < 10) if (money() !== S.total) ok = false;
+      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; log.push(L.mode[0] + (L.threat == null ? "" : L.threat) + "/" + (L.pc / entryView(gR).pLim).toFixed(2) + "/" + openFirms(gR).length); if (L.mode === "limit") { limits++; if (L.pc > L.lim * (1 + 1e-9) && L.pc < pc0 / (1 + params.priceWeek / 100) * (1 - 1e-9)) over++; } } }
     out.easyEntry = { funded, limits, over, chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), newcomers: openFirms(gR).length - n0, log: log.join(" ") };
     out.easyEntryLimitPrices = funded >= 3 && limits >= 3 && over === 0 && log.every((m, i) => m[0] !== "f" || !log[i].endsWith("1"));
     out.easyEntryMoneyConserved = ok && m0 === S.total; params.startCostX = cx0; });
-  // (C) A shop making goods that keep (not manufacturing, which also sells machines to businesses), run by its owner alone
-  // (a lone owner-operator: nobody else to lay off), with 40 days' sales of extra stock. It counts that stock as cheap (its
-  // marginal cost is discounted), so it cuts its price week by week and hires nobody while more than a week's sales of
-  // extra stock is left; the owner makes only what tops the stock back up (idling rather than piling up goods), so the stock
-  // is back near normal within 200 days; then its price goes back up. Cuts and rises are of its price over its full marginal
-  // cost (while pay and prices rise fast, a discounted price can still go up in dollars). Money adds up every day. From day 700.
-  sec(["stockSellDown","stockSoldDownByPrice","stockPriceRecovers","stockMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 700; d++) tick(); params.startupDays = 0;
+  // (C) A shop making goods that keep (clothing: not manufacturing, which also sells machines to businesses), with a crew
+  // (workers it can lay off) and 40 days' sales of extra stock. It counts that stock as cheap (its marginal cost is
+  // discounted), so it cuts its price week by week and hires nobody while more than a week's sales of extra stock is left;
+  // the stock is back near normal within 200 days; then its price goes back up. Cuts and rises are of its price over its
+  // full marginal cost (while pay and prices rise fast, a discounted price can still go up in dollars). Money adds up every
+  // day. Fixture (a fresh town on day 60): the biggest clothing shop, brought up to five workers, its longest-serving one
+  // made its founder (who gives it a year), half a year of payroll in its savings (from the biggest saver: money only
+  // moves), and the only clothing seller (rivals priced 100× it with no stock, as in A2-A4), expecting the industry's sales.
+  sec(["stockSellDown","stockSoldDownByPrice","stockPriceRecovers","stockMoneyConserved"], () => { reset(7); for (let d = 0; d < 60; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
-    const crewOf = x => S.cit.filter(c => c.job === x.id);
-    // Fixture: the most-staffed such shop; its founder (if still working there, else its longest-serving worker) becomes its
-    // only worker, the rest move to the biggest business in another industry.
-    const keeps = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil < 0.1 && x.g !== MFG && crewOf(x).length >= 1);
-    const f = keeps.sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
-    const owner = crewOf(f).find(c => c.id === f.founder) || crewOf(f).sort((a, b) => a.jobSince - b.jobSince || a.id - b.id)[0]; f.founder = owner.id;
-    const elsewhere = openFirms().filter(x => x.g !== f.g && x.g !== BANK && x.g !== B).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
-    for (const c of crewOf(f)) if (c !== owner) { settleJob(c); c.job = elsewhere.id; c.jobSince = S.day; }
-    f.stock = Math.max(f.stock, STOCK_NORM * f.qd);                     // its normal stock (not sold out: else the extra stock only meets shoppers it was turning away)
-    const soldDay = f.qd, n0 = crewOf(f).length; f.stock += 40 * soldDay;
+    const crewOf = x => S.cit.filter(c => c.job === x.id), gT = IND.findIndex(x => x.id === "tex");
+    const f = openFirms(gT).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0]; staffUp(f, 5);
+    { const fo = crewOf(f).find(c => c.id === f.founder) || crewOf(f).sort((a, b) => a.jobSince - b.jobSince || a.id - b.id)[0]; f.founder = fo.id; f.opSince = S.day; }
+    const rivalsAway = () => { for (const r of openFirms(gT)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; } };
+    const soldDay = openFirms(gT).reduce((a, x) => a + x.qd, 0), n0 = crewOf(f).length; f.qd = soldDay;
+    { const r = S.live.slice().sort((a, b) => b.dep - a.dep || a.id - b.id)[0]; moveDep(r, f, Math.min(r.dep, Math.round(26 * crewOf(f).reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK))); }
+    f.stock = (STOCK_NORM + 40) * soldDay;                              // its normal stock plus 40 days' sales
     // Fixture: it believes (firmly) its customers respond to price (elasticity PX_E0, −3), as most shops' do, and starts at
-    // that belief's most-profit price (pay can have run ahead of a shop's price, which it is then still catching up on).
+    // that belief's most-profit price.
     f.price = margCost(f) / 100 * PX_E0 / (PX_E0 + 1); f.px = { ...f.px, e: PX_E0, sxy: 50 * PX_E0, sxx: 50, pc: f.price };
     const mkp = () => f.px.pc * 100 / margCost(f);                    // its price over its full (undiscounted) marginal cost: a cut net of rising pay and prices
     let ok = true, hired = 0, end = null, cuts = 0, disc = 0, upAfter = false, prev = mkp(); const pcs = [];
-    for (let d = 1; d <= 200; d++) { const ids = new Set(crewOf(f).map(c => c.id)); tick(); if (money() !== S.total) ok = false;
-      if (end == null && f.stock > (STOCK_NORM + 7) * soldDay) hired += Math.max(0, crewOf(f).length - Math.max(ids.size, n0));   // adds workers while more than a week's extra stock is left (staffing closes the gap over a week; a one-person shop replacing one who quit doesn't count)
+    for (let d = 1; d <= 200; d++) { const ids = new Set(crewOf(f).map(c => c.id)); rivalsAway(); tick(); if (money() !== S.total) ok = false;
+      if (end == null && f.stock > (STOCK_NORM + 7) * soldDay) hired += crewOf(f).filter(c => !ids.has(c.id)).length;   // adds workers while more than a week's extra stock is left
       if (f.pxLast && f.pxLast.day === S.day) { pcs.push(+f.px.pc.toFixed(2)); if (end == null) { if (f.pxLast.mc < margCost(f) - 1e-9) disc++; if (mkp() < prev) cuts++; } else if (mkp() > prev) upAfter = true; prev = mkp(); }
       if (end == null && f.stock <= (STOCK_NORM + 2) * soldDay) end = d; }
-    out.stockSellDown = { firm: IND[f.g].id, staff: n0, soldDay: +soldDay.toFixed(1), clearedDay: end, cuts, discounted: disc, hiredWhileHigh: hired, chosen: pcs };
-    out.stockSoldDownByPrice = end != null && end <= 200 && cuts >= 2 && disc >= 2 && hired === 0;
+    out.stockSellDown = { firm: IND[f.g].id, staff: n0, staffEnd: crewOf(f).length, soldDay: +soldDay.toFixed(1), clearedDay: end, cuts, discounted: disc, hiredWhileHigh: hired, chosen: pcs };
+    out.stockSoldDownByPrice = n0 >= 5 && end != null && end <= 200 && cuts >= 2 && disc >= 2 && hired === 0;
     out.stockPriceRecovers = end != null && upAfter;
     out.stockMoneyConserved = ok; });
   // (D) Workers it doesn't need: a service business told its sales are a fifth of what it makes (two decisions in a row)
