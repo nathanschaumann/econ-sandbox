@@ -226,9 +226,12 @@ choices; those are settled unless he reopens them.
 ## Self-test conventions
 - `#selftest` loads `selftest.js`; result in `<pre id="selftest">`. Each check is a `sec(keys, fn)` that starts from
   the same settings and empty caches; `#selftest=key1,key2` runs only those (scripts/selftest.sh `ONLY=`).
-- Fixtures build the case they test (the business, person, bank or price set up directly) and run only the days
-  needed; picking "whatever seed 7 has on day N" broke whenever the town's path moved. Never loosen a check that
-  describes intended behaviour; change the fixture.
+- Fixtures build the case they test (the business, person, bank or price set up directly) on a fresh town run 60 days
+  (`WARM`; `ENTRY_LAG` + 14 where entry is tested) and run only the days needed; picking "whatever seed 7 has on day N"
+  broke whenever the town's path moved. One exception: the short-handed builder (`rateFillsCrew`) starts on day 730,
+  because in the first two years pay climbs about as fast as a rate may rise (5% a week). Checks "in a real run"
+  (rates move weekly, accrual, long-run identities, charts) watch a rule hold every day of a run; they don't pick a case.
+  Never loosen a check that describes intended behaviour; change the fixture.
 
 ## Results: 16 seeds × 20 years (scripts/full.sh, years 1-20 means)
 Before = main (commit a489eff, the table from that commit); now = with the lone owner-operator rule.
