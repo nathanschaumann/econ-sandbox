@@ -15,7 +15,7 @@ A small-town economy simulation in the browser (served at nschaumann.com/econ-sa
 ## Checks
 - `scripts/quick.sh` — 4 seeds × 5 years in Node (~20 s): collapses, unemployment, CPI, homeless, owners, loan rates,
   startups, money adds up. Iterate with this.
-- `scripts/full.sh [years] [outdir]` — 16 seeds × 20 years, 4 at a time (~10 min): the DECISIONS.md results table.
+- `scripts/full.sh [years] [outdir]` — 16 seeds × 20 years, 4 at a time (~35 min): the DECISIONS.md results table.
 - `scripts/selftest.sh [page]` — headless Chrome at 1280×800 and 1680×1050; prints ALL PASS or the failing checks.
   `ONLY=key1,key2` runs just those sections (seconds); `SIZES=1280,800` one size; `RAW=file` keeps the JSON.
 
