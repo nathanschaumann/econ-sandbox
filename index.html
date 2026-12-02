@@ -658,7 +658,7 @@ function makeState(seed, rng, cit, total, mkt) {
             pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [], capB: [], capM: [], invCum: [],
             raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [] },
     rate: params.mortRate, savAvg: params.saveRate, ibl: [], ib: null, failQ: new Set(), bankLog: [], bankFails: 0, bailIns: 0, brng: mulberry32((seed * 1597334677) ^ 0xba4c),
-    bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, mr: { exp: 0, def: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
+    bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, mr: { exp: 0, def: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, blRejPeople: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
     rrng: mulberry32((seed * 2654435761) ^ 0x5eed), rd: { exp: IND.map(() => 0), val: IND.map(() => 0) }, breakthroughs: 0,
     live: cit.slice(), lrng: mulberry32((seed * 2246822519) ^ 0xa9e5), names: new Set(cit.map(c => c.name)), births: 0, deathsN: 0, deaths: [], noHeirs: 0, movedIn: 0, estates: 0, estateLoss: 0, depN: null,
@@ -827,6 +827,23 @@ function loanInterest(loan, rate, days) {
 // for it today: own money, plus a bank loan if a bank would lend (vaults, down payment, repayments against what a worker
 // there earns). null for builders, banks and an industry with nobody selling.
 let EV_FUND = null;   // canFund() answers, cached for the day
+// The startup track record (see DECISIONS, "Fixed money stock"). Each startup's founder wrote down what it would earn a
+// month (f.ev0, entryView's estimate); when it closes or turns ENTRY_YEARS old, what it actually earned over those years
+// (sales less wages ÷ labour's share, the same costs the estimate counts, nothing after it closed) is compared with that,
+// each ratio between SU_LO and SU_HI. Would-be founders (and the banks judging them, and incumbents weighing the threat)
+// scale the estimate by the average ratio, shrunk toward 1 (their own unchecked optimism) as if SU_PRIOR startups had
+// earned what was expected. Before any record: 1.
+const SU_PRIOR = 10, SU_LO = -1, SU_HI = 2;
+const suTrack = () => { const t = S.su; return t ? (t.sum + SU_PRIOR) / (t.n + SU_PRIOR) : 1; };
+function suRecordDay() {
+  for (const f of S.firms) {
+    if (f.ev0 == null || f.suDone || (!f.closed && S.day - f.founded < ENTRY_YEARS * 365)) continue;
+    f.suDone = true;
+    const real = (f.totalSales - (f.suW || 0) / (1 - IND[f.g].aB - IND[f.g].aM)) / (ENTRY_YEARS * 12);
+    const t = S.su || (S.su = { n: 0, sum: 0, real: 0, exp: 0 });
+    t.n++; t.real += real; t.exp += f.ev0; t.sum += f.ev0 > 0 ? Math.min(SU_HI, Math.max(SU_LO, real / f.ev0)) : SU_LO;
+  }
+}
 function entryView(g) {
   if (IND[g].shop === false || g === BANK) return null;
   const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
@@ -839,7 +856,8 @@ function entryView(g) {
   const pMin = Math.min(...fs.map(f => f.price)), avgWage = avgWageNow(), cost = Math.round(IND[g].capWk * avgWage * params.startCostX);
   const H = ENTRY_YEARS * 365, need = cost + loanInterest((1 - BL_DOWN) * cost, bizRate(g), H);
   const qE = p => Q * Math.min(10, Math.max(0.1, Math.pow(p / pRef, e))) / (n + 1);   // p: its own price, dollars
-  const gainAt = p => { const q = qE(UNDERCUT * p); return (q * UNDERCUT * p * 100 - Math.max(q, per) * mcE) * H - need; };
+  const kSu = suTrack();                                              // how past startups did against what their founders expected
+  const gainAt = p => { const q = qE(UNDERCUT * p); return kSu * (q * UNDERCUT * p * 100 - Math.max(q, per) * mcE) * H - need; };
   let pLim = Infinity, lo = mcE / 100 / UNDERCUT;
   if (Q > 0 && mcE > 0) for (let k = 0, p = lo; k < 200; k++, lo = p, p *= 1.05) if (gainAt(p) >= 0) {
     let a = lo, b = p; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; }
@@ -1273,23 +1291,35 @@ function mortQ(c, amt, value, own) {                                   // a mort
 }
 // What one repair adds to a home's value (cents): REPAIR_PTS of condition on its building.
 const repairValue = h => S.mkt.bld * homeUnits(h) * (1 - BLD_FLOOR) * REPAIR_PTS / 100;
-// A repair loan (home equity): a year of upkeep for home h (REPAIR_YEAR repairs at price p), borrowed against it, priced
-// per borrower like a mortgage (mortQ, backed by the home less what's already owed on it). A home with a mortgage adds it
-// to that mortgage, from the same bank (payment recomputed over a fresh term at the blended rate); one without gets a new
-// loan on it. Taken only if the payment fits: the repairs keep up the home's value (repairValue > p is checked first) and
-// the payment, with what they already pay, is at most HOME_SHARE of their income. The money goes to their pocket and is
-// spent on repairs as they're wanted.
+// A repair loan (home equity): the repairs home h needs, up to a year of upkeep (REPAIR_YEAR repairs at price p), borrowed
+// against it, priced per borrower like a mortgage (mortQ, backed by the home less what's already owed on it). A home with a
+// mortgage adds it to that mortgage, from the same bank (payment recomputed over a fresh term at the blended rate); one
+// without gets a new loan on it. Taken only if it pays and fits: each repair adds more to the home's value than its price
+// plus the interest they expect to pay on borrowing it (repairCostAt), and the payment, with what they already pay, is at most
+// HOME_SHARE of their income. The money is set aside for the repairs (c.repFund) and spent on them as they're wanted; none
+// of it tops up their everyday cash (borrowing for groceries at the repair loan's rate was never part of the deal).
 const REPAIR_YEAR = 12;
-function repairLoan(c, h, p, cushion) {
-  const amt = Math.round(REPAIR_YEAR * p + Math.max(0, cushion - cashAvail(c))), owed = h.loan != null && !S.loans[h.loan].closed ? S.loans[h.loan] : null;
+// Expected interest per dollar of a 30-year loan at ratePct from bank b: the schedule's interest, month by month, on the
+// share still owed and not yet repaid early (b's share of mortgages ending early a year, loanEnd), as the bank counts it.
+function loanIntPer(ratePct, b) {
+  const i = ratePct / 1200, pay = i > 0 ? i / (1 - Math.pow(1 + i, -360)) : 1 / 360, end = loanEnd(b); let bal = 1, live = 1, x = 0;
+  for (let m = 0; m < 360 && bal > 1e-9; m++) { x += bal * i * live; bal = bal * (1 + i) - pay; live *= 1 - end / 12; }
+  return x;
+}
+// What a borrowed repair at price p really costs at offer o: the price plus the interest expected on it.
+const repairCostAt = (p, o) => p * (1 + loanIntPer(o.r, o.b));
+function repairLoan(c, h, p) {
+  const n = Math.max(1, Math.min(REPAIR_YEAR, Math.ceil((100 - h.cond) / REPAIR_PTS)));
+  const amt = Math.round(n * p), owed = h.loan != null && !S.loans[h.loan].closed ? S.loans[h.loan] : null;
   const value = houseValue(h) - (owed ? owed.bal : 0); if (value < amt) return false;
-  const q = mortQ(c, amt, value, 0), books = bookMap(), inc = incMonth(c);
+  const q = mortQ(c, amt, value, 0), books = bookMap(), inc = incMonth(c), worth = repairValue(h);
   const fits = o => mortgagePay((owed ? owed.bal : 0) + amt, o.r) - (owed ? owed.pay : 0) + q.O <= HOME_SHARE * inc;
+  const pays = o => repairCostAt(p, o) <= worth;
   let o = null;
-  if (owed) { const b = S.firms[owed.bk], x = b.closed ? null : offerFrom(b, q); o = x && fits(x) && canLend(b, amt, books) ? x : null; if (x && fits(x) && !o) b.ratDay += amt; }
-  else o = bestOffer(q, books, c, 0, fits);
+  if (owed) { const b = S.firms[owed.bk], x = b.closed ? null : offerFrom(b, q); if (x && fits(x) && !pays(x)) S.repDeclined = (S.repDeclined || 0) + 1; o = x && fits(x) && pays(x) && canLend(b, amt, books) ? x : null; if (x && fits(x) && pays(x) && !o) b.ratDay += amt; }
+  else { o = bestOffer(q, books, c, 0, x => fits(x) && pays(x)); if (!o && q.why === "price") S.repDeclined = (S.repDeclined || 0) + 1; }
   if (!o) return false;
-  const b = o.b; b.res -= amt; c.cash += amt; signLoan(b, o, amt, 360); S.repLoans = (S.repLoans || 0) + 1; S.repLent = (S.repLent || 0) + amt;
+  const b = o.b; b.res -= amt; c.cash += amt; c.repFund = (c.repFund || 0) + amt; signLoan(b, o, amt, 360); S.repLoans = (S.repLoans || 0) + 1; S.repLent = (S.repLent || 0) + amt;
   if (owed) { const r = (owed.bal * owed.rate + amt * o.r) / (owed.bal + amt); owed.bal += amt; owed.amt += amt; owed.rate = r; owed.pay = mortgagePay(owed.bal, r); }
   else { const l = { id: S.loans.length, h: h.id, ci: c.id - 1, bk: b.id, bal: amt, amt, rate: o.r, pay: mortgagePay(amt, o.r), pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day, rep: true };
     S.loans.push(l); h.loan = l.id; }
@@ -2523,7 +2553,8 @@ function startupTerms(c, g, avgWage, essDay, books) {
   const cost = Math.round(g === BANK ? Math.max(IND[g].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total) : IND[g].capWk * avgWage * params.startCostX);   // a bank: at least BANK_EQ0 of all money as equity
   let ws = 0, wn = 0; for (const f of openFirms(g)) if (f.weeklyWage != null) { const n = staff(f); ws += f.weeklyWage * n; wn += n; }
   const earnMonth = (wn ? ws / wn : avgWage) * 30 / 7;                // what a worker there makes a month
-  return { builder, ...financeTerms(c, cost, g, earnMonth, essDay, bizProfitMonth(g), RESALE * cost, books) };
+  const pm = bizProfitMonth(g);
+  return { builder, earnMonth, pm, ...financeTerms(c, cost, g, earnMonth, essDay, pm, RESALE * cost, books) };
 }
 // How citizen c would pay `cost` cents for a business in industry g (opening or buying one): what they
 // can from cash and savings, keeping a month of costs, and the rest as a business loan if a bank offers one (see
@@ -2564,6 +2595,7 @@ function foundBusiness(c, g, t) {
   const cb = Math.round(t.cost * capShare(g)); orderBuildings(f, cb, t.builder); f.cash += t.cost - cb; budgetMachines(f, t.cost - cb); S.startCosts += t.cost;
   }
   f.cost = t.cost; f.sp = Math.max(1, Math.round(t.cost / f.shares));   // first share price: what went into it
+  f.ev0 = g === BANK ? null : bizProfitMonth(g);                      // what its founder expected it to earn a month (for the record)
   if (c.job >= 0) { c.switches++; settleJob(c); }
   f.hr = avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays its industry's going rate
   c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++;   // (no pay was posted to a founder)
@@ -3051,6 +3083,39 @@ function disasterDay() {
   if (c < m / (DIS_QUAKE_YRS * 365)) disQuake();
 }
 // 7. Startups, for the day (see tick): the industry that draws a newcomer and the first would-be founder who can pay.
+// Founders refused a loan, counted once per person a year (S.blRejected counts every day's repeat ask).
+function refusedOnce(c) { const y = Math.floor(S.day / 365); if (c.rejY !== y) { c.rejY = y; S.blRejPeople = (S.blRejPeople || 0) + 1; } }
+// Saving up to start a business (see DECISIONS, "Fixed money stock"). A would-be founder a bank turns down, or one who'd
+// rather save than borrow at the rate offered, sets a target (c.goal: money on hand, cash and savings, by GOAL_DAYS) and
+// cuts their everyday spending to GOAL_SPEND of what's left after housing, with nothing drawn from savings, banking the
+// difference (the daily savings step banks pocket cash over what they keep). Until they reach it they ask a bank only every
+// GOAL_ASK days, not daily; they give up after GOAL_DAYS. The target is the smallest share of the cost (GOAL_STEPS) they'd need to put in for a bank to make
+// a loan that still pays at its rate, plus the month of costs they keep; the whole cost if none would.
+const GOAL_DAYS = 3 * 365, GOAL_SPEND = 0.5, GOAL_STEPS = [0.25, 0.5, 0.75], GOAL_WAIT = 12;
+// What they'd save a month by cutting back (cents): GOAL_SPEND of income after housing, less essentials, is what's left to spend.
+const saveMonth = (c, essDay) => Math.max(0, (1 - GOAL_SPEND) * Math.max(0, incMonth(c) - housingCost(c) - bizPayOf(c)));
+const saving = c => c.goal && S.day < c.goal.until && cashAvail(c) < c.goal.amt;
+// Someone saving asks a bank again only every GOAL_ASK days (terms change: a richer prize, a bank with money to lend).
+const GOAL_ASK = 30, asksToday = c => !saving(c) || S.day - (c.goal.asked ?? c.goal.start) >= GOAL_ASK;
+function goalFor(c, g, t, essDay) {
+  const keep = 30 * essDay + housingCost(c), H = ENTRY_YEARS * 365;
+  let own = t.cost;
+  for (const k of GOAL_STEPS) {
+    const o = Math.round(k * t.cost); if (o <= t.own) continue;
+    const q = bizQ(c, t.cost - o, RESALE * t.cost, g, t.earnMonth, t.pm, o); q.buf = 0;
+    const ok = bankList().some(b => { const x = offerFrom(b, q); return x && t.pm / 30 * H >= t.cost + loanInterest(t.cost - o, x.r, H); });
+    if (ok) { own = o; break; }
+  }
+  return own + keep;
+}
+function startGoal(c, g, amt) { if (!c.goal || S.day >= c.goal.until || c.goal.g !== g) { c.goal = { g, amt, start: S.day, until: S.day + GOAL_DAYS }; S.goals = (S.goals || 0) + 1; } }
+// Waiting beats borrowing now when a year of saving (saveMonth × GOAL_WAIT) cuts the interest over ENTRY_YEARS by more than
+// the profit given up meanwhile (at the rate offered; a smaller loan would usually be offered less).
+function waitBetter(c, t, essDay) {
+  if (!(t.loan > 0) || !t.o) return false;
+  const H = ENTRY_YEARS * 365, cut = Math.min(t.loan, saveMonth(c, essDay) * GOAL_WAIT);
+  return cut > 0 && loanInterest(t.loan, t.o.r, H) - loanInterest(t.loan - cut, t.o.r, H) > t.pm * GOAL_WAIT;
+}
 function startupsDay(avgWage, essDay) {
   const P = params;
   // An industry draws newcomers when it's turning shoppers away or its workers earn
@@ -3091,11 +3156,14 @@ function startupsDay(avgWage, essDay) {
     if (!t || !t.ok) continue;
     foundBusiness(c, gb, t); opened = true; break;
   }
-  if (!opened && g >= 0) for (const [i, c] of pool.entries()) {
+  // Someone saving up asks only every GOAL_ASK days until they reach their target; whoever has reached one asks first.
+  if (!opened && g >= 0) for (const [i, c] of pool.filter(asksToday).sort((a, b) => !!b.goal - !!a.goal).entries()) {
     const t = startupTerms(c, g, avgWage, essDay);
     if (!t) break;                                                   // no builder to fit out the premises
-    if (!t.ok) { if (pool === candidates || i < ENTRY_POOL) S.blRejected++; continue; }   // (refusals counted for the first ENTRY_POOL asked)
-    foundBusiness(c, g, t); break;
+    if (c.goal) c.goal.asked = S.day;
+    if (!t.ok) { if (pool === candidates || i < ENTRY_POOL) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay)); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
+    if (waitBetter(c, t, essDay)) { S.waitSave = (S.waitSave || 0) + 1; startGoal(c, g, cashAvail(c) + saveMonth(c, essDay) * GOAL_WAIT); continue; }
+    c.goal = null; foundBusiness(c, g, t); break;
   }
 }
 function tick() {
@@ -3121,6 +3189,7 @@ function tick() {
     for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * techW[g] * (kid && g !== EDU ? CHILD_NEED : 1));
     const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
     c.want[REP] = owned ? Math.min(200, c.want[REP] + REPAIR_RATE * owned * P.wantMult) : 0;
+    if (!owned) c.repFund = 0;                                         // no home left to repair: what was set aside is ordinary money
     c.want[B] = dwelling(c) >= 0 ? 0 : 100;     // housing: met while they (or their household) have a home
     // Savings: keep some living costs (for the whole household they pay for) in pocket, bank the rest, top up from savings.
     // How much: a month's at a 2% savings rate, less when savings pay more (cashKeep).
@@ -3163,13 +3232,20 @@ function tick() {
   // smaller cushion (RET_CUSHION days) and live off their savings. One budget per payer: a parent's
   // covers what they buy for their children too. Essentials come out of it first.
   const budgets = new Map();
-  const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), Math.floor(Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30) + Math.max(0, p.cash + p.dep - (p.retired ? RET_CUSHION : CUSHION_DAYS) * essDay * (1 + depsOf(p))) * DRAW)); budgets.set(p, b); } return b; };
+  const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = saving(p) ? Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), Math.floor(GOAL_SPEND * Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30))) : Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), Math.floor(Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30) + Math.max(0, p.cash + p.dep - (p.repFund || 0) - (p.goal && S.day < p.goal.until ? p.goal.amt : 0) - (p.retired ? RET_CUSHION : CUSHION_DAYS) * essDay * (1 + depsOf(p))) * DRAW)); budgets.set(p, b); } return b; };
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
   // counts the turned-away if `count`.
   const buy = (c, pc, g, any, count) => {
     let f = null;
     for (const x of byInd[g]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
-    if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && (any || cents(x.price) <= budgetOf(pc))); for (const x of could) { x.short++; x.lost += 1 / could.length; } } return false; }   // turned away: only shoppers who could have bought it (extras must fit the budget); for pricing, each counts as 1/k of a lost sale at each of the k businesses they could have paid
+    if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && (any || cents(x.price) <= budgetOf(pc)));
+      // Turned away: only shoppers who could have bought it (extras must fit the budget); for pricing, each counts as 1/k of a
+      // lost sale at each of the k businesses they could have paid. A shopper turned away again before their want has grown
+      // by another unit's worth (RELIEF) since they were last counted is asking for the same unit, not a new one: a sick
+      // person turned away for a week is one lost visit, not seven (groceries, wanted about daily, still count daily).
+      const ms = c.miss || (c.miss = {}), fresh = ms[g] == null || c.want[g] >= ms[g] + RELIEF;
+      for (const x of could) { x.short++; if (fresh) x.lost += 1 / could.length; }
+      if (could.length && fresh) ms[g] = c.want[g]; } return false; }
     const p = cents(f.price);
     if (c !== pc && !isMinor(c) && canPay(c, p)) pc = c;              // a grown-up living with family spends their own money first
     const budget = budgetOf(pc);
@@ -3177,7 +3253,7 @@ function tick() {
     if (p > pc.cash) withdraw(pc, p - pc.cash);                     // short of cash: from savings
     if (p > pc.cash) return false;
     pc.cash -= p; budgets.set(pc, budget - p); pc.spent += p; addOut(p); f.cash += p; f.totalSales += p; S.sp += p; f.stock -= 1; f.sold++;
-    c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF);
+    c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF); if (c.miss) c.miss[g] = null;   // served: a new turn-away is a new lost sale
     if (g === EDU) c.classes++;
     if (g === REP) { const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (h) h.cond = Math.min(100, h.cond + REPAIR_PTS); }
     c.log.unshift({ day: S.day, g, p, f: f.id }); if (c.log.length > 40) c.log.pop();
@@ -3186,15 +3262,16 @@ function tick() {
   const shopOrder = shuffledOrder(S.cit.length, rng);
   // Repairs (see DECISIONS, "Repairs from savings"): an owner pays for the repairs their homes need out of cash and savings
   // (keeping a month of costs), not out of the day's spending money, as long as a repair adds more to the home's value than
-  // it costs; short of the money, they borrow it against the home (repairLoan) at the price their bank puts on them.
+  // it costs; short of the money, they borrow it against the home (repairLoan) if a repair is worth its price plus the
+  // interest, at the price their bank puts on them. Borrowed money (c.repFund) goes only to repairs.
   const repairs = (c, pc) => {
     if (c !== pc || c.want[REP] < BUY_AT) return;
     const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (!h || h.cond >= 100) return;
     let f = null; for (const x of byInd[REP]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
     const p = f ? cents(f.price) : cents(indPrice(REP)); if (p > repairValue(h)) return;
-    const cushion = 30 * essDay * (1 + depsOf(c));
-    if (f && cashAvail(c) - p < cushion && !c.repTry) { c.repTry = S.day; repairLoan(c, h, p, cushion); }
-    for (let n = 0; n < PASS_AT.length && c.want[REP] >= BUY_AT && cashAvail(c) - p >= cushion; n++) if (!buy(c, c, REP, true, n === 0)) break;
+    const cushion = 30 * essDay * (1 + depsOf(c)), fund = () => Math.min(c.repFund || 0, cashAvail(c)), own = () => cashAvail(c) - (c.repFund || 0) - p >= cushion;
+    if (f && fund() < p && !own() && !c.repTry) { c.repTry = S.day; repairLoan(c, h, p); }
+    for (let n = 0; n < PASS_AT.length && c.want[REP] >= BUY_AT && (fund() >= p || own()); n++) { const borrowed = fund() >= p; if (!buy(c, c, REP, true, n === 0)) break; if (borrowed) c.repFund -= p; }
   };
   for (const i of shopOrder) {
     const c = S.cit[i];
@@ -3260,6 +3337,7 @@ function tick() {
       const k = avail >= due ? 1 : avail / due;
       let wages = 0;
       staff.forEach((c, i) => { const amt = k < 1 ? Math.floor(owed[i] * k) : owed[i]; pay(amt); payWorker(f, c, amt, c.accH, avgWk, essDay); c.acc = k < 1 ? 0 : c.acc - owed[i]; c.accH = 0; wages += amt; });
+      if (f.ev0 != null && !f.suDone) f.suW = (f.suW || 0) + wages;     // for the startup track record
       f.payShort = k < 1; f.payK = k; if (k < 1) { f.losing = true; S.payShorts = (S.payShorts || 0) + 1; f.unpaid = (f.unpaid || 0) + due - wages; }
       if (k < 1) {                                                     // couldn't make payroll: let people go until it fits what it could pay
         const keep = staff.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
@@ -3430,6 +3508,7 @@ function tick() {
     f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
     for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
   }
+  suRecordDay();                                                       // startups that closed or turned ENTRY_YEARS: how they did
   firmBankDay();                                                       // businesses bank what's above their working cash
   for (const c of S.live) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
   recordHistory();
