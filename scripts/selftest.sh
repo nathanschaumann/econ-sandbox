@@ -1,0 +1,39 @@
+#!/bin/bash
+# Headless-Chrome self-test at 1280x800 and 1680x1050. Prints ALL PASS or the failing checks per size.
+# usage: scripts/selftest.sh [path/to/index.html]   (default: this repo's index.html)
+# Chrome rules: own temp profile (deleted on exit), muted, only our own PID is ever killed. Never pkill/killall Chrome.
+cd "$(dirname "$0")/.." || exit 1
+PAGE="$(cd "$(dirname "${1:-index.html}")" && pwd)/$(basename "${1:-index.html}")"
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+D=$(mktemp -d); P=
+trap '[ -n "$P" ] && kill "$P" 2>/dev/null; rm -rf "$D"' EXIT INT TERM
+rc=0
+for size in 1280,800 1680,1050; do
+  t0=$(date +%s)
+  "$CHROME" --headless=new --mute-audio --disable-gpu --no-first-run --no-default-browser-check \
+    --user-data-dir="$D/p$size" --window-size=$size --virtual-time-budget=900000 \
+    --dump-dom "file://$PAGE#selftest" > "$D/out.html" 2>/dev/null &
+  P=$!
+  ( sleep 900; kill "$P" 2>/dev/null ) & W=$!
+  wait "$P"; P=; kill "$W" 2>/dev/null; wait "$W" 2>/dev/null
+  secs=$(( $(date +%s) - t0 ))
+  python3 - "$D/out.html" "$size" "$secs" <<'PY' || rc=1
+import re, html, json, sys
+f, size, secs = sys.argv[1:]
+s = open(f, encoding="utf-8", errors="replace").read()
+m = re.search(r'<pre id="selftest"[^>]*>(.*?)</pre>', s, re.S)
+t = html.unescape(m.group(1)).strip() if m else ""
+head = f"{size.replace(',', 'x')} ({secs}s):"
+if not t: print(head, "NO RESULT (page did not finish or crashed)"); sys.exit(1)
+if t.startswith("ALL PASS"): print(head, "ALL PASS"); sys.exit(0)
+if t.startswith("FAIL"):
+    j = json.loads(t[t.index("{"):]) if "{" in t else {}
+    bad = [k for k, v in j.items() if v is False or (isinstance(v, list) and v)]
+    print(head, "FAIL", ", ".join(bad))
+    for k in bad:
+        if isinstance(j[k], list): print("   ", k, json.dumps(j[k])[:300])
+    sys.exit(1)
+print(head, t[:1500]); sys.exit(1)
+PY
+done
+exit $rc
