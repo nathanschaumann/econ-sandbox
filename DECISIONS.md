@@ -283,36 +283,41 @@ choices; those are settled unless he reopens them.
   the same settings and empty caches; `#selftest=key1,key2` runs only those (scripts/selftest.sh `ONLY=`).
 - Fixtures build the case they test (the business, person, bank or price set up directly) on a fresh town run 60 days
   (`WARM`; `ENTRY_LAG` + 14 where entry is tested) and run only the days needed; picking "whatever seed 7 has on day N"
-  broke whenever the town's path moved. One exception: the short-handed builder (`rateFillsCrew`) starts on day 730,
+  broke whenever the town's path moved. One exception: the short-handed builder (`rateFillsCrew`) starts on day 730 (and the company loan waits until its
+  business is a year old),
   because in the first two years pay climbs about as fast as a rate may rise (5% a week). Checks "in a real run"
   (rates move weekly, accrual, long-run identities, charts) watch a rule hold every day of a run; they don't pick a case.
   Never loosen a check that describes intended behaviour; change the fixture.
 
 ## Results: 16 seeds × 20 years (scripts/full.sh, years 1-20 means)
-Run 2026-12-02. "Main" = main before the no-land-estimate change (commit a489eff); "Now" = this branch.
+Run 2026-12-02. "Main" = main before the no-land-estimate change (commit a489eff); "Now" = this branch (builders price
+for profit, no building-cost formula).
 
 | Measure | Main | Now |
 |---|---|---|
-| Collapses (180+ days over 20% unemployed) | 0 | 1 (seed 1: 564 days) |
+| Collapses (180+ days over 20% unemployed) | 0 | 0 |
 | Money adds up every day, every run | yes | yes |
-| Unemployment | 5.42% | 6.33% |
-| Weekly wage | $4,635 | $4,259 |
-| Hours to buy the basket | 89 | 106 |
-| CPI path, years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 | 1,693 / 2,421 / 2,293 / 1,643 / 1,150 |
-| Homeless (year 20) | 10.2 (5.9) | 19.4 (30.6) |
-| Homeowners (year 20) | 49% (32%) | 49% (29%) |
-| Homes built a year / home sales a year / empty lots | 0.72 / 6.1 / 70.3 | 0.32 / 13.3 / 82.8 |
-| Average home condition, year 20 | 53.5 | 36.2 |
-| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% | 8.8 / 13.5 / 17.8% |
-| Company-loan defaults per loan-year | 0.089 | 0.195 |
-| Startups / closures a year | 5.8 / 4.7 | 5.6 / 4.9 |
-| Refusals a year (people) | 152 (45) | 137 (39) |
-| Startup profit a month: raw estimate / as seen / earned | $20,291 / $7,761 / $2,356 | $20,034 / $7,172 / $1,210 |
-| Banks at reserve floor (first / second / newer) | 96 / 99 / 99% | 96 / 99 / 99% |
-| Bank failures per seed | 5.6 | 10.4 |
-| Business space leased / empty buildings | 45% / 1.7 | 46% / 3.2 |
-| Real GDP per capita, year 20 | $13,158 | $9,866 |
-| Gini / open businesses / layoffs a year / missed payrolls a year | 0.726 / 29.9 / 235 / 436 | 0.712 / 28.2 / 247 / 389 |
+| Unemployment | 5.42% | 5.01% |
+| Weekly wage | $4,635 | $4,478 |
+| Hours to buy the basket | 89 | 96 |
+| CPI path, years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 | 1,452 / 2,628 / 2,169 / 1,597 / 863 |
+| Construction quote a unit, years 1 / 2 / 5 / 10 / 20 | (day-0 cost × CPI) | $232k / $1,088k / $847k / $469k / $295k |
+| Lowest crew cost a unit, same years | | $175k / $680k / $474k / $313k / $199k |
+| Builders open / workers each / crew wanted each | | 2.4 / 1.35 / 1.0 |
+| Homeless (year 20) | 10.2 (5.9) | 13.8 (21.9) |
+| Homeowners (year 20) | 49% (32%) | 51% (32%) |
+| Homes built a year / home sales a year / empty lots | 0.72 / 6.1 / 70.3 | 0.74 / 14.7 / 76.7 |
+| Average home condition, year 20 | 53.5 | 45.5 |
+| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% | 8.9 / 12.0 / 16.2% |
+| Company-loan defaults per loan-year | 0.089 | 0.154 |
+| Startups / closures a year | 5.8 / 4.7 | 6.2 / 5.3 |
+| Refusals a year (people) | 152 (45) | 151 (43) |
+| Startup profit a month: raw estimate / as seen / earned | $20,291 / $7,761 / $2,356 | $18,096 / $6,177 / $1,262 |
+| Banks at reserve floor (first / second / newer) | 96 / 99 / 99% | 97 / 99 / 99% |
+| Bank failures per seed | 5.6 | 7.1 |
+| Business space leased / empty buildings | 45% / 1.7 | 40% / 1.2 |
+| Real GDP per capita, year 20 | $13,158 | $13,779 |
+| Gini / open businesses / layoffs a year / missed payrolls a year | 0.726 / 29.9 / 235 / 436 | 0.702 / 30.2 / 220 / 425 |
 
 ## Open questions
 - **Early overshoot and slump.** The start's spare money drives prices up ~10-18× in two years (most of the CPI path),
@@ -323,13 +328,20 @@ Run 2026-12-02. "Main" = main before the no-land-estimate change (commit a489eff
   scales it down but slowly.
 - **Banks sit at their reserve floor almost every day** (first bank 96%, others 99% of bank-days): the fixed money stock
   at work. Nathan's bar (high use of scarce money, a healthy town) is met.
-- **Home values sit below building cost (2026-12-02, the cause of most of the "Now" column's losses).** Valued from
-  sales, a home is worth what buyers can pay, and the town's fixed money (about 20 days of everyone's income) can't pay
-  building cost for many homes after the early price rise. So repairs and new homes rarely pay: condition falls, burned
-  homes stay empty lots, homelessness rises. Main hid this by pricing homes at building cost plus land. Open: whether
-  that is the intended lesson, or whether building cost should fall with what buyers can pay.
-- **Company-loan defaults and bank failures doubled** with the change; not yet traced (business property values are not
-  the cause: tested).
+- **Home values sit below building cost (2026-12-02).** Valued from sales, a home is worth what buyers can pay, and
+  the town's fixed money can't pay building cost for many homes after the early price rise; builders now price down
+  toward crew cost (quotes fall from ~$1.1M in year 2 to ~$0.3M by year 20), which brought building back to main's
+  rate, but homeless still climbs to ~22 by year 20 (main ~6). Asking prices, buy-vs-rent and rents (plan items 3, 6, 7)
+  are the next suspects: in seed 7, 45 homes sat listed while ~2 a year sold.
+- **Company-loan defaults and bank failures** (traced 2026-12-02): the CPI-indexed building cost (~$750k a unit when
+  buyers could pay far less) made every business building cost several times what it earned, so loans for buildings
+  went bad. With builders' own prices: defaults 0.195 → 0.154 per loan-year, failures 10.4 → 7.1 per seed; still
+  above main (0.089, 5.6). Untraced rest.
+- **Spec homes need money (townRebuilds fails).** A builder plans homes for sale only while its spare money plus the
+  wage loan it can still get covers their crew cost; a young town's builders (no loans before a year old, no savings)
+  build almost none, and owners of storm-destroyed homes mostly can't pay to rebuild, so the storm check's "at least one
+  home rebuilt in 1000 days" fails at both sizes. Open: whether builders should get priced construction loans secured by
+  the home being built.
 - **Homelessness and ownership:** homeowners fall to under 1/3 of households by year 20.
 - **Inequality:** Gini ~0.7+.
-- **Bank failures:** ~10 per seed over 20 years (5.6 on main); the bank count sits at the cap.
+- **Bank failures:** ~7 per seed over 20 years (5.6 on main); the bank count sits at the cap.
