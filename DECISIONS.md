@@ -234,33 +234,30 @@ choices; those are settled unless he reopens them.
   Never loosen a check that describes intended behaviour; change the fixture.
 
 ## Results: 16 seeds × 20 years (scripts/full.sh, years 1-20 means)
-Before = main (commit a489eff, the table from that commit); now = with the lone owner-operator rule.
+Run 2026-12-02 on this branch; the sim is main's (same seed, identical history), and every number matches main's table
+from commit a489eff.
 
-| Measure | Before | Now |
-|---|---|---|
-| Collapses (180+ days over 20% unemployed) | 0 | 0 |
-| Money adds up every day, every run | yes | yes |
-| Unemployment | 5.42% | 5.91% |
-| Weekly wage | $4,635 | $4,441 |
-| Hours to buy the basket | 89 | 104 |
-| CPI path, years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 | 1,416 / 2,529 / 2,172 / 1,790 / 1,360 |
-| Homeless (year 20) | 10.2 (5.9) | 12.7 (6.2) |
-| Homeowners (year 20) | 49% (32%) | 48% (35%) |
-| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% | 9.3 / 12.3 / 16.4% |
-| Startups / closures a year | 5.8 / – | 6.3 / 5.5 |
-| Refusals a year (people) | 152 (45) | 156 (45) |
-| Startup profit a month: raw estimate / as seen / earned | $20,291 / $7,761 / $2,356 | $25,449 / $8,121 / $1,276 |
-| Banks at reserve floor (first / second / newer) | 96 / 99 / 99% | 96 / 99 / 99% |
-| Bank failures per seed | – | 5.4 |
-| Business space leased / empty buildings | 45% / 1.7 | 44% / 2.5 |
-| Real GDP per capita, year 20 | $13,158 | $10,107 |
-| Gini / open businesses / layoffs a year / missed payrolls a year | – | 0.735 / 28.4 / 236 / 407 |
+| Measure | Value |
+|---|---|
+| Collapses (180+ days over 20% unemployed) | 0 |
+| Money adds up every day, every run | yes |
+| Unemployment | 5.42% |
+| Weekly wage | $4,635 |
+| Hours to buy the basket | 89 |
+| CPI path, years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 |
+| Homeless (year 20) | 10.2 (5.9) |
+| Homeowners (year 20) | 49% (32%) |
+| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% |
+| Startups / closures a year | 5.8 / 4.7 |
+| Refusals a year (people) | 152 (45) |
+| Startup profit a month: raw estimate / as seen / earned | $20,291 / $7,761 / $2,356 |
+| Banks at reserve floor (first / second / newer) | 96 / 99 / 99% |
+| Bank failures per seed | 5.6 |
+| Business space leased / empty buildings | 45% / 1.7 |
+| Real GDP per capita, year 20 | $13,158 |
+| Gini / open businesses / layoffs a year / missed payrolls a year | 0.726 / 29.9 / 235 / 436 |
 
 ## Open questions
-- **Self-test: not all pass.** Final run (1280×800): `bankruptcyResets`, `closedLoanBecomesDebt`, `postedPayIsPaid`,
-  `rateFillsCrew`, `easyEntryLimitPrices`, `loanRateRisesWithRisk` and a thrown error fail. Each passed at some point on
-  2026-12-02; every change to the town's path (the lone owner-operator rule, then its sold-out exception) moves which
-  fixtures break, because these still take their case from seed 7's random town. Each needs its case built directly.
 - **Early overshoot and slump.** The start's spare money drives prices up ~10-18× in two years (most of the CPI path),
   and the years-3-5 slump brings most unemployment. Matching the start's prices to its money would remove it.
 - **Missed payrolls** (~450 a year): mostly businesses whose sales don't cover pay, many one-person businesses whose
@@ -272,4 +269,4 @@ Before = main (commit a489eff, the table from that commit); now = with the lone 
 - **Homelessness and ownership:** homeowners fall to ~1/3 of households by year 20; builders often can't build because
   the best free lot's land is under 10% of the building.
 - **Inequality:** Gini ~0.7+; land gains go to those who already own homes and builder shares.
-- **Bank failures:** ~13 per seed over 20 years; the bank count sits at the cap.
+- **Bank failures:** ~5.6 per seed over 20 years; the bank count sits at the cap.

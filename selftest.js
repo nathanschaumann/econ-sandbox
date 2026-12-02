@@ -15,7 +15,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     Object.assign(params, BASE); BP_CACHE = null; EV_FUND = null;
     try { fn(); } catch (err) { errors.push(keys[0] + ": " + err.message + " " + (err.stack || "").split("\n")[1]); } };
   // (Fixture helper: brings f up to n workers taken from other industries' businesses that can spare one, never a
-  // founder; so a pricing fixture's business is never a lone owner-operator, whose output follows its stock.)
+  // founder; so a pricing fixture's business has a crew it can lay off, not just an owner who can't be.)
   const staffUp = (f, n) => { const crew = x => S.cit.filter(c => c.job === x.id).length;
     for (const w of S.live.filter(c => c.job >= 0 && S.firms[c.job].g !== f.g && S.firms[c.job].g !== BANK && S.firms[c.job].g !== B && S.firms[c.job].founder !== c.id).sort((a, b) => a.id - b.id)) {
       if (crew(f) >= n) break; if (crew(S.firms[w.job]) < 2) continue; settleJob(w); w.job = f.id; w.jobSince = S.day; } };
