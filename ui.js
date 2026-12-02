@@ -163,6 +163,7 @@ let pricePanels = [];
 const PANELS = [0, 1, 3, 4, 5, 6, 7, 8, 9, REP].map(g => ({ label: IND[g].good, data: () => S.hist.price[g], base: () => S.hist.price[g][0], fmt: v => fmtUSD(v), axis: shortUSD }))
   .concat([
     { label: "Home price", data: () => S.hist.price[B], base: () => S.hist.price[B][0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
+    { label: "Construction price", data: () => S.hist.bld, base: () => S.hist.bld[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "The cheapest builder's quote for the building of a standard 2-bedroom home (what a business or an owner rebuilding pays). Builders price for profit, never below what their crew costs them." },
     { label: "Rent per month", data: () => S.hist.rent, base: () => S.hist.rent[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Average monthly rent on current leases, for a home in full repair." },
     { label: "Price ÷ yearly rent", data: () => S.hist.ratio, base: () => S.hist.ratio[0], fmt: v => v.toFixed(1) + " yrs", axis: t => String(t), tip: "Home price divided by a year's rent: how many years of rent it takes to buy. The US runs about 15-20." },
   ]);

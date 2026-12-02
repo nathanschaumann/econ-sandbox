@@ -82,8 +82,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // such a job on day 1,500 depends on the run)
   const hi = S.live.flatMap(c => IND.map((x, g) => x.top >= 5 && c.exp[g] > 0 ? prodRel(c, g) : 0));
   out.highSkillTop = +Math.max(0, ...hi).toFixed(2); out.highSkillPast3x = out.highSkillTop > 3;
-  // Construction hires a crew sized to the homes the town is short of, never a rush of most of the town.
-  out.constructionCrew = Math.max(...S.hist.workers[B]) <= 2 * BUILD_MAX + MAX_FIRMS;   // homes crew + building-orders crew + founders
+  // Builders' crews (Nathan, 2026-12-02): a builder wants one more worker only while that worker's work over the plan is worth
+  // more than their crew cost: the last worker's work is worth more, the next one's not.
+  out.constructionCrew = openFirms(B).length > 0 && openFirms(B).every(f => f.crewEdge && (f.crew === 0 || f.crewEdge[0] > 1) && f.crewEdge[1] <= 1);
   out.day1500 = { firms: openFirms().length, startups: S.startups, closures: S.closures, prices: IND.map((_, g) => +indPrice(g).toFixed(2)), workers: workerCounts(), gini: +S.hist.gini.at(-1).toFixed(3), firmCashShare: +(S.hist.firmCash.at(-1) / S.total).toFixed(3), sold: S.firms.map(f => f.sold), short: S.firms.map(f => f.short) };
   // Leftover debt and bankruptcy: a mortgaged home is destroyed (no insurance) so its whole loan becomes the owner's debt;
   // follow them until they file. Fixture (built, not hoped for; a fresh town on day 60): a worker who owns one home and has
@@ -566,6 +567,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     reset(7); for (let d = 0; d < WARM; d++) tick(); params.disasters = 1;
     let live0 = liveHouses().length;
     const short = x => S.loans[x.loan].bal - S.cit[x.ownerC].cash - S.cit[x.ownerC].dep - stocksOf(S.cit[x.ownerC]);   // owed beyond what they have: can't pay it off at once
+    // (Fixture: an owner-occupier with a mortgage; on a day when nobody has one, the poorest owner-occupier borrows half their
+    // home's value from the bank with the fullest vault: a loan written directly, vault to their pocket, spent elsewhere.)
+    if (!liveHouses().some(x => x.loan != null && x.occ === x.ownerC)) {
+      const x = liveHouses().filter(x => x.occ >= 0 && x.occ === x.ownerC).sort((a, b) => cashAvail(S.cit[a.ownerC]) - cashAvail(S.cit[b.ownerC]) || a.id - b.id)[0], o = S.cit[x.ownerC], b = bankList().sort((p, q) => q.res - p.res || p.id - q.id)[0];
+      const amt = Math.min(Math.round(houseValue(x) / 2), Math.floor(b.res / 2)), r = b.rate, l = { id: S.loans.length, h: x.id, ci: o.id - 1, bk: b.id, bal: amt, amt, rate: r, pay: mortgagePay(amt, r), pd: 0, m: 1, peak: false, due: S.day + 30, missed: 0, closed: false, start: S.day };
+      b.res -= amt; S.loans.push(l); x.loan = l.id; const to = S.live.find(y => y !== o && !owes(y) && !isMinor(y)); to.cash += amt; }
     const h = liveHouses().filter(x => x.loan != null && x.occ === x.ownerC).sort((a, b) => short(b) - short(a))[0], c = S.cit[h.ownerC], bal = S.loans[h.loan].bal, debt0 = c.debt;
     const paid0 = c.debtPaid || 0, ev = disFire(h);
     out.fireDestroysOne = ev.destroyed === 1 && liveHouses().length === live0 - 1 && h.gone && S.dis.fires === 1 && S.dis.rubble[h.lot] === S.day;
@@ -814,8 +821,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.payrollShortLaysOff = f.payShort && out.payrollShort.paidShare < 0.6 && gone.length >= 1 && left.length >= 1 && prodOk && gone.every(c => c.job !== f.id) && money() === S.total; });
   // A short-handed builder: a builder short of its crew with nobody unemployed raises its hourly rate week by week (its
   // cash, then a wage loan, pays for it) and fills its crew from people who had jobs. Fixture: the richest citizen orders
-  // 12 homes' worth of buildings for the richest business (money only moves); the builder is in a dry spell (its spare cash
-  // taken out to that citizen, its rate a third of the town's); it is left with
+  // 12 homes' worth of buildings at its quote for the richest business (topped up from others: money only moves); the builder's rate is a third of the town's; it is left with
   // one worker and the unemployed are given jobs elsewhere. Money must add up every day.
   // (Fixture: from day 730. In the town's first two years pay climbs about as fast as a rate may rise, 5% a week, so a
   // builder that starts far below can't catch up whatever it does; the case itself is built, not found.)
@@ -823,8 +829,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const bf = openFirms(B).sort((a, b) => a.id - b.id)[0], staffN = () => S.cit.filter(c => c.job === bf.id).length;
     const buyer = openFirms().filter(f => f.g !== B && f.g !== BANK).sort((a, b) => b.cash - a.cash)[0];
-    { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a))[0], x = Math.min(cashAvail(r), Math.round(12 * S.mkt.bld)); if (!payOut(r, x)) throw new Error("fixture"); orderBuildings(buyer, x, bf);   // (from cash and savings: people bank most of their money)
-      const spare = Math.max(0, fLiq(bf) - bf.pre - bf.mBud - bf.fund); fPay(bf, spare); r.cash += spare;   // (its till and savings)
+    { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a))[0], x = Math.round(Math.min(12 * bQuote(bf), 0.5 * S.live.reduce((a, c) => a + cashAvail(c), 0)));   // (at most half the town's spendable money; the others' goes to them first: money just moves)
+      for (const o of S.live.filter(o => o !== r).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { const need = x - cashAvail(r); if (need <= 0) break; const y = Math.min(need, cashAvail(o)); if (y > 0 && payOut(o, y)) r.cash += y; }
+      if (!payOut(r, x)) throw new Error("fixture"); orderBuildings(buyer, x, bf);   // (from cash and savings: people bank most of their money)
       bf.hr = avgHr() / 3; }
     const others = openFirms().filter(f => f.g !== B && f.g !== BANK);
     for (const c of S.cit.filter(c => c.job === bf.id && bf.founder !== c.id).slice(1)) { c.job = others.find(f => f.id !== c.job).id; c.jobSince = S.day; }
@@ -1232,6 +1239,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.buildingsDelivered = !f.closed && (room0 === 0 || (f.onB < onB0 && f.kb - kb0 >= (onB0 - f.onB) * 0.9) || f.kb - kb0 >= onB0 * 0.9) && ok(); }
     // A company loan: an old business with no cash to spare borrows in its own name at the business-loan rate.
     // (a business with no capital loans yet; it may owe a wage loan from the pay premium, which stays as it was)
+    // (Banks lend only to a business at least a year old: on a fast town the deliveries above can end well before that.)
+    while (S.day < 366) tick();
     { const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.founded === 0 && !x.cls.some(id => !S.cl[id].wage) && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0] || openFirms().filter(x => ![B, BANK].includes(x.g) && tenure(x) === "Owned").sort((a, b) => a.founded - b.founded)[0], wage0 = coLoanOf(f);
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u *= 0.8; syncKb(f); f.km *= 0.8; const n0 = S.cl.length, v0 = vaultTotal(), bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash;
       const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * K_ADJ, wl = capWant(f, bizRate(f.g) / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / K_ADJ);   // as invest() does: builders booked up = wait
@@ -1276,6 +1285,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const before = f.km === 0 && f.mBud > 0 && hasSpace(f) && (sp.kind === "land" ? f.kb === 0 && f.onB > 0 && tenure(f) === "Owned" : f.kb > 0 && f.onB === 0 && tenure(f) === (sp.kind === "lease" ? "Leased" : "Owned"));
       out.startupSpace = sp.kind;
       for (let d = 0; d < 600 && !(f.kb > 0 && f.km > 0) && !f.closed; d++) tick();   // builders and manufacturers can be busy for a while
+      out.startupCapitalCounts = { before, closed: f.closed, kb: +f.kb.toFixed(3), km: +f.km.toFixed(3), inv$: Math.round(f.invTot / 100), mBud$: Math.round(f.mBud / 100), capital$: Math.round(capital / 100), rent$: Math.round(bizRentOf(f) / 100), day: S.day };
       out.startupBecomesCapital = before && (f.closed || (f.kb > 0 && f.km > 0 && f.invTot + f.mBud >= capital && f.invTot + f.mBud < 1.1 * capital + 1)) && ok(); }   // (>=: by the time both arrive, it may have bought a little more itself)
     // Long run: money and savings identities every day, capital and investment stay sensible.
     // Business property along the way: no lot holds a home and a business; every building's user and owner exist (no
@@ -1343,13 +1353,16 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // A repair adds the gap between good-repair and run-down comparable homes (the comparables' condition adjustment).
     { const h = liveHouses().find(x => x.cond < 90); out.repairAddsCompGap = !!h && Math.abs(repairValue(h) - houseValue(h) * (Math.exp(m.th[3] * REPAIR_PTS / 100) - 1)) < 1e-6 * houseValue(h) && (m.th[3] <= 0 || repairValue(h) > 0); }
     // Builders build where a new home sells for more than its full cost (building, the lot if bought, interest, risk, profit).
-    { const sv = JSON.stringify([m.th, m.price]), u = 1, k = buildK();
+    // The building is costed at the builders' own crew cost (S.bcu, the lowest: no formula), carried until it sells (buildK:
+    // the time to build plus the wait for a buyer).
+    { const sv = JSON.stringify([m.th, m.price]), u = 1, k = buildK(), cu = S.bcu, fb = openFirms(B)[0];
       const free = [...S.lots.keys()].filter(i => !S.lots[i].biz && S.lots[i].own < 0 && !S.lots[i].ord && !liveHouses().some(h => h.lot === i));
-      const eq = free.every(i => Math.abs(buildMargin(i, u, S.lots[i].paid) - (newHomePrice(i, u) * (1 - m.risk) - (m.bld * u + S.lots[i].paid) * (1 + k))) < 1);
-      m.price = Math.round(5 * m.bld); const hi = freeLot(u), hiPays = hi >= 0 && buildMargin(hi, u, S.lots[hi].paid) >= 0; m.price = Math.round(0.5 * m.bld); const lo = freeLot(u);
-      out.builderBuildsWhenItPays = free.length > 0 && eq && hiPays && lo === -1;
+      const eq = cu === Math.min(...openFirms(B).map(f => margCost(f))) && k >= buildRate() * BUILD_T / 365
+        && free.every(i => Math.abs(buildMargin(i, u, S.lots[i].paid) - (newHomePrice(i, u) * (1 - m.risk) - (cu * u + S.lots[i].paid) * (1 + k))) < 1);
+      m.price = Math.round(5 * cu * (1 + k) / (1 - m.risk)); const hi = freeLot(u), hiPays = hi >= 0 && buildMargin(hi, u, S.lots[hi].paid) >= 0; m.price = Math.round(0.5 * cu); const lo = freeLot(u);
+      out.builderBuildsWhenItPays = free.length > 0 && eq && hiPays && lo === -1 && freeLot(u, margCost(fb)) === -1;
       // A builder's bid for a lot is the price at which building on it just breaks even.
-      m.price = Math.round(3 * m.bld); out.lotBidBreaksEven = free.every(i => Math.abs(buildMargin(i, u, lotBid(i, u))) < 1e-6 * m.bld);
+      m.price = Math.round(3 * cu * (1 + k) / (1 - m.risk)); out.lotBidBreaksEven = free.every(i => Math.abs(buildMargin(i, u, lotBid(i, u))) < 1e-6 * cu);
       // Empty lots: no sales yet = the builders' bid (never below zero); a sale pulls the going price toward it.
       { const LC = S.lotComps.splice(0); lotValues(); const i = free[0], bid0 = Math.max(0, lotBid(i, S.bplanU || 1)), a = lotValue(i);
         lotSale(i, Math.round(a + 10 * m.bld)); lotValues(); const b = lotValue(i);
@@ -1371,7 +1384,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const liq = c => c.cash + c.dep - owes(c) - loanOf(c);   // (finWorth would also move with their shares in the builder that paid)
     { const h = oo.slice().sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], fw0 = liq(c);
       disFire(h); const L = S.lots[h.lot];
-      S.mkt.price = Math.max(S.mkt.price, Math.round(3 * S.mkt.bld)); lotValues();   // fixture: homes selling well above cost, so builders bid for lots
+      S.mkt.price = Math.max(S.mkt.price, Math.round(3 * S.bcu * (1 + buildK()) / (1 - S.mkt.risk))); lotValues();   // fixture: homes selling well above cost, so builders bid for lots
       const land0 = Math.round(lotBid(h.lot, S.bplanU || 1));
       out.lotSurvivesFire = h.gone && L.own === c.id - 1 && Math.abs(homeValue(c) - homesOf(c).reduce((a, x) => a + houseValue(x), 0) - lotValue(h.lot)) < 1 && lotValue(h.lot) > 0;
       const spare = c.cash + c.dep - 30 * essOf() * (1 + depsOf(c));
@@ -1461,7 +1474,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       for (const [c, x] of moved) moveDep(rich, c, Math.min(x, rich.dep));
       interbankDay(bookMap());
       out.interbankRepaid = bookOf(a).owe < owe1 && ok();
-      out.interbank = { owed$: Math.round(owe1 / 100), after$: Math.round(bookOf(a).owe / 100), rate: S.ib.rate };
+      out.interbank = { owed$: Math.round(owe1 / 100), after$: Math.round(bookOf(a).owe / 100), rate: S.ib.rate, short0, moved: moved.length, banks: bankList().map(b => [b.id, Math.round(b.res / 100), Math.round(RESERVE * bookOf(b).D / 100)]), a: a.id };
       // 4. Savers move toward a higher savings rate, a few at a time (each month a tenth look around).
       const sv = () => S.cit.filter(c => c.bk === f.id && c.dep > 0).length, n0 = sv(), d0 = S.day, others = S.cit.filter(c => c.bk !== f.id && c.dep > 0 && !(c.dead && !c.trust)).length;
       S.day = 30 * Math.ceil(d0 / 30) + 30; const top = () => Math.max(...bankList().filter(b => b !== f).map(b => b.sav)); let n1 = null;

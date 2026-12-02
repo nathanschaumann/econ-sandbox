@@ -33,6 +33,9 @@ for (const k of ['m','b','c']) {
 
 const med=a=>{a=a.slice().sort((x,y)=>x-y);return a.length?a[a.length>>1]:null;};
 if (R[0].CP) { console.log('CPI path (mean of seeds): '+[365,730,1825,3650,7300].map(d=>'yr'+(d/365)+' '+(R.reduce((a,r)=>a+(r.CP[d]||0),0)/R.length).toFixed(0)).join(' | '));
+ if (R[0].BP) { const pth=k=>[365,730,1825,3650,7300].map(d=>{const v=R.map(r=>r[k][d]).filter(x=>x!=null); return 'yr'+(d/365)+' '+(v.length?(v.reduce((a,b)=>a+b,0)/v.length/1000).toFixed(0)+'k':'-');}).join(' | ');
+  console.log('construction quote $/unit (mean of seeds): '+pth('BP')); console.log('lowest crew cost $/unit (mean of seeds): '+pth('BCU'));
+  const C=R.reduce((a,r)=>({d:a.d+r.CR.days,s:a.s+r.CR.staff,w:a.w+r.CR.want,n:a.n+r.CR.n}),{d:0,s:0,w:0,n:0}); console.log('builders: open',(C.n/C.d).toFixed(2),'| workers per builder',(C.s/C.n).toFixed(2),'| crew wanted per builder',(C.w/C.n).toFixed(2),'| construction workers in all',(C.s/C.d).toFixed(2)); }
  console.log('founders refused: people/yr',(m('rejP')/YRS).toFixed(1),'| refusals/yr',(m('rej')/YRS).toFixed(0));
  const n=R.reduce((a,r)=>a+r.su.n,0), ex=R.reduce((a,r)=>a+r.su.exp,0), re=R.reduce((a,r)=>a+r.su.real,0), rat=R.flatMap(r=>r.su.ratios), cl=R.reduce((a,r)=>a+r.su.closed3,0);
  console.log('startups (3 yrs or closed): n',n,'closed within 3y',cl,'| expected $/month',(ex/n/100).toFixed(0),'realised',(re/n/100).toFixed(0),'| sum realised/expected',(re/ex).toFixed(2),'median ratio',(med(rat)||0).toFixed(2));

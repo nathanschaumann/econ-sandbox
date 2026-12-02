@@ -180,12 +180,15 @@ choices; those are settled unless he reopens them.
 - **Buyers bid** (replaces "+2% per extra bidder, at most 10%", which can't lift prices that come only from sales): each has
   a most they'd pay (a buyer moving in: down payment and a payment within the rent comparison; a landlord: spare cash and
   shares, at most a 7% yield). The top bidder pays what the runner-up would (at least the ask); if they can't close, the next.
-- **Builders build when a new home would sell for more than its full cost**: the building (cost × units), the lot if they
-  bought it, interest on both for 180 days at the builders' loan rate, a normal profit (5%/yr over that rate) and price
-  risk (how far home prices have lately fallen over 180-day spans). The expected price is the comparables' value of that
-  new home on that lot. Lots builders paid for come first when they pay, then the best margin.
-- **Empty lots by supply and demand.** A builder's bid = the expected price of a new home there minus that full cost (the
-  lot price at which building just pays). Empty-lot sales (builders buying, businesses buying builders' land) are
+- **Builders build when a new home would sell for more than its full cost**: the building at the builder's own crew cost
+  (pay per unit at its hourly rate ÷ labour's share: no builder builds below what its crew costs it), the lot if they
+  bought it, interest and a normal profit (5%/yr over the builders' loan rate) on both until it sells, and price risk
+  (how far home prices have lately fallen over 180-day spans). Until it sells = 180 days to build plus the wait for a
+  buyer: the new homes ahead of it in line (builders' unsold or planned homes), less buyers who found nothing to buy, at
+  the rate new homes sold over the last two years (as if one more had). The expected price is the comparables' value of
+  that new home on that lot. Lots builders paid for come first when they pay, then the best margin.
+- **Empty lots by supply and demand.** A builder's bid = the expected price of a new home there minus that full cost at the
+  lowest crew cost in town (the lot price at which building just pays). Empty-lot sales (builders buying, businesses buying builders' land) are
   comparables; an empty lot's value = recent empty-lot sales (against the market rent, adjusted for location) weighed with
   the bid (2 sales' worth); no sales: the bid, never below zero. Owners of a lot (a destroyed home) sell to a builder at its
   bid, and hold it while no builder bids. A builder's sale of a new home on undeveloped land pays the lot's part (its bid
@@ -194,8 +197,29 @@ choices; those are settled unless he reopens them.
 - **Disasters:** a destroyed home leaves an empty lot, valued like any empty lot.
 - **Building permits** (default 5 a year): cap homes put up for sale in any 365 days. Owners rebuild their own destroyed
   home without a permit. 176 lots; location weights (centre ~4× the edge) are a lot's attribute that comparables adjust for.
-- **Builders** own undeveloped land (its sale pays their owners as dividends), build the size and quality the town is
-  shortest of, hire a crew sized to the homes short (at most 10 in all), and rehire whenever paid work is waiting.
+- **Builders** own undeveloped land (its sale pays their owners as dividends) and build the size and quality the town is
+  shortest of.
+- **Construction prices** (Nathan, 2026-12-02: "construction prices fall when buyers can't pay"; no building-cost formula —
+  it was day-0 cost × CPI, ~$750k a unit, far above what buyers could pay). Each builder quotes a price a unit of building,
+  paid by businesses ordering buildings and owners rebuilding; orders go to the cheapest quote; the going quote (the
+  lowest) values business buildings (replacement cost, rent's wear share, startups' premises, capital targets). Weekly it
+  prices like a shop, but tests over months (orders are few and homes take months): its quote sits 3% above its choice for
+  8 weeks, then 3% below; each phase's orders (turned-away ones included) against the probe give a reading of how orders
+  respond, weighed by how noisy orders are (they swing a lot for other reasons) against its prior (−3, give or take 2).
+  Markup e/(e−1) over its marginal cost: its crew cost, or what a unit earns in the last home for sale in its plan if more
+  (comparable sales and how long new homes take to sell); the threat of a newcomer builder limits it like any business;
+  two empty phases running: it cuts a step a week. Never below its crew cost, at most "Price change per week" a week.
+  Its own homes for sale sell at what buyers pay (comparables), so for them its cost is its crew cost.
+- **Builders' crews** (Nathan: "hire while one more worker's homes are worth more than their pay"; BUILD_DAYS, ORDER_DAYS,
+  BUILD_MAX and the 1.2× wage test are gone). Daily, over the next 180 days a builder lists its work and what each unit is
+  worth: orders it owes (what they paid), orders it expects at its quote (its recent rate), and homes for sale one by one
+  (each worth its expected price less lot and carrying cost; a home is planned only while that beats its crew cost, on a
+  free lot no other builder planned, with a permit). Built stock does the first of it. It wants one more worker while the
+  work that worker would do is worth more than their crew cost; orders' share of the planned work goes to orders. More
+  workers than that: it lets one go after "Builder layoffs after" days. Its hourly rate's "what a worker's output is
+  worth" is what one more worker's work is worth (so its pay can't chase its own quote up).
+- **GDP of construction:** business buildings when delivered and rebuilds when finished, at what was paid; a builder's
+  home for sale when it sells, at its price less the lot's part.
 - **Wear:** condition drops ~12 a year; owners buy needed repairs from savings, or a repair loan, when a repair adds more
   to the home's value than it costs. At condition 0 the home is torn down; the owner keeps the lot and rebuilds if they
   can pay, else sells it to a builder at its bid.
@@ -244,7 +268,7 @@ choices; those are settled unless he reopens them.
 - **Hours to buy the basket** (Nathan's "Big Mac index"): a week of the average citizen's basket ÷ the headcount-weighted
   average posted rate of a 1.0× worker, 40-hour week.
 - **GDP** (expenditure side, yearly rate from the last 30 days, real = ÷ CPI): household purchases, rent and imputed
-  rent, new homes at building cost, business buildings when delivered, machines when bought. Out: resales, lot sales,
+  rent, new construction at what was paid (see Housing), machines when bought. Out: resales, lot sales,
   share trades, loans, interest, transfers, business rent.
 - **Saving rate** and **money velocity** use windows of whole pay periods so paydays don't alias into spikes; velocity
   divides by all money (the one fixed number).

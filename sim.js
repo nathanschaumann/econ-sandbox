@@ -2039,7 +2039,8 @@ function buildWeek(f) {
    then the one after, each worth its expected price less the lot and the cost of carrying it until it sells (buildMargin;
    the new homes the town's builders have unsold or planned count as ahead of it in line), while it earns more than its crew
    cost a unit, on a free lot no other builder's plan has taken, with a building permit for it (those left, plus the year's
-   allowance over BUILD_T). What it has built already (f.stock) does the first of that work. Workers are added one at a time
+   allowance over BUILD_T), and while its own spare money plus the wage loan it can still get covers their crew cost (a home for sale is paid for
+   until it sells). What it has built already (f.stock) does the first of that work. Workers are added one at a time
    while the work the next one would do over BUILD_T is worth more than their crew cost (their pay ÷ labour's share); the
    orders' share of the planned work is the share of output that goes to orders (f.ordFrac). A builder with more workers
    than that lets one go after "Builder layoffs after" days in a row (f.slow). */
@@ -2054,8 +2055,12 @@ function buildPlans() {
     for (const o of S.hq) if (o.f === f.id) work.push([o.u, o.c > 0 ? o.c / o.u : f.bpc]);
     const owedU = work.reduce((a, w) => a + w[0], 0), expU = (f.ordRate || 0) * BUILD_T;
     if (expU > 0) work.push([expU, f.bpc]);
+    // Homes for sale are paid for until they sell: it plans only those whose crew cost its own spare money covers (cash
+    // and savings not owed to customers or set aside for machines; what it has built already counts as paid).
+    const wRoom = f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0 ? Math.max(0, WAGE_LOAN_CAP * f.revY * 365 - f.cls.reduce((a, id) => a + (S.cl[id].wage ? S.cl[id].bal : 0), 0)) : 0;
+    const fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU);
     let k = 0, specV = 0;
-    for (; k < permLeft; k++) {
+    for (; k < permLeft && cu * u * (k + 1) <= fund; k++) {
       const K = buildK(ahead + k + 1), lot = freeLot(u, cu, K, taken); if (lot < 0) break;
       const v = (newHomePrice(lot, u) * (1 - S.mkt.risk) / (1 + K) - S.lots[lot].paid) / u;   // what a unit earns in this home
       if (!(v >= cu)) break;
@@ -2075,6 +2080,7 @@ function buildPlans() {
     const specU = k * u, ordU = owedU + expU;
     // What its work is worth a unit: on average (its sales, for its books and payouts) and for its last worker (what one
     // more worker's output is worth: how far its pay may go, see "Hourly rates"). No work planned: its crew cost.
+    f.crewEdge = x > 0 && cu < Infinity ? [n ? valOf(n - 1) / (cu * x) : null, valOf(n) / (cu * x)] : null;   // the last worker's work ÷ its crew cost (> 1), the next one's (≤ 1)
     f.crew = n; f.specK = k; f.specV = specV; f.planU = tot; f.av = tot > 0 ? totV / tot : cu; f.mv = mv ?? cu;
     f.ordFrac = specU > 0 && ordU > 0 ? ordU / (ordU + specU) : 1;
     f.workPays = n > 0; f.short = n > staff.length ? 1 : 0; f.slow = staff.length > Math.max(1, n);
@@ -3384,6 +3390,9 @@ function tick() {
       const owed = staff.map(c => Math.max(0, Math.floor(c.acc))), due = owed.reduce((a, b) => a + b, 0);
       const liq = () => f.g === BANK ? f.cash : fLiq(f), pay = x => { if (f.g === BANK) f.cash -= x; else fPay(f, x); };   // a business pays from its till, then its savings
       let avail = Math.max(0, liq() - f.pre - f.mBud);
+      // A builder's prepaid orders pay the crew that builds them: the orders' share of its output (f.ordFrac) of this
+      // payroll may come out of what customers prepaid (it is earned as it is built, see deliverOrders).
+      if (f.g === B && f.pre > 0) avail = Math.max(0, Math.min(liq() - f.mBud, avail + Math.min(f.pre, Math.ceil(due * (f.ordFrac ?? 1)))));
       if (avail < due) avail += wageLoan(f, due - avail);
       const k = avail >= due ? 1 : avail / due;
       let wages = 0;
