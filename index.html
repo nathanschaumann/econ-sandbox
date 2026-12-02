@@ -4762,8 +4762,8 @@ const tInd = new DataTable({
     { id: "tech",    label: "Tech",                type: "num",  w: 56,  get: r => r.f.tech, fmt: v => v.toFixed(2) + "×", tip: "Its technology: output per worker vs day 0 (1.00×). Each research breakthrough adds 5-15% for good; behind its industry's best, it copies about 10% of the gap a year. New businesses start at their industry's average." },
     { id: "kb",      label: "Buildings",           type: "num",  w: 84,  get: r => r.f.g === BANK ? null : capValB(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What the buildings it owns would cost to put up again today, after wear (about 3% a year). Leased ones are its landlord's. More building space per worker raises output, by less each time." },
     { id: "prop",    label: "Property",            type: "text", w: 74,  get: r => r.f.g === BANK ? null : tenure(r.f) || "None", tip: "Owned: it owns its building and land. Leased: it rents them from a landlord. Both: some of each. None: it has lost its space and is looking for some." },
-    { id: "pval",    label: "Property value",      type: "num",  w: 84,  get: r => r.f.g === BANK ? null : ownedProp(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "The land and buildings it owns, at today's land price and cost to build. Counted in its value. Zero if it leases." },
-    { id: "brent",   label: "Rent per month",      type: "num",  w: 76,  get: r => r.f.g === BANK ? null : bizRentOf(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What it pays its landlord a month for the space it leases. Zero if it owns. Paid a month ahead; it resets to the market rent each month." },
+    { id: "pval",    label: "Property value",      type: "num",  w: 100, get: r => r.f.g === BANK || !(ownedProp(r.f) > 0) ? null : ownedProp(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "The land and buildings it owns, at today's land price and cost to build. Counted in its value. Blank if it leases." },
+    { id: "brent",   label: "Rent per month",      type: "num",  w: 76,  get: r => r.f.g === BANK || !(bizRentOf(r.f) > 0) ? null : bizRentOf(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What it pays its landlord a month for the space it leases. Blank if it owns. Paid a month ahead; it resets to the market rent each month." },
     { id: "km",      label: "Machines",            type: "num",  w: 84,  get: r => r.f.g === BANK ? null : capValM(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What its machines and equipment would cost to buy new today, after wear and tear (about 10% a year). Bought from manufacturers. A business buys more when the extra output is worth more than the interest and wear, paying from its owners' share of payday first and borrowing the rest." },
     { id: "sold",    label: "Sold today",          type: "num",  w: 60,  get: r => r.f.sold, tip: "Units bought today." },
     { id: "short",   label: "Turned away today",   type: "num",  w: 72,  get: r => r.f.short, tip: "Shoppers who could have paid but found every business in the industry sold out. They count toward the sales it plans its price, output and hiring on." },
@@ -6057,13 +6057,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const cx0 = params.startCostX; params.startCostX = cx0 / 10;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const pick = () => openFirms().filter(x => IND[x.g].shop !== false && x.made > 0 && openFirms(x.g).length < MAX_FIRMS).sort((a, b) => b.made * b.price - a.made * a.price || a.id - b.id)[0];
-    const setUp = (f, room) => { while ((S.day + 1 + f.id) % 7 === 0) tick(); for (const c of S.cit) c.lowDays = 0;
+    const setUp = (f, room) => { while (openFirms(f.g).some(x => (S.day + 1 + x.id) % 7 === 0)) tick();   // (no business in the industry on its weekly review day) for (const c of S.cit) c.lowDays = 0;
       for (const x of openFirms(f.g)) { x.price = 3.05 * margCost(x) / 100;   // (a hair over 3×: a day's wear on its capital mustn't tip it under)
         x.qd = room ? 10 * x.made : 0.1 * x.made; } };
     const f = pick(), g = f.g, n0 = openFirms(g).length, su0 = S.startups, m0 = money();
     setUp(f, true); tick();
     const nf = openFirms(g).find(x => x.founded === S.day), fo = nf ? S.cit[nf.founder - 1] : null;
-    out.profitEntry = { industry: IND[g].id, before: n0, after: openFirms(g).length, startups: S.startups - su0, opts: spaceOptions(g, 100000).map(o => o.kind + ":" + Math.round(o.cost / 100)), rej: S.blRejected };
+    out.profitEntry = { industry: IND[g].id, before: n0, after: openFirms(g).length, startups: S.startups - su0, space: nf ? tenure(nf) : null };
     out.highProfitDrawsEntry = !!nf && openFirms(g).length === n0 + 1 && fo.lowDays < params.startupDays;
     const n1 = openFirms(g).length; setUp(f, false); const su1 = S.startups; tick();
     out.noRoomNoEntry = openFirms(g).length === n1 && !openFirms(g).some(x => x.founded === S.day);
