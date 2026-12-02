@@ -214,7 +214,8 @@ choices; those are settled unless he reopens them.
   BUILD_MAX and the 1.2× wage test are gone). Daily, over the next 180 days a builder lists its work and what each unit is
   worth: orders it owes (what they paid), orders it expects at its quote (its recent rate), and homes for sale one by one
   (each worth its expected price less lot and carrying cost; a home is planned only while that beats its crew cost, on a
-  free lot no other builder planned, with a permit). Built stock does the first of it. It wants one more worker while the
+  free lot no other builder planned, with a permit, and while its spare money plus the wage loan it can still get
+  covers their crew cost: a home for sale is paid for until it sells; without that, a builder hired crews it couldn't pay). Built stock does the first of it. It wants one more worker while the
   work that worker would do is worth more than their crew cost; orders' share of the planned work goes to orders. More
   workers than that: it lets one go after "Builder layoffs after" days. Its hourly rate's "what a worker's output is
   worth" is what one more worker's work is worth (so its pay can't chase its own quote up).
