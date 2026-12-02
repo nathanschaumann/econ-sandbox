@@ -1,13 +1,28 @@
 "use strict";
 /* Self-test: ui.js inserts this script only when the URL hash contains "selftest". Result goes in <pre id="selftest">. */
 if (location.hash.includes("selftest")) setTimeout(() => { try {
-  const out = {}, dis0 = params.disasters; params.disasters = 0;   // random disasters off for the older checks; the disaster checks force their own
+  const out = {}, P0 = { ...params }, dis0 = params.disasters; params.disasters = 0;   // random disasters off for the older checks; the disaster checks force their own
+  // Each sec(keys, fn) is one self-contained check: it starts from the same settings (BASE) and empty caches, whatever ran
+  // before it, so a check never depends on an earlier one's leftovers. #selftest=key1,key2 runs only the sections that set
+  // those keys (for iterating on one check). A section that throws records the error and the rest still run.
+  const ONLY = (/selftest=([\w,]+)/.exec(location.hash) || [])[1]?.split(","), errors = [];
+  let BASE = { ...params };
+  const sec = (keys, fn) => {
+    if (ONLY && !keys.some(k => ONLY.includes(k))) return;
+    Object.assign(params, BASE); BP_CACHE = null; EV_FUND = null;
+    try { fn(); } catch (err) { errors.push(keys[0] + ": " + err.message + " " + (err.stack || "").split("\n")[1]); } };
+  // (Fixture helper: brings f up to n workers taken from other industries' businesses that can spare one, never a
+  // founder; so a pricing fixture's business is never a lone owner-operator, whose output follows its stock.)
+  const staffUp = (f, n) => { const crew = x => S.cit.filter(c => c.job === x.id).length;
+    for (const w of S.live.filter(c => c.job >= 0 && S.firms[c.job].g !== f.g && S.firms[c.job].g !== BANK && S.firms[c.job].g !== B && S.firms[c.job].founder !== c.id).sort((a, b) => a.id - b.id)) {
+      if (crew(f) >= n) break; if (crew(S.firms[w.job]) < 2) continue; settleJob(w); w.job = f.id; w.jobSince = S.day; } };
   const fits = () => document.documentElement.scrollHeight <= document.documentElement.clientHeight && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
   // Share counts: every open business's owners add up to its shares, and each owner's holding mirrors it.
   const sharesConsistent = () => S.firms.every(f => f.closed || (f.owners.reduce((a, o) => a + o.shares, 0) === f.shares && f.owners.every(o => Number.isInteger(o.shares) && o.shares >= 1 && holdOf(S.cit[o.ci], f)?.shares === o.shares)))
     && S.cit.every(c => new Set(c.hold.map(h => h.f)).size === c.hold.length && c.hold.every(h => !S.firms[h.f].closed && S.firms[h.f].owners.find(o => o.ci === c.id - 1)?.shares === h.shares));
   // Money is conserved every day (stock trades and new shares included), prices stay valid.
   // Day 0: money adds up and savings = vault + loans, before any tick.
+  sec(["day0MoneyConserved","day0SavingsIdentity","day0SharesConsistent","day0Start","day0Ages","day0AgesFamilies","moneyConserved","valuesValid","sharePricesValid","bankRate","bankRateInBounds","newLoansPricedPerBorrower","sharesConsistent","netWorthEqualsTotal","marketWorthGap","market","tradesHappen","housing","divsPaid","prodValid","highSkillTop","highSkillPast3x","constructionCrew","day1500"], () => {
   reset(7);
   { const sum = S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + vaultTotal();
     const D = S.cit.reduce((a, c) => a + c.dep, 0), L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
@@ -71,6 +86,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // follow them until they file. Fixture (built, not hoped for): the owner of one home whose loan is the most years of
   // their income, with their cash, savings and shares handed to someone else, so the debt is more than a year's income
   // and nothing covers it (repairs, home equity loans and the path of the town decide whether a decayed home ever falls).
+  });
+  sec(["debtCase","debtStaysAfterLoss","negativeNetWorth","debtConserved","bankruptcyResets"], () => {
   let debtSeen = false, negSeen = false, debtOk = true, bkDay = null, bc;
   { reset(7); for (let d = 0; d < 600; d++) tick();
   const yrs = l => l.bal / (S.cit[l.ci].inc / INC_DAYS * 365 + 1);
@@ -96,10 +113,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   }
   out.debtStaysAfterLoss = debtSeen; out.negativeNetWorth = negSeen; out.debtConserved = debtOk;
   out.bankruptcyResets = bkDay != null && !!bc && bc.debt === 0 && bc.debtInt === 0 && bc.bkUntil === bkDay + BK_DAYS && S.bankruptcies >= 1;
+  });
   // Startups and business loans: a founder with savings pays the startup cost to the builders; one
   // without gets a loan at the mortgage rate + the premium; closing with the loan unpaid turns the
   // rest into the founder's debt. Money is conserved throughout.
-  { reset(7); for (let d = 0; d < 200; d++) tick();
+  sec(["startupSpace1","startupPaysBuilders","startupCostScales","startupGetsLoan","bizLoan","bizDefault","closedLoanBecomesDebt","bizLoanMoneyConserved"], () => { reset(7); for (let d = 0; d < 200; d++) tick();
     // Fixture: banks go through dry spells when every vault sits at its reserve floor (on seed 7, roughly days 170-300) and
     // refuse every loan; wait for a day when one could lend a founder $50,000, so the loan below is judged on the founder.
     while (S.day < 600 && !bankList().some(b => canLend(b, 5000000, bookMap()))) tick();
@@ -112,6 +130,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // on (its vault swings with paydays and home sales; on a thin day every loan below would be refused for reserves).
     for (const c of S.live) { const x = Math.max(0, c.cash - 60 * essDay * (1 + depsOf(c))); deposit(c, x); }
     const rich = S.live.filter(c => owes(c) === 0).sort((a, b) => b.cash + b.dep - a.cash - a.dep)[0];
+    // (Fixture: their builder shares go to someone else first: a lot bought from the builders' land pays its price to the
+    // builders' owners as dividends, which would hand part of the cost straight back to the founder.)
+    { const to = S.live.find(c => c !== rich && !isMinor(c)); for (const h of rich.hold.slice()) if (S.firms[h.f].g === B) moveShares(S.firms[h.f], rich.id - 1, to.id - 1, h.shares); }
     settleJob(rich);                                                   // (paid for the days worked at their job first: leaving it settles them)
     const t1 = startupTerms(rich, REP, avgWage, essDay), b1 = t1.builder, bc0 = b1.cash, w0 = rich.cash + rich.dep, nbl0 = S.bl.length;
     const f1 = foundBusiness(rich, REP, t1);
@@ -167,9 +188,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     }
     out.closedLoanBecomesDebt = defaulted;
     let ok3 = true; for (let d = 0; d < 400; d++) { tick(); if (!ok()) ok3 = false; }
-    out.bizLoanMoneyConserved = ok3; }
+    out.bizLoanMoneyConserved = ok3; });
   // Handing off and selling a business instead of closing it.
-  { reset(7); for (let d = 0; d < 200; d++) tick();
+  sec(["bizSale","handoffKeepsBusiness","saleMovesOwnershipPaysLoan","handoffSaleMoneyConserved"], () => { reset(7); for (let d = 0; d < 200; d++) tick();
     // Fixture: banks go through dry spells when every vault sits at its reserve floor (on seed 7, roughly days 170-300) and
     // refuse every loan; wait for a day when one could lend a founder $50,000, so the loan below is judged on the founder.
     while (S.day < 600 && !bankList().some(b => canLend(b, 5000000, bookMap()))) tick();
@@ -226,9 +247,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.bizSale = { price$: Math.round(ask / 100), loanBefore$: Math.round(balS / 100), loanAfter$: Math.round(l.bal / 100), toFounder$: Math.round((ask - repaid) / 100) };
       for (let d = 0; d < 200; d++) { tick(); if (!ok()) okAll = false; }
     }
-    out.handoffKeepsBusiness = handed; out.saleMovesOwnershipPaysLoan = sold; out.handoffSaleMoneyConserved = okAll && ok(); }
+    out.handoffKeepsBusiness = handed; out.saleMovesOwnershipPaysLoan = sold; out.handoffSaleMoneyConserved = okAll && ok(); });
   // Unpaid rent: evict two tenants who are behind. A owes a month and pays it off to the landlord
   // out of paychecks; B owes two years' income and goes bankrupt, which wipes the landlord's claim.
+  sec(["rentDebtOnEviction","rentDebtConserved","rentDebtPaidToLandlord","rentDebtWipedByBankruptcy","rentDebt"], () => {
   reset(7); for (let d = 0; d < 400; d++) tick();
   const rented = liveHouses().filter(h => h.occ >= 0 && h.ownerC >= 0 && h.occ !== h.ownerC && h.owed === 0 && owes(S.cit[h.occ]) === 0 && !homesOf(S.cit[h.occ]).length)
     .sort((a, b) => S.cit[b.occ].inc - S.cit[a.occ].inc);
@@ -258,6 +280,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.rentDebtWipedByBankruptcy = bkB != null && tB.rentDebt === 0 && claimFrom(tB, llB) === 0 && tB.bkUntil === bkB + BK_DAYS;
   out.rentDebt = { owedA: owedA / 100, paidDay: paidDay && paidDay - 400, owedB: owedB / 100, bankruptDay: bkB && bkB - 400 };
   // Bankruptcy sells shares on the market: give a shareholder a big unpaid-rent debt and file.
+  });
+  sec(["bankruptcySellsShares","forcedSale"], () => {
   reset(7); for (let d = 0; d < 600; d++) tick();
   // (A mid-sized holder: the biggest one's stakes can be too large for anyone to absorb at once, depending on the path.)
   { const hs = S.live.filter(c => c.hold.length && !owes(c) && !c.hold.some(h => S.firms[h.f].founder === c.id)).sort((a, b) => stocksOf(b) - stocksOf(a)), c = hs[Math.floor(hs.length / 4)], ll = S.live.find(x => x !== c && !isMinor(x));
@@ -267,7 +291,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.bankruptcySellsShares = n0 > 0 && c.hold.length < n0 && (c.hold.length === 0 || owes(c) === 0) && S.forcedSales > fs0 && sum === S.total && sharesConsistent() && c.rentDebt === 0;
     out.forcedSale = { holdings: n0, left: c.hold.length, viaMarket$: Math.round(((S.soldBy.forced || 0) - forced0) / 100) }; }
   // Ages, households, births, deaths and inheritance.
-  { reset(7); for (let d = 0; d < 30; d++) tick();
+  });
+  sec(["birthJoinsHousehold","childNoWorkParentPays","adultCanWork","adultStaysUntilAffordable","adultLeft","lifeMoneyConserved","estateSplitEqually","estateMoneyConserved","noHeirsToAllAdults","longRunIdentities","longRunHouseholds","longRun","populationChanges"], () => { reset(7); for (let d = 0; d < 30; d++) tick();
     const money = () => S.cit.reduce((s, c) => s + c.cash, 0) + S.firms.reduce((s, f) => s + f.cash, 0) + vaultTotal();
     const ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length && sharesConsistent();
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
@@ -339,9 +364,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.longRunHouseholds = struct;
     out.longRun = { pop: S.live.length, born: S.births, died: S.deathsN, estates: S.estates, noHeirs: S.noHeirs, movedIn: S.movedIn, medAge: +S.hist.medAge.at(-1).toFixed(1), kids: S.hist.ag0.at(-1), old: S.hist.ag65.at(-1),
       life: +(S.deaths.reduce((a, x) => a + x.age, 0) / Math.max(1, S.deaths.length)).toFixed(1), homeless: S.hist.homeless.at(-1), own: S.hist.own.at(-1) };
-    out.populationChanges = S.births > 5 && S.deathsN >= 5 && S.hist.pop.at(-1) === S.live.length && S.hist.pop.at(-1) === N_CIT + S.births - S.deathsN; }
+    out.populationChanges = S.births > 5 && S.deathsN >= 5 && S.hist.pop.at(-1) === S.live.length && S.hist.pop.at(-1) === N_CIT + S.births - S.deathsN; });
   // A housed retiree with no income and only a few weeks of essentials in savings is never short of groceries while any are on the shelf.
-  { reset(7);
+  sec(["retireeBuysGroceries","retireeGroceries"], () => { reset(7);
     for (let d = 0; d < 30; d++) tick();
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     const r = S.live.find(x => x.retired && x.with < 0 && x.home >= 0 && S.houses[x.home].ownerC === x.id - 1 && depsOf(x) === 0 && !owes(x) && !bizLoanOf(x));
@@ -355,8 +380,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let hungryWithFood = 0;
     for (let d = 0; d < 20 && !r.dead; d++) { tick(); if (d >= 2) worst = Math.max(worst, r.want[0]); if (d >= 2 && r.want[0] >= 100 && openFirms(0).some(f => f.stock >= 1)) hungryWithFood++; bought += r.log.filter(b => b.day === S.day && b.g === 0).length; }
     out.retireeBuysGroceries = !r.dead && hungryWithFood === 0 && bought >= 10;   // hungry only when groceries sold out
-    out.retireeGroceries = { units: bought, worstWant: Math.round(worst), hungryWithFood, spent$: Math.round((r.spent - spent0) / 100) }; }
+    out.retireeGroceries = { units: bought, worstWant: Math.round(worst), hungryWithFood, spent$: Math.round((r.spent - spent0) / 100) }; });
   // Determinism.
+  sec(["deterministic","fitsInd","fitsCit","fitsHome","fitsMap","mapDrawn","mapDrawsBizLots","fitsDetail","holdingsListed","holdingsFit","settingsFits","savingSeries","savingChartDrawn","savingTitleFits","savingRange","velocitySeries","velocityChartDrawn","velocityTitleFits","velocityRange","indexSeries","indexChartDrawn","indexTitleFits","indexRange","valueSeries","cpiSeries","cpiBasket","worthChartDrawn","cpiChartDrawn","bigMacSeries","bigMacChartDrawn","gdpSeries","gdpChartsDrawn","gdpEnd","rateSeries","rateChartDrawn","techSeries","techChartDrawn","techLegendFits","techEnd","worthTitleFits","cpiTitleFits","bigMacTitleFits","gdpTitlesFit","rateTitleFits","techTitleFits","bigMacRange","tileLabelsFit","onlyDayTile","miniSeries","miniChartsDrawn","miniTitlesFit","miniLegendFits","miniEndLabelsFit","miniTipsMoved","miniEnd","miniHeightsOk","chartHeightsOk","priceAxisOk","barPitchOk","priceTickGapOk","cpiRange","valueEnd","chartH","netWorthSeries","netWorthChart","newColumnsClipped","clippedText","headerWraps","sortFailures","filterNarrows","csvRowsMatch"], () => {
   const snap = () => S.cit.map(c => c.cash + ":" + c.job).join(",");
   reset(42); for (let i = 0; i < 300; i++) tick(); const a = snap();
   reset(42); for (let i = 0; i < 300; i++) tick(); out.deterministic = a === snap();
@@ -498,7 +524,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   out.filterNarrows = tCit.shown < tCit.total && tCit.lastRows.every(c => c.cash / 100 >= medCash);
   out.csvRowsMatch = tCit.csv().count === tCit.shown;
   // Research. Labor: the same run with one business researching 20% for a day makes exactly 80% of the units it would have.
-  { const X0 = params.research, money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total;
+  });
+  sec(["researchDivertsLabor","researchOffIsOff","researchMoneyConserved","breakthroughRaisesTech","diffusionClosesGap","startupAtAvgTech"], () => { const X0 = params.research, money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total;
     params.research = 0;
     const madeAfter = rs => { newSim(11); for (let d = 0; d < 30; d++) tick(); const f = S.firms[0]; f.rs = rs; tick(); return f.made; };
     const without = madeAfter(0), withR = madeAfter(0.2);
@@ -524,10 +551,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.diffusionClosesGap = Math.abs((a.tech - b.tech) - (1 - RD_DIFFUSE)) < 1e-6 && a.tech === 2;
       // A startup enters at its industry's average tech.
       out.startupAtAvgTech = Math.abs(techStart(g).tech - openFirms(g).reduce((t, x) => t + x.tech, 0) / openFirms(g).length) < 1e-12; }
-    S.rrng = rr; params.research = X0; }
+    S.rrng = rr; params.research = X0; });
   // Disasters. Off: none ever. A fire destroys exactly one home, its occupant moves out and the owner still owes the mortgage
   // (as debt); a storm hurts only homes inside its cluster; an earthquake hits every home and business; money is conserved through each.
-  { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
+  sec(["disastersOffIsOff","fireDestroysOne","fireOccupantMoves","fireMortgageStillOwed","fireMoneyConserved","fireDebtPersists","stormOnlyInCluster","stormHitsBusinesses","closedBusinessMakesNothing","damagedHomesWantRepairs","stormMoneyConserved","townRebuilds","quakeHitsEverything","quakeMoneyConserved","disastersHappen"], () => { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     params.disasters = 0; reset(7); for (let d = 0; d < 3000; d++) tick();
     out.disastersOffIsOff = !S.dis && S.demolished >= 0;
     reset(7); for (let d = 0; d < 300; d++) tick(); params.disasters = 1;
@@ -569,9 +596,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // At Normal the three kinds do happen over a long run.
     params.disasters = 3; reset(5); for (let d = 0; d < 365 * 30; d++) tick();
     out.disastersHappen = S.dis.fires > 0 && S.dis.log.length >= 3 && S.dis.razed + (S.dis.bizRazed || 0) >= S.dis.fires && money();
-    params.disasters = 0; }
+    params.disasters = 0; });
   // Pensions and retirement accounts.
-  { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
+  sec(["pensionPaydayFunds","retireeGetsBenefit","closedFundProRata","overfundedSurplusToOwners","raLockedBefore65","raPassesToHeirs","pensionJobPreferred","retirementLongRun","retirementSeries","pensionsHappen","pensionsPaid","retireColumns"], () => { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     const fwOk = () => Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;
     const ruOk = () => Math.abs(S.cit.reduce((a, c) => a + (c.trust ? 0 : c.ra), 0) + penUnits() - S.ru) <= 1e-6 * Math.max(1, S.ru);
     const nwOk = () => { const mk = S.cit.reduce((a, c) => a + shareValue(c) - shareBook(c), 0), nw = S.cit.reduce((a, c) => a + netWorth(c) - realEstate(c), 0); return Math.abs(nw - S.total - mk) < 2 * S.cit.length; };
@@ -584,8 +611,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const fund = (f, amt) => {                                          // from the richest adult; if their savings are stuck (low vault), from the best-off adults' cash
       if (!payOut(rich(), amt) && !fromCash(amt)) return false;
       f.pen.u += buyUnits(amt); return true; };
-    const staffed = openFirms().filter(x => x.g !== BANK && x.g !== B && !x.pen && S.cit.some(c => c.job === x.id)).sort((a, b) => (openFirms(a.g).length === 1) - (openFirms(b.g).length === 1) ? (openFirms(b.g).length === 1) - (openFirms(a.g).length === 1) : S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length);   // the last business in its industry first (it can't close mid-test), then the biggest
-    // (Businesses that never had a pension, so their funds start empty.)
+    const staffed = openFirms().filter(x => x.g !== BANK && x.g !== B && !x.pen && S.cit.filter(c => c.job === x.id && c.id !== x.founder).length >= 2).sort((a, b) => (openFirms(a.g).length === 1) - (openFirms(b.g).length === 1) ? (openFirms(b.g).length === 1) - (openFirms(a.g).length === 1) : S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length);   // the last business in its industry first (it can't close mid-test), then the biggest
+    // (Businesses that never had a pension, so their funds start empty, with at least two paid workers: a founder working
+    // alone draws no wage, so a payday would pay nothing into the fund.)
     // 1. A business that offers a pension moves part of each payday into its fund; its workers each earn a period's service.
     const f = staffed[0]; f.pen = { on: true, u: 0, since: S.day }; f.pen.paidIn = 0;
     while (S.day % params.payday !== params.payday - 1) tick();
@@ -638,12 +666,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.pensionsHappen = { offer: +H.penBiz.at(-1).toFixed(0), covered: +H.penCov.at(-1).toFixed(0), ra$k: Math.round(H.raVal.at(-1) / 1e5), pf$k: Math.round(H.pfVal.at(-1) / 1e5), starts: S.penStarts, stops: S.penStops,
       perRetiree: [H.retPen, H.retRA, H.retOth].map(a => Math.round((a.at(-1) - a[n - 366]) / 100)) };
     out.pensionsPaid = S.penStarts > 0 && H.pfVal.at(-1) > 0 && H.raVal.at(-1) > 0 && H.retPen.at(-1) > 0 && H.retRA.at(-1) > 0;
-    out.retireColumns = !!(tCit.colMap.pension && tCit.colMap.rasave && tInd.colMap.pension); }
+    out.retireColumns = !!(tCit.colMap.pension && tCit.colMap.rasave && tInd.colMap.pension); });
   // Job search. The switching curve, measured: 4,000 workers with no loyalty, each offered the same raise every day for
   // 30 days, through the same decision the job market uses (takesJob). Targets: 5% -> ~1%, 25% -> ~25%, 50% -> ~75%,
   // 60%+ -> all on day 1, none for no raise.
-  const jobP0 = { ...params }; for (const d of PARAM_DEFS) params[d.id] = d.def; params.disasters = 0;   // these job tests run at the default settings
-  { const hr0 = params.hopRaise; params.hopRaise = 60; reset(7);
+  const jobP0 = { ...BASE }; for (const d of PARAM_DEFS) params[d.id] = d.def; params.disasters = 0; BASE = { ...params };   // these job tests run at the default settings
+  sec(["hopCurveMeasured","hopCurvePoints","hopCurveSmooth","hopRaiseSetting","loyaltyRaisesBar","loyaltyMeasured","loyaltySpread","loyaltyGrowsWithYears"], () => { const hr0 = params.hopRaise; params.hopRaise = 60; reset(7);
     const rnd = mulberry32(12345), N = 4000;
     const rate = (r, loy = 0) => { let sw = 0, day1 = 0; for (let i = 0; i < N; i++) { const c = { job: 0, jobSince: S.day, loy };
       for (let d = 0; d < 30; d++) if (takesJob(c, 1000, 1000 * (1 + r), rnd)) { sw++; if (d === 0) day1++; break; } } return [sw / N, day1 / N]; };
@@ -663,10 +691,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     { const c = S.cit.find(x => x.job >= 0 && inWorkforce(x)), js = c.jobSince; c.jobSince = S.day - 3 * 365;
       const three = loyaltyOf(c) - c.loy; c.jobSince = S.day; const fresh = loyaltyOf(c) - c.loy; c.jobSince = js;
       out.loyaltyGrowsWithYears = Math.abs(three - 3 * LOY_YEAR) < 1e-9 && fresh === 0; }
-    params.hopRaise = hr0; }
+    params.hopRaise = hr0; });
   // In a real run: workers with a job switch on any day (no check days), the unemployed find work, every switch resets
   // loyalty to the worker's base, and money adds up every day.
-  { reset(7);
+  sec(["employedSwitchAnyDay","unemployedFindWork","switchResetsLoyalty","jobSearchMoneyConserved","jobSearchCounts"], () => { reset(7);
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     let moves = 0, hiredUnemp = 0, moneyOk = true, tenOk = true, loyOk = true; const moveDays = new Set();
     for (let d = 0; d < 500; d++) {
@@ -682,12 +710,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.unemployedFindWork = hiredUnemp > 0;
     out.switchResetsLoyalty = loyOk && moves > 0;
     out.jobSearchMoneyConserved = moneyOk && tenOk;
-    out.jobSearchCounts = { moves, hiredUnemp, daysOf90: moveDays.size }; }
+    out.jobSearchCounts = { moves, hiredUnemp, daysOf90: moveDays.size }; });
   // Hourly pay, in a real run (default settings, 500 days after two years): every business's rate changes at most once a week (on a
   // weekly review day), each day's work accrues at its rate × the worker's productivity × their discount, a new hire's
   // first full paycheck pays what was posted (per hour), and money adds up every day. Measured in the second year: in the
   // simple start's first year rates move nearly every week, so almost no hire sees an unchanged rate (2 of 94 on seed 7).
-  { reset(7); for (let d = 0; d < 730; d++) tick();   // (from year 3 since business rents: on seed 7 year 2 still had rates moving most weeks)
+  sec(["hourlyCounts","rateChangesWeekly","priceRun","priceOnDecisionDayOnly","priceStepLimitInRun","accrualAtRate","postedPayIsPaid","hourlyMoneyConserved","bigMacFromRate"], () => { reset(7); for (let d = 0; d < 730; d++) tick();   // (from year 3 since business rents: on seed 7 year 2 still had rates moving most weeks)
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     let weeklyOk = true, accrualOk = true, moneyOk = true, pxDayOk = true, pxStepOk = true, pxDecisions = 0, pxMaxStep = 0, changes = 0; const last = new Map(), fresh = new Map(), ratios = [], same = [];
     for (let d = 0; d < 500; d++) {   // (500 days: enough hires with an unchanged rate)
@@ -728,11 +756,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     { const H = S.hist, i = H.bigmac.length - 1; let P = 0, N = 0; for (let j = i - BM_WIN + 1; j <= i; j++) { P += H.bmPay[j]; N += H.bmHead[j]; }
       let cost = 0; for (const k of [...CPI_GOODS, "rent"]) { const a = cpiSeries(H, k); cost += (S.cpiQ[k] || 0) * a[i]; }
       cost *= 7 / CPI_WIN / (S.cpiPop || N_CIT);
-      out.bigMacFromRate = Math.abs(H.bigmac[i] - cost / (P / N)) < 1e-6 * H.bigmac[i] && Math.abs(P / N - avgHr()) < 0.2 * avgHr(); } }
+      out.bigMacFromRate = Math.abs(H.bigmac[i] - cost / (P / N)) < 1e-6 * H.bigmac[i] && Math.abs(P / N - avgHr()) < 0.2 * avgHr(); } });
   // Rate rules, by fixture (each at the next weekly review): a business whose sales collapse (losing money) and that missed
   // its last payroll keeps its rate (pay answers only to the job market); one turning away applicants cuts it 5%; one
   // short of workers all week raises it (5%, or toward what a worker's output sells for); and every worker's pay moves with it.
-  { reset(7); for (let d = 0; d < 120; d++) tick();
+  sec(["rateRules","rateNotCutWhenLosing","rateCutOnPlenty","rateRaisedWhenShort"], () => { reset(7); for (let d = 0; d < 120; d++) tick();
     while (S.day % 7 !== 6) tick();
     const staffed = openFirms().filter(f => f.g !== B && f.g !== BANK && S.cit.filter(c => c.job === f.id).length >= 2).sort((a, b) => a.id - b.id);
     const [fl, fp, fs] = staffed; fs.hr = Math.min(fs.hr, avgHr(fs.g) / HR_STEP);   // fixture: the short one pays under its industry's rate, so a raise isn't capped (HR_MAX)
@@ -743,10 +771,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.rateRules = { losing: +(fl.hr / h0[0]).toFixed(3), plenty: +(fp.hr / h0[1]).toFixed(3), short: +(fs.hr / h0[2]).toFixed(3) };
     out.rateNotCutWhenLosing = fl.losing === true && fl.hr === h0[0] && fl.hrDay < S.day && (w0.job !== fl.id || hourly(w0, fl) >= pay0);   // (a worker's pay can only grow with their productivity)
     out.rateCutOnPlenty = Math.abs(fp.hr - h0[1] / HR_STEP) < 1e-9;
-    out.rateRaisedWhenShort = fs.hr >= h0[2] * HR_STEP - 1e-9 && fs.hr <= 3 * h0[2]; }
+    out.rateRaisedWhenShort = fs.hr >= h0[2] * HR_STEP - 1e-9 && fs.hr <= 3 * h0[2]; });
   // Payroll it can't make: a business with no spare cash and no wage loan (too young to borrow) pays what it has pro
   // rata, lets its least productive workers go until the payroll fits (never its last), and money adds up.
-  { reset(7); for (let d = 0; d < 100; d++) tick();
+  sec(["payrollShort","payrollShortLaysOff"], () => { reset(7); for (let d = 0; d < 100; d++) tick();
     while (S.day % params.payday !== params.payday - 1) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const f = openFirms().filter(x => x.g !== B && x.g !== BANK && S.cit.filter(c => c.job === x.id).length >= 3).sort((a, b) => a.id - b.id)[0];
@@ -754,13 +782,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const keep = Math.floor(staff.reduce((a, c) => a + c.acc, 0) * 0.4), x = Math.max(0, f.cash - f.pre - f.mBud - keep);   // fixture: leave it 40% of its payroll
     f.cash -= x; rich.cash += x; f.founded = S.day;          // fixture: too young for a wage loan
     moveDep(f, rich, f.dep);                                            // and its savings in the bank go too
-    const owed = new Map(staff.map(c => [c, Math.floor(c.acc)]));
+    const owed = new Map(staff.map(c => [c, Math.floor(c.acc)])), laid0 = new Map(staff.map(c => [c, c.laidOff]));
     tick();
-    const gone = staff.filter(c => c.job !== f.id), left = staff.filter(c => c.job === f.id);
+    // (laid off this payday; a worker who quit for another job the same day is neither)
+    const gone = staff.filter(c => c.laidOff > laid0.get(c)), left = staff.filter(c => c.job === f.id);
     const prodOk = gone.every(g => left.every(l => l.id === f.founder || prodRel(l, f.g) >= prodRel(g, f.g) - 1e-9));
     const paidK = staff.map(c => (c.lastPayDay === S.day ? c.lastPay : 0) / Math.max(1, owed.get(c)));
     out.payrollShort = { staff: staff.length, laidOff: gone.length, left: left.length, paidShare: +(paidK.reduce((a, b) => a + b, 0) / paidK.length).toFixed(2) };
-    out.payrollShortLaysOff = f.payShort && out.payrollShort.paidShare < 0.6 && gone.length >= 1 && left.length >= 1 && prodOk && gone.every(c => c.laidOff > 0) && money() === S.total; }
+    out.payrollShortLaysOff = f.payShort && out.payrollShort.paidShare < 0.6 && gone.length >= 1 && left.length >= 1 && prodOk && gone.every(c => c.job !== f.id) && money() === S.total; });
   // A short-handed builder: a builder short of its crew with nobody unemployed raises its hourly rate week by week (its
   // cash, then a wage loan, pays for it) and fills its crew from people who had jobs. Fixture: the richest citizen orders
   // 12 homes' worth of buildings for the richest business (money only moves); the builder is in a dry spell (its spare cash
@@ -768,7 +797,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // one worker and the unemployed are given jobs elsewhere. Money must add up every day.
   // (Fixture: from day 1,000, past the simple start's early years, when the founding builder had no crew for long spells,
   // on a day a bank could lend $50,000.)
-  { const crewRun = seed => { reset(seed); for (let d = 0; d < 1000; d++) tick();
+  sec(["rateFillsCrew","rateFillsCrewCounts"], () => { const crewRun = seed => { reset(seed); for (let d = 0; d < 1000; d++) tick();
     while (S.day < 1500 && (S.day < 365 || !bankList().some(b => canLend(b, 5000000, bookMap())))) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const bf = openFirms(B).sort((a, b) => a.id - b.id)[0], staffN = () => S.cit.filter(c => c.job === bf.id).length;
@@ -789,14 +818,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // it wants, depends on the run. None of them qualifying fails.)
     let r = null; for (const sd of [3, 8, 1, 2, 4, 5, 6, 7]) { r = crewRun(sd); if (r.crewWanted >= 3) break; }
     out.rateFillsCrew = r.crewWanted >= 3 && r.n0 <= 2 && r.filledDay != null && r.filledStaff >= r.n0 + 2 && r.raisedX > 1.5 && r.ok;
-    out.rateFillsCrewCounts = r; }
+    out.rateFillsCrewCounts = r; });
   // Undercutting (fixture): one business, its founder (its least productive worker) given the worst value (pay 1.3× the rate), a
   // worker hired today at 1.2×, the rest at 1.0×; someone out of work 60 days who could fill in for its weakest worker
   // offers to work for less, its rate set to twice the best any business would pay them so they pick it. It takes the offer and lets go of its least productive
   // long-time worker (never the founder or the new hire); the newcomer is paid their discount; money adds up. Asked
   // again with everyone at 0.97×, a 5% discount is under UC_GAIN cheaper per unit: counted as an offer, no swap. A year
   // on, the discount ends.
-  { reset(7); for (let d = 0; d < 150; d++) tick();
+  sec(["undercut","undercutFiresWorstValue","undercutPaysDiscount","undercutNeedsGain","undercutDiscountEnds","undercutMoneyConserved"], () => { reset(7); for (let d = 0; d < 150; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = f => S.cit.filter(c => c.job === f.id);
     const f = openFirms().filter(x => x.g !== BANK && x.g !== B && crewOf(x).length >= 4).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
@@ -821,12 +850,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // a year on, the discount ends
     bidder.disc = 0.9; bidder.jobSince = S.day - 365; undercutDay();
     out.undercutDiscountEnds = bidder.disc === 1;
-    out.undercutMoneyConserved = money() === S.total && m0 === S.total; }
+    out.undercutMoneyConserved = money() === S.total && m0 === S.total; });
   // Undercutting has no floor and judges only cost per unit of output (fixture). (1) Someone out of work five years, a
   // beginner everywhere, asks under 10% of a business's rate: they still get a job, paid less an hour than a week of one
   // adult's essentials, at a rate above zero. (2) A bidder under 80% as productive as a business's weakest worker, but
   // cheaper per unit of output, replaces that worker.
-  { reset(7); for (let d = 0; d < 150; d++) tick();
+  sec(["undercutNoFloor","undercutBelowEssentials","undercutLessProductive","undercutLessProductiveWins","undercutNoFloorMoneyConserved"], () => { reset(7); for (let d = 0; d < 150; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     const crewOf = f => S.cit.filter(c => c.job === f.id), m0 = money();
@@ -849,7 +878,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const pb = prodRel(bid, f.g), pw = prodRel(weakest, f.g), sw2 = undercutDay().find(x => x.f === f);
     out.undercutLessProductive = { firm: f.id, bidderProd: +pb.toFixed(2), weakestProd: +pw.toFixed(2), swapped: !!sw2 };
     out.undercutLessProductiveWins = pb < 0.8 * pw && !!sw2 && sw2.hired === bid && sw2.fired === weakest && bid.job === f.id && weakest.job < 0;
-    out.undercutNoFloorMoneyConserved = money() === S.total && m0 === S.total; }
+    out.undercutNoFloorMoneyConserved = money() === S.total && m0 === S.total; });
   // Profit pricing (fixtures; see "Pricing"). Startups are off during A-D so the business stays alone unless the fixture
   // adds a rival. They are on while the town runs up to the fixture's day: with startups off from day 0, nothing checks
   // the lone businesses' prices and the town collapses (see DECISIONS 2026-12-01 "Entry decides prices").
@@ -857,10 +886,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // price (the only farm that sells: any rival is priced 100× it with no stock; groceries are bought whatever they cost)
   // learns that, and raises its price a full step a week (on its own decision day), past 1.5× its marginal cost: no fixed
   // cap. Money adds up every day.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick(); params.startupDays = 0;
+  sec(["loneInelastic","loneRaisesWhenInelastic","barrierStartupsOffAbove15x","loneMoneyConserved","rivalUndercuts","rivalStopsRaise","rivalMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick(); params.startupDays = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const f = openFirms(0).sort((a, b) => S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length || a.id - b.id)[0], step = 1 + params.priceWeek / 100;
-    const others = openFirms(0).filter(x => x !== f);
+    const others = openFirms(0).filter(x => x !== f); staffUp(f, 3);
     f.price = margCost(f) / 100; f.px = null;                          // fixture: priced at its cost, learning from scratch
     let ok = true, steps = 0, inel = 0, limited = 0; const p0 = f.price, log = [];
     for (let d = 0; d < 140; d++) { const pc = f.px ? f.px.pc : null; for (const r of others) { r.price = 100 * f.price; r.stock = 0; r.darkUntil = S.day + 2; } tick();   // rivals sell nothing (their day's output would otherwise be on the shelf at 100×) if (money() !== S.total) ok = false;
@@ -875,27 +904,27 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const r = S.firms[addFirm(newFirm(0, "Rival farm", f.price, null, S.day))];
     r.hr = f.hr; r.kb = f.kb; r.km = f.km; r.tech = f.tech;
     const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
-    settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id;   // its one worker founded and owns it (so stays)
+    settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);   // its one worker founded and owns it (so stays)
     { const x = Math.round(r.hr * HOURS_WEEK * 12), o = S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; r.cash += y; }   // and enough cash for its payroll (money just moves)
     f.price = 1.2 * margCost(f) / 100; f.px = null; const pcB = f.price; let okB = true, soldB = 0;
     for (let d = 0; d < 70; d++) { r.price = 0.85 * f.price; r.stock = 1e5; tick(); if (money() !== S.total) okB = false; soldB += f.sold; }
     out.rivalUndercuts = { chosen: +(f.px.pc / pcB).toFixed(3), e: +f.px.e.toFixed(2), sold: soldB, rivalOpen: !r.closed };
     out.rivalStopsRaise = !r.closed && f.px.pc <= pcB * (1 + 1e-9) && soldB < 0.1 * 70 * f.made;
-    out.rivalMoneyConserved = okB; }
+    out.rivalMoneyConserved = okB; });
   // (A2-A4) Barriers and easy entry, with startups on. The farm with the most staff is the one that sells: its rivals (if
   // any) are priced 100× it with no stock every day. It starts at its marginal cost, believing (from plenty of past
   // evidence, fixture) that its customers barely respond to price (elasticity −0.5), so they bear a higher price.
   const believe = f => { f.price = margCost(f) / 100; f.px = { e: -0.5, sxy: -25, sxx: 50, lp: null, lq: null, pc: f.price, k: f.id % PX_WEEKS, hist: [] }; };
   // (A2) The industry is full: shell farms (one worker each) bring it to MAX_FIRMS, so no newcomer may open. It sees no
   // threat of entry, raises a full step a week and goes past 1.5× its marginal cost. Money adds up.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick();
+  sec(["barrierFull","barrierFullAbove15x","barrierFullMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     const f = openFirms(0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
     while (openFirms(0).length < MAX_FIRMS) {
       const r = S.firms[addFirm(newFirm(0, "Shell farm", f.price * 100, null, S.day))]; r.hr = f.hr; r.tech = f.tech;
       const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
-      settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id;
+      settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);
       const x = Math.round(r.hr * HOURS_WEEK * 30), o = S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; r.cash += y; }   // payroll cash (money just moves)
     const shells = openFirms(0).filter(x => x !== f); believe(f);
     let ok = true, threat = 0, limited = 0, full = true; const m0 = money();
@@ -904,7 +933,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const L = f.pxLast; if (L && L.day === S.day) { if (L.threat > 0) threat++; if (L.mode === "limit") limited++; } }
     out.barrierFull = { firms: openFirms(0).length, chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), threat, limited };
     out.barrierFullAbove15x = full && threat === 0 && limited === 0 && f.px.pc * 100 > 1.5 * f.pxLast.mc0;
-    out.barrierFullMoneyConserved = ok && m0 === S.total; }
+    out.barrierFullMoneyConserved = ok && m0 === S.total; });
   // (A3, A4: the farms leave room for a newcomer. Fixture: rival farms beyond MAX_FIRMS − 2, the smallest first, lose
   // their workers to the farm and close the next day; on seed 7 the farms fill the industry by day 400, which would test
   // the full industry (A2) again.)
@@ -913,10 +942,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       for (const c of S.cit) if (c.job === r.id) { settleJob(c); c.job = f.id; c.jobSince = S.day; }
       r.lastWk = 0; r.toClose = true; }
     tick(); for (const r of S.firms) delete r.toClose; };
+  // (Its own price decides whether a newcomer comes: every rival, newcomers included, charges far more and has nothing to
+  // sell, every day. It starts just under the entry price, so each weekly decision weighs the threat, rather than spending
+  // the test climbing up from its cost.)
+  const rivalsAbove = f => { for (const r of openFirms(f.g)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; } };
+  const startAtEntry = f => { const v = entryView(f.g); if (v && isFinite(v.pLim)) f.price = f.px.pc = PX_LIMIT * v.pLim; };
   // (A3) Nobody can pay for a rival: farms' record at the banks is so bad (fixture: a huge count of defaults) that no bank
   // will lend for a farm at any rate, and opening one costs more than twice anyone's own money. Past the entry price it sees only a partial threat (ENTRY_P_LATER), so
   // it keeps the full price and goes past 1.5× its marginal cost; no newcomer opens. Money adds up.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick();
+  sec(["barrierUnfunded","barrierUnfundedAbove15x","barrierUnfundedMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick();
     const gR = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
@@ -924,24 +958,25 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     makeRoom(f); rivals.splice(0, rivals.length, ...openFirms(gR).filter(x => x !== f)); n0 = openFirms(gR).length;
     const cx0 = params.startCostX, rich = Math.max(...S.cit.filter(inWorkforce).map(c => c.cash + c.dep));
     params.startCostX = cx0 * Math.max(1, 2 * rich / (IND[gR].capWk * avgWageNow() * cx0));
-    const def0 = S.bb.def[gR];
-    believe(f);
+    const def0 = S.bb.def[gR], d0 = S.day;
+    believe(f); startAtEntry(f);
     let ok = true, funded = 0, limited = 0; const threats = [], m0 = money();
-    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; for (const r of rivals) { r.price = 100 * f.price; r.stock = 0; } tick(); if (money() !== S.total) ok = false;
+    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; params.startCostX = cx0 * Math.max(1, 2 * Math.max(...S.cit.filter(inWorkforce).map(c => c.cash + c.dep)) / (IND[gR].capWk * avgWageNow() * cx0));   // (kept out of everyone's reach every day)
+      rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
       const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; } }
-    out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).length - n0 };
+    out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length };
     // (A limit-price decision is allowed when its next step up would land just past the entry price, where limiting costs it
     // almost nothing against a 25% threat; most decisions are at the full price.)
-    out.barrierUnfundedAbove15x = funded === 0 && threats.length >= 1 && threats.every(t => t < 1) && limited <= threats.length / 4 && f.px.pc * 100 > 1.5 * f.pxLast.mc0 && openFirms(gR).length === n0;
+    out.barrierUnfundedAbove15x = funded === 0 && threats.length >= 1 && threats.every(t => t < 1) && limited <= threats.length / 4 && f.px.pc * 100 > 1.5 * f.pxLast.mc0 && !openFirms(gR).some(x => x.founded > d0);
     out.barrierUnfundedMoneyConserved = ok && m0 === S.total;
-    S.bb.def[gR] = def0; params.startCostX = cx0; }
+    S.bb.def[gR] = def0; params.startCostX = cx0; });
   // (A4) Easy entry: opening a rival costs a tenth of normal and the would-be founder first in line has the money (moved to
   // them from the richest others, every day). Whenever someone could pay for a rival, the farm limit-prices rather than
   // risk one: no full-price decision while the threat is certain, and on limit decisions its chosen price is at most
   // PX_LIMIT × the entry price (its test on top), unless the entry price fell more than a week's price step. (When the
   // founder in line has just opened elsewhere and nobody else can pay, the threat drops to ENTRY_P_LATER and it may
   // charge more; a newcomer may then come, which the check allows.) Money adds up.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick();
+  sec(["easyEntry","easyEntryLimitPrices","easyEntryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 400; d++) tick();
     const gR = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id), cx0 = params.startCostX; params.startCostX = cx0 / 10;
@@ -950,22 +985,30 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     S.su = null;                                                         // fixture: easy entry includes confident founders (no record of startups disappointing yet)
     const topUp = () => { const fo = founderPool()[0], essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), need = Math.round(2 * IND[gR].capWk * avgWageNow() * params.startCostX + 60 * essDay + housingCost(fo));   // kept topped up each day (they spend spare cash)
       for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (fo.cash >= need) break; const y = Math.min(need - fo.cash, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; } };
-    believe(f);
+    believe(f); startAtEntry(f);
     let ok = true, limits = 0, over = 0, funded = 0; const m0 = money(), log = [];
-    for (let d = 0; d < 140; d++) { topUp(); const pc0 = f.px.pc; for (const r of rivals) { r.price = 100 * f.price; r.stock = 0; } tick(); if (money() !== S.total) ok = false;
+    for (let d = 0; d < 140; d++) { topUp(); const pc0 = f.px.pc; rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
       const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; log.push(L.mode[0] + (L.threat == null ? "" : L.threat)); if (L.mode === "limit") { limits++; if (L.pc > L.lim * (1 + 1e-9) && L.pc < pc0 / (1 + params.priceWeek / 100) * (1 - 1e-9)) over++; } } }
     out.easyEntry = { funded, limits, over, chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), newcomers: openFirms(gR).length - n0, log: log.join(" ") };
     out.easyEntryLimitPrices = funded >= 3 && limits >= 3 && over === 0 && log.every((m, i) => m[0] !== "f" || !log[i].endsWith("1"));
-    out.easyEntryMoneyConserved = ok && m0 === S.total; params.startCostX = cx0; }
-  // (C) A business making goods that keep for shoppers (the most-staffed one; not manufacturing, which also sells machines to businesses) with 40 days' sales of extra stock counts that stock as
-  // cheap (its marginal cost is discounted), so it cuts its price week by week and hires nobody while more than a week's
-  // sales of extra stock is left, and the stock is back near normal within 200 days; then its price goes back up. Cuts and rises are of its price over its full marginal cost
-  // (while pay and prices rise fast, a discounted price can still go up in dollars). Money adds up every day. From day 700.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 700; d++) tick(); params.startupDays = 0;
+    out.easyEntryMoneyConserved = ok && m0 === S.total; params.startCostX = cx0; });
+  // (C) A shop making goods that keep (not manufacturing, which also sells machines to businesses), run by its owner alone
+  // (a lone owner-operator: nobody else to lay off), with 40 days' sales of extra stock. It counts that stock as cheap (its
+  // marginal cost is discounted), so it cuts its price week by week and hires nobody while more than a week's sales of
+  // extra stock is left; the owner makes only what tops the stock back up (idling rather than piling up goods), so the stock
+  // is back near normal within 200 days; then its price goes back up. Cuts and rises are of its price over its full marginal
+  // cost (while pay and prices rise fast, a discounted price can still go up in dollars). Money adds up every day. From day 700.
+  sec(["stockSellDown","stockSoldDownByPrice","stockPriceRecovers","stockMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 700; d++) tick(); params.startupDays = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
-    const keeps = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil < 0.1 && x.g !== MFG && crewOf(x).length >= 1), stocked = keeps.filter(x => x.stock >= STOCK_NORM * x.qd && x.short === 0);   // one that isn't sold out (else the extra stock only meets shoppers it was turning away)
-    const f = (stocked.length ? stocked : keeps).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    // Fixture: the most-staffed such shop; its founder (if still working there, else its longest-serving worker) becomes its
+    // only worker, the rest move to the biggest business in another industry.
+    const keeps = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil < 0.1 && x.g !== MFG && crewOf(x).length >= 1);
+    const f = keeps.sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    const owner = crewOf(f).find(c => c.id === f.founder) || crewOf(f).sort((a, b) => a.jobSince - b.jobSince || a.id - b.id)[0]; f.founder = owner.id;
+    const elsewhere = openFirms().filter(x => x.g !== f.g && x.g !== BANK && x.g !== B).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    for (const c of crewOf(f)) if (c !== owner) { settleJob(c); c.job = elsewhere.id; c.jobSince = S.day; }
+    f.stock = Math.max(f.stock, STOCK_NORM * f.qd);                     // its normal stock (not sold out: else the extra stock only meets shoppers it was turning away)
     const soldDay = f.qd, n0 = crewOf(f).length; f.stock += 40 * soldDay;
     // Fixture: it believes (firmly) its customers respond to price (elasticity PX_E0, −3), as most shops' do, and starts at
     // that belief's most-profit price (pay can have run ahead of a shop's price, which it is then still catching up on).
@@ -979,11 +1022,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.stockSellDown = { firm: IND[f.g].id, staff: n0, soldDay: +soldDay.toFixed(1), clearedDay: end, cuts, discounted: disc, hiredWhileHigh: hired, chosen: pcs };
     out.stockSoldDownByPrice = end != null && end <= 200 && cuts >= 2 && disc >= 2 && hired === 0;
     out.stockPriceRecovers = end != null && upAfter;
-    out.stockMoneyConserved = ok; }
+    out.stockMoneyConserved = ok; });
   // (D) Workers it doesn't need: a service business told its sales are a fifth of what it makes (two decisions in a row)
   // lets go of a quarter of its staff (at least one), least productive first, never its founder or last worker, and only
   // while what's left still makes what it expects to sell (plus its slack). Money adds up.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 150; d++) tick(); params.startupDays = 0;
+  sec(["profitLayoffs","profitLaysOffQuarter","profitKeepsNeeded","profitLayoffMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 150; d++) tick(); params.startupDays = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     const f = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil >= 1 && x.made > 0 && crewOf(x).length >= 4).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
@@ -999,13 +1042,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const f2 = f; f2.pw = { q: 7 * 1.5 * f.made, d: 7, out: 0, s: 0 }; f2.px.hist = [[f2.price, 1.5 * f.made]]; f2.px.ex = PX_EXCESS - 1;
     const n1 = crewOf(f2).length; priceWeek(f2, crewOf(f2));
     out.profitKeepsNeeded = crewOf(f2).length === n1;
-    out.profitLayoffMoneyConserved = money() === S.total && m0 === S.total; }
+    out.profitLayoffMoneyConserved = money() === S.total && m0 === S.total; });
   // (E) Entry follows expected profit: with nobody low-paid for long and opening a business costing a tenth of normal (so a
   // would-be founder can pay with their own savings; this checks the draw, not the loan), an industry's businesses all
   // priced 10% under its entry price get no newcomer the next day; priced 50% over it (sales ten times what they make,
   // so it's the best return in town), it gets one, founded by someone who wasn't low-paid long enough to start one under
   // the low-pay rule. Money adds up.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 150; d++) tick();
+  sec(["noEntryBelowEntryPrice","profitEntry","highProfitDrawsEntry","entryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 150; d++) tick();
     const cx0 = params.startCostX; params.startCostX = cx0 / 10;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const pick = () => openFirms().filter(x => IND[x.g].shop !== false && x.made > 0 && openFirms(x.g).length < MAX_FIRMS && !openFirms(x.g).some(y => S.day - y.founded < ENTRY_LAG + 14)).sort((a, b) => b.made * b.price - a.made * a.price || a.id - b.id)[0];
@@ -1020,9 +1063,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const nf = openFirms(g).find(x => x.founded === S.day), fo = nf ? S.cit[nf.founder - 1] : null;
     out.profitEntry = { industry: IND[g].id, before: n0, after: openFirms(g).length, startups: S.startups - su0, gainBelow: +(v0.profitH / v0.need).toFixed(2), gainAbove: +(v1.profitH / v1.need).toFixed(2) };
     out.highProfitDrawsEntry = v1.profitH > v1.need && !!nf && openFirms(g).length === n0 + 1 && fo.lowDays < params.startupDays;
-    out.entryMoneyConserved = money() === S.total && m0 === S.total; params.startCostX = cx0; }
+    out.entryMoneyConserved = money() === S.total && m0 === S.total; params.startCostX = cx0; });
   // Banks price each loan (see "Pricing each loan"). Seed 7, from day 400, on a day with at least two banks.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
+  sec(["loanRisk","loanRateRisesWithRisk","loanPeak","refusesBeyondPeak","shortBank","shortBankRaisesRates","loanPricingMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
     while (S.day < 2500 && bankList().length < 2) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const ok = () => money() === S.total && depositsBacked();
@@ -1032,7 +1075,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     //     then the same loan with a third of the income, no savings left, a bankruptcy on record, or 5% down.
     const c = S.live.filter(x => x.job >= 0 && !isMinor(x) && x.inc > 0 && !(x.bkUntil > S.day) && !x.bks && !x.bizDefAmt && !x.debt).sort((x, y) => y.inc - x.inc || x.id - y.id)[0];
     const V = S.mkt.price, amt = Math.round(0.8 * V), base = mortQ(c, amt, V, V - amt);
-    base.Y = Math.max(base.Y, 4 * mortgagePay(amt, 10)); base.O = 0; base.buf = 6 * mortgagePay(amt, 10);   // fixture: a comfortable borrower
+    base.Y = 4 * mortgagePay(amt, 10); base.O = 0; base.buf = 6 * mortgagePay(amt, 10);   // fixture: a comfortable borrower (income 4× the payment: a third of it is a real risk)
     const rateOf = q => { const o = offerFrom(b, { ...q, peak: undefined }); return o ? o.r : Infinity; };
     const bk0 = c.bkUntil; c.bkUntil = S.day + 100; const hist = histOf(c); c.bkUntil = bk0;
     const safe = rateOf(base), poorer = rateOf({ ...base, Y: base.Y / 3 }), noSav = rateOf({ ...base, buf: 0 }), bankrupt = rateOf({ ...base, hist }),
@@ -1071,14 +1114,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.shortBank = { lamUp: +lamUp.toFixed(2), before: o0 && o0.r, after: o1 && o1.r, savBank: sb.name, sav: sav1, savChosen: savUp, rivalSav, lamAfterQuiet: lamDown };
     out.shortBankRaisesRates = !!o0 && !!o1 && Math.abs(lamUp - 8 * LAM_UP) < 1e-6 && o1.r > o0.r + 1 && savUp === Math.round((sav1 + SAV_STEP) * 100) / 100 && lamDown < lam0 + 8 * LAM_UP;
     Object.assign(b, keep, keep0); rivals.forEach((r, i) => { r.sav = rsav[i]; });
-    out.loanPricingMoneyConserved = ok() && m0 === S.total; }
+    out.loanPricingMoneyConserved = ok() && m0 === S.total; });
   // (4) A profitable monopoly draws a funded rival: an industry where one business sells (the one with fewest businesses; any
   //     others are priced 100× it with no stock and no sales, as in A2-A4), priced 50% over its entry price (sales ten times
   //     what it makes). Fixture: from day 400, the first day nobody opened there in ENTRY_LAG days and a bank could lend 75%
   //     of the startup cost; the founder first in line holds half the cost of their own (money moved to or from the people
   //     with the most pocket cash). That day's startup step (startupsDay) opens a newcomer there, the rest paid with a bank
   //     loan priced on what the business should earn. Money adds up then and over the next 30 days.
-  { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
+  sec(["monopolyEntry","monopolyDrawsFundedEntrant","monopolyEntryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const g = STARTABLE.filter(x => IND[x].shop !== false && openFirms(x).length && openFirms(x).length < MAX_FIRMS && openFirms(x).every(f => f.made > 0)).sort((a, b) => openFirms(a).length - openFirms(b).length || a - b)[0];
     const C0 = () => { const b = Math.round(IND[g].capWk * avgWageNow() * params.startCostX), o = spaceOptions(g, b)[0]; return o ? o.cost : b; };   // its cost with its premises (a lot, or a lease's first month)
@@ -1100,10 +1143,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let ok = money() === S.total && depositsBacked(); for (let d = 0; d < 30; d++) { tick(); if (money() !== S.total) ok = false; }
     out.monopolyEntry = { day: S.day - 30, industry: IND[g].id, before: n0, cost$: Math.round(cost / 100), founderOwn$: Math.round(own0 / 100), loan$: l && Math.round(l.amt / 100), rate: l && l.rate, pd: l && +l.pd.toFixed(3), canFund: funded };
     out.monopolyDrawsFundedEntrant = lone && funded && own0 < cost && !!nf && !!l && oneLoan && l.f === nf.id && l.amt > 0 && l.amt + own0 >= cost * 0.99;
-    out.monopolyEntryMoneyConserved = ok && m0 === S.total && depositsBacked(); }
+    out.monopolyEntryMoneyConserved = ok && m0 === S.total && depositsBacked(); });
   // (5) A bank whose equity is gone raises more from investors (book value per share): savings become equity, money and
   //     each bank's books still add up, and it can lend again.
-  { params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
+  sec(["bankRaise","bankRaisesEquity"], () => { params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
     while (S.day < 2500 && bankList().length < 2) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const b = bankList().sort((x, y) => x.id - y.id)[0], other = bankList().find(x => x !== b), m0 = money(), sh0 = b.shares;
@@ -1111,11 +1154,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), D0 = S.cit.reduce((a, c) => a + c.dep, 0);
     const raised = bankRaise(b, bookMap(), essDay);
     out.bankRaise = { raised$: Math.round(raised / 100), eq$: Math.round(b.eq / 100), newShares: b.shares - sh0 };
-    out.bankRaisesEquity = raised > 0 && b.eq === raised && b.shares > sh0 && D0 - S.cit.reduce((a, c) => a + c.dep, 0) === raised && sharesConsistent() && depositsBacked() && money() === S.total && m0 === S.total; }
-  Object.assign(params, jobP0);
+    out.bankRaisesEquity = raised > 0 && b.eq === raised && b.shares > sh0 && D0 - S.cit.reduce((a, c) => a + c.dep, 0) === raised && sharesConsistent() && depositsBacked() && money() === S.total && m0 === S.total; });
+  Object.assign(params, jobP0); BASE = { ...params };
   // Business capital: buying moves money to builders and manufacturers (conserved), more capital per worker means more
   // output with diminishing returns, wear shrinks it, a company loan pays for what cash can't, closing sells or scraps it.
-  { params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
+  sec(["day0CapitalAtTarget","capitalRaisesOutput","capitalBoost","productionUsesCapital","depreciationShrinks","investPaysBuilders","machinesFromManufacturers","buildingsDelivered","companyLoanCase","companyLoan","closingSellsCapital","closingEmptiesProperty","closingWritesOffLoan","startupSpace","startupBecomesCapital","noLotHomeAndBiz","bizPropertyValid","everyBizHasSpace","bizNoSpaceDays","bizLeaseMoney","capitalLongRun","capitalLongRunInvPct"], () => { params.disasters = 0; reset(7); for (let d = 0; d < 400; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;
     out.day0CapitalAtTarget = (() => { const sv = S; reset(7); const r = S.firms.filter(f => f.g !== BANK).every(f => f.kb > 0 && f.km > 0 && Math.abs(capMult(f, S.cit.reduce((s, c) => s + (c.job === f.id ? eff(c, f.g) : 0), 0)) - 1) < 1e-9); S = sv; return r; })();
@@ -1128,7 +1171,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // Production uses it: today's output = workers' units × output per worker × tech × capital multiplier × (1 − research).
     { const staff0 = S.firms.map(f => S.cit.filter(c => c.job === f.id).map(c => c.id).join()); tick();
       const same = openFirms().filter(f => f.g !== BANK && !(f.darkUntil > S.day) && S.cit.filter(c => c.job === f.id).map(c => c.id).join() === staff0[f.id] && staff0[f.id]);
-      out.productionUsesCapital = same.length > 5 && same.every(f => { const u = S.cit.reduce((s, c) => s + (c.job === f.id ? eff(c, f.g) : 0), 0); return Math.abs(f.kx - capMult(f, u)) < 0.01 && Math.abs(f.made - u * IND[f.g].per * f.tech * f.kx * (1 - f.rs)) < 0.01 * f.made; }); }
+      out.productionUsesCapital = same.length > 5 && same.every(f => { const u = S.cit.reduce((s, c) => s + (c.job === f.id ? eff(c, f.g) : 0), 0); const full = u * IND[f.g].per * f.tech * f.kx * (1 - f.rs), lone = IND[f.g].spoil < 1 && S.cit.filter(c => c.job === f.id).length === 1 && S.cit[f.founder - 1]?.job === f.id;
+        return Math.abs(f.kx - capMult(f, u)) < 0.01 && (Math.abs(f.made - full) < 0.01 * f.made || lone && f.made <= full * 1.01); }); }   // (a lone owner-operator of goods that keep makes only what tops its stock up)
     // Wear: a day later every stock is smaller by exactly its rate (on a day with nothing delivered or bought).
     { while (S.day % params.payday === 0 || (S.day + 1) % params.payday === 0) tick();   // not a payday today or tomorrow
       // Fixture: nothing delivered or bought that day (builders' order books and machine budgets set aside, then restored;
@@ -1223,9 +1267,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const H = S.hist, n = H.spend.length, inv = H.invCum[n - 1] - H.invCum[n - 366], sp = H.spend.slice(-365).reduce((a, b) => a + b, 0) / 100;
       out.capitalLongRun = bad === 0 && H.capB.every(Number.isFinite) && H.capM.every(Number.isFinite) && H.capB.at(-1) > 0 && H.capM.at(-1) > 0 && inv / sp > 0.02 && inv / sp < 0.4;
       out.capitalLongRunInvPct = +(inv / sp * 100).toFixed(1); }
-    params.disasters = 0; }
+    params.disasters = 0; });
   // Disasters destroy capital: a storm takes 10-30% of a hit business's buildings and machines, an earthquake 5-20% of everyone's.
-  { params.disasters = 1; reset(7); for (let d = 0; d < 300; d++) tick();
+  sec(["stormDestroysCapital","quakeDestroysCapital","stormRazesBizBuilding"], () => { params.disasters = 1; reset(7); for (let d = 0; d < 300; d++) tick();
     const k0 = new Map(S.firms.map(f => [f.id, [f.kb, f.km]])), lost0 = S.kLostDis;
     disStorm(8, 5, 4, 0);                                              // (none destroyed outright: see stormRazesBizBuilding)
     const hit = S.firms.filter(f => !f.closed && f.darkUntil > S.day);
@@ -1238,9 +1282,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const i = bizLotIdx().find(i => S.lots[i].biz.occ >= 0 && S.lots[i].biz.u > 0.1), P = S.lots[i].biz, f = S.firms[P.occ], own0 = P.of, oc0 = P.oc, leased0 = P.of !== P.occ, lost0 = S.kLostDis;
       disStorm(i % MAP_W, Math.floor(i / MAP_W), 0.5, 1);
       out.stormRazesBizBuilding = !!P && P.u === 0 && P.of === own0 && P.oc === oc0 && S.kLostDis > lost0 && f.darkUntil > S.day && (leased0 ? P.occ === -1 : P.occ === f.id) && money(); }
-    params.disasters = 0; }
+    params.disasters = 0; });
   // Land and location.
-  { params.disasters = 0; const perm0 = params.permits, essOf = () => cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  sec(["centralLandWorthMore","landCentreVsEdge","homeValueIsLandPlusBuilding","landSurvivesFire","poorOwnerSellsLot","richOwnerRebuilds","rebuildDays","kidsGetBedrooms","permitsCapRespected","permitsStrictBuilt","landLongRun","landShareNow","homeColumns","bizPropColumns","permitSetting"], () => { params.disasters = 0; const perm0 = params.permits, essOf = () => cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     reset(7); for (let d = 0; d < 200; d++) tick();
     // Lots near the town centre are worth more than lots at the edge.
@@ -1296,10 +1340,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       params.disasters = 0; }
     out.homeColumns = !!(tHome.colMap.land && tHome.colMap.bldg && tHome.colMap.beds && tHome.colMap.qual);
     out.bizPropColumns = ["prop", "pval", "brent"].every(id => tInd.colMap[id] && tInd.visCols().includes(tInd.colMap[id]));
-    out.permitSetting = PARAM_DEFS.some(d => d.id === "permits"); }
+    out.permitSetting = PARAM_DEFS.some(d => d.id === "permits"); });
   // Several banks: two on day 0; a new bank founded with its owner's money as equity; borrowers go to the
   // cheapest bank that will lend; the overnight market; savers moving toward a better rate; a failure; a long run.
-  { params.disasters = 0;
+  sec(["day0TwoBanks","bankFounded","cheapestLenderWins","interbankBorrows","interbankRepaid","interbank","saversMoveToBetterRate","saversMoved","bankFails","failSaversProRata","bankFailure","bankFailBanner","depositsBackedPerBank","banksLongRun","banksAfter15y","bankRateSeries","bankRateChart","citizenBankColumn"], () => { params.disasters = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total;
     const ok = () => money() && depositsBacked();
     reset(7); out.day0TwoBanks = bankList().length === 2 && bankList().every(b => b.eq > 0) && ok();
@@ -1386,9 +1430,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.bankRateSeries = Object.values(H.bkRate).every(a => a.length === n) && Object.values(H.bkSav).every(a => a.length === n) && H.ibRate.length === n
         && bankList().every(b => H.bkRate[b.id].at(-1) === b.rate && H.bkSav[b.id].at(-1) === b.sav);
       out.bankRateChart = k > 200 && !!rateGeom && rateGeom.open.length === bankList().length && rateGeom.legendAll;
-      out.citizenBankColumn = !!tCit.colMap.bank && tCit.colMap.bank.get(S.live[0]) === S.firms[S.live[0].bk].name; } }
-  params.disasters = dis0;
+      out.citizenBankColumn = !!tCit.colMap.bank && tCit.colMap.bank.get(S.live[0]) === S.firms[S.live[0].bk].name; } });
+  Object.assign(params, P0); params.disasters = dis0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
+  out.errors = errors;
   const fails = Object.entries(out).filter(([, v]) => v === false || (Array.isArray(v) && v.length)).map(([k]) => k);
   document.getElementById("selftest").textContent = (fails.length ? "FAIL " + fails.join(",") : "ALL PASS") + " " + JSON.stringify(out);
   } catch (err) { document.getElementById("selftest").textContent = "ERROR " + err.message + " " + err.stack; }
