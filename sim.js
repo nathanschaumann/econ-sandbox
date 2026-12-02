@@ -1,0 +1,3597 @@
+"use strict";
+/* =============================================================================
+   MODEL
+   ========================================================================== */
+const IND = [
+  { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2, capWk: 16, rd: 1, aB: 0.1, aM: 0.2 },
+  { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40, rd: 0.75, aB: 0.15, aM: 0.15 },
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0.02, aM: 0.06 },
+  { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30, rd: 0.3, aB: 0.08, aM: 0.12 },
+  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8, rd: 0.8, aB: 0.08, aM: 0.17 },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7, aB: 0.05, aM: 0.25 },
+  { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3, capWk: 10, rd: 0.5, aB: 0.08, aM: 0.04 },
+  { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4, capWk: 24, rd: 1, aB: 0.1, aM: 0.2 },
+  { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8, capWk: 20, rd: 0.3, aB: 0.09, aM: 0.03 },
+  { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8, capWk: 6, rd: 0.7, aB: 0.1, aM: 0.05 },
+  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4, aB: 0.02, aM: 0.08 },
+  { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 20, rd: 0, aB: 0, aM: 0 },   // capWk: a new bank's equity
+];
+const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
+const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, SAVE_DAYS = 30, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50;
+// Pricing (see "4. Prices" in tick and priceWeek): one rule for every business that sells to shoppers. It sets the
+// price (and the output and staff to go with it) for the most profit, from its own sales. Once a week (each business on
+// its own weekday) it:
+// - Learns how its customers respond to its price. Its posted price sits PX_TEST above or below its chosen price, two
+//   weeks up then two down (a small deliberate test; the 4-week cycle keeps paydays from looking like a response). Each
+//   week's change in units wanted (sold + turned away) against the change in its price gives a reading of its demand
+//   elasticity (customers switching to a rival who is cheaper count as part of it). Readings are pooled with weight PX_KEEP
+//   a week (older weeks count less), weighted by how far the price moved, and shrunk toward PX_E0 (worth PX_PRIOR of
+//   price variation). The estimate stays between −PX_EMAX and 0.
+// - Prices where marginal revenue = marginal cost: price = cost × e / (e − 1) when demand is elastic (e below −PX_ELASTIC).
+//   When it looks inelastic, a higher price brings in more and costs less, so it raises by a full step. Its chosen price
+//   moves at most the "Price change per week" setting a week.
+// - Marginal cost: the pay for a unit of output at its hourly rate, ÷ labour's share of output (1 − aB − aM: more output
+//   also needs more buildings and machines). Stock on hand is worth less: a unit it already has replaces one it would
+//   otherwise make X days later, and loses (1 − spoil)^X meanwhile, so with X days of extra stock it counts that much less.
+//   A service with more staff than it needs, after this week's layoffs, counts only the share of its capacity it sells.
+// - Sets output to match: units wanted at the new price (the last 4 weeks' average, moved by the price change at its
+//   elasticity, at most ×PX_QMAX either way), plus for goods that keep, the gap to STOCK_NORM of a day's sales closed over
+//   RD_DAYS. It hires (daily) while it makes less than that, and once a week lets go of workers whose output it doesn't
+//   need: least productive first, never the founder or its last worker, at most LAYOFF_WEEK of its staff (at least one).
+// - Weighs the threat of a newcomer (see entryView). Entry is judged by a would-be founder from what the industry's
+//   businesses charge, what a unit costs them at the going pay and how much they sell: a newcomer prices UNDERCUT under
+//   the cheapest and expects an equal share of the units wanted (1 / (businesses + 1)) at that price; it opens when that
+//   profit over ENTRY_YEARS beats the startup cost plus the interest on the loan it would need (planned as all but BL_DOWN
+//   of the cost, at a typical borrower's rate, bizRate).
+//   That gives the "entry price": the cheapest price in the industry above which a newcomer would come. A business whose
+//   own price decides it (every rival already charges more) and whose most-profit price is above it compares, over
+//   ENTRY_YEARS: (a) limit pricing, just under the entry price (PX_LIMIT, with its test on top), keeping its customers;
+//   (b) the most-profit price, with chance P a newcomer opens ENTRY_LAG days later, after which it keeps
+//   businesses/(businesses + 1) of its sales at the entry price (prices are competed down to where no further newcomer
+//   would come). It picks the larger. At most one newcomer per industry every ENTRY_LAG days (would-be founders watch
+//   how a fresh one does before following). P (the
+//   threat of entry, from real barriers): 0 if the industry is full (MAX_FIRMS), startups are off, or there's no builder or
+//   manufacturer to fit out premises; otherwise 1 if someone among the
+//   would-be founders could pay for it today (own money, plus a bank loan if a bank would lend: vaults, down payment,
+//   repayments against earnings); if nobody can today, ENTRY_P_LATER (savings grow and vaults refill within the
+//   horizon). Behind a strong barrier (P = 0) a business charges whatever its customers will bear.
+// - Sold nothing all week (nobody even asked): it learns nothing about its customers, and cuts a step (not below its
+//   marginal cost).
+const PX_TEST = 0.03, PX_KEEP = 0.85, PX_PRIOR = 0.003, PX_E0 = -3, PX_EMAX = 20, PX_ELASTIC = 1.05, PX_QMAX = 1.5, PX_WEEKS = 4, PX_OUT = 2, PX_GROW = 1.25, PX_LIMIT = 0.99, ENTRY_YEARS = 3, ENTRY_LAG = 60, ENTRY_P_LATER = 0.25, ENTRY_POOL = 20, PX_EXCESS = 2, PX_SLACK = 0.1, PX_BUSY = 0.25,
+  STOCK_NORM = 0.5, RD_DAYS = 7, LAYOFF_WEEK = 0.25;
+// Job switching (see jobHop): the chance an employed worker takes a better open job within 30 days, by the raise it
+// offers over their own last 30 days of pay (counted against pay × (1 + loyalty)). Points are [raise, 30-day chance],
+// joined by a smooth (monotone) curve; at the last point or above they switch that day. The "Raise to switch at once"
+// setting stretches the curve along the raise axis (default 60%).
+const HOP_PTS = [[0, 0], [0.05, 0.01], [0.25, 0.25], [0.5, 0.75], [0.6, 1]], HOP_WIN = 30;
+// Loyalty: each worker's own pay bonus a new job must beat, 0-LOY_MAX of pay, plus LOY_YEAR a year in the same job
+// (back to their own base on switching).
+const LOY_MAX = 0.10, LOY_YEAR = 0.01;
+// Undercutting. Someone out of work UC_IDLE+ days offers to work for less than a business pays: UC_START below its rate
+// at first, then each further week out of work they ask UC_WEEK less again (×0.99 a week), with no floor: work that
+// doesn't cover the essentials still beats no work. It never reaches zero (a year out: ~44% under; two: ~67%). A business
+// takes the offer when it costs at least UC_GAIN less per unit of output than its worst-value worker (pay ÷ productivity;
+// ties: the least productive), however productive the bidder is, as long as that worker has been there UC_TENURE+ days
+// and isn't the founder. At most one swap a business a day. The discount ends after UC_YEARS in the job.
+const UC_IDLE = 7, UC_START = 0.05, UC_WEEK = 0.01, UC_GAIN = 0.05, UC_TENURE = 30, UC_YEARS = 1;
+// The share of a business's rate someone out of work idle days asks for (1 = no discount).
+const ucDisc = idle => idle < UC_IDLE ? 1 : (1 - UC_START) * Math.pow(1 - UC_WEEK, Math.floor((idle - UC_IDLE) / 7));
+// Hourly pay (see "5. Payday" and "Hourly rates" in tick). Each business posts one hourly rate, f.hr, in cents for a 1.0×
+// worker (a beginner, the "Productivity" column's 1.00×); each worker earns f.hr × their productivity there × c.disc (1, or
+// less for someone hired on their own lower offer) for HOURS_WEEK hours a week, paid on payday for the days worked.
+// Once a week (at most) a business moves its rate by HR_STEP: up when it was short of workers on HR_SHORT+ days of the
+// week or lost a worker to a better job (up to HR_MAX × the larger of what its sales pay a worker and the town's rate);
+// down when it had HR_PLENTY+ applicants it turned away (or offers from people asking less) and no shortage; never
+// because it is losing money. A payroll its cash can't cover comes from a
+// company loan over WAGE_LOAN_MONTHS (all its wage loans at most WAGE_LOAN_CAP of a year's sales); past that it pays
+// what it can and lets workers go. OWNER_SHARE: the share of sales owners took under the old profit sharing, used to
+// set day-0 rates and a new business's dividend guess.
+const HOURS_WEEK = 40, HR_STEP = 1.05, PAY_RESERVE = 0.5, HR_SHORT = 4, HR_MAX = 1.2, HR_PLENTY = 3, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24, WAGE_LOAN_CAP = 1 / 6;   // wage loans: at most 2 months of sales owed
+// Productivity (see prodRel): talent spread; classes for ~63% of the class gain; output units of a seasoned worker; a typical starting worker's years in the job.
+const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
+// Housing and banking. Money is in cents.
+const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
+  RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, ASK_START = 1.05, ASK_CUT = 0.02, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85, VACANCY = 0.05,
+  BUILD_DAYS = 270, BUILD_EFF = 1.5, BUILD_MAX = 10, BUILD_PAYOUT = 0.15,   // builders' crew: sized to finish the homes the town is short of in about BUILD_DAYS (BUILD_EFF output units a worker), at most BUILD_MAX in all
+  PERMIT_DAYS = 365,   // "Building permits" caps the homes builders put up for sale in any PERMIT_DAYS
+  GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, WALK_LTV = 1.2, WALK_CHANCE = 0.002, FORE_COST = 0.08;   // debt collection, bankruptcy, walking away
+// Land and location (see landDay and DECISIONS "Land and location"). A home's value = its lot's land + its building.
+// Land: S.mkt.land (cents for a lot of average location) × the lot's location weight (S.lotWt, mean 1 over all lots: nearer
+// the town centre and in a nicer neighbourhood = more). Buildings: S.mkt.bld (cents to build a standard 2-bedroom home today,
+// which follows the average wage and builders' technology) × its size and quality (BED_UNITS × QUAL_UNITS, also the builder
+// output it takes) × its condition (BLD_FLOOR of it is left at condition 0). Each sale moves the land price LAND_W toward
+// what the buyer paid for the land (price − building). Location premium steepens as land gets scarcer (S.mkt.grad).
+// IND[B].per was 0.001: on day 0 a standard home's building is BLD_SHARE0 of its price, so a builder makes 1/0.55 as many
+// building units a day, each worth 0.55 as much: builders earn the same per day as before.
+const BED_UNITS = [0.7, 1, 1.3, 1.65], QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_NAMES = ["Basic", "Standard", "Good", "Luxury"],
+  BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, BLD_FLOOR = 0.25, LAND_W = 0.1, LAND_MIN = 0.02,
+  LOC_K = 1.4, LOC_NB = 0.35, BLD_DAYS = 730, GRAD_LO = 1, GRAD_HI = 1.6, ROOMIER = 1.3, DEV_MARGIN = 0.1;
+// Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
+const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
+  INVEST_SHARE = 0.5, BUY_SHARE = 0.5, MIN_ORDER = 20000, PROFIT_AT = 1.3, PROFIT_SELL = 0.1, REBAL_AT = 0.95, REBAL_SELL = 0.1, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9, HOME_STOCKS = 0.5,
+  ISSUE_FRAC = 0.05, ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
+// Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
+// wage (× the "Startup costs" setting), paid to the builders. Founders pay what they can, keeping a month of costs; a bank
+// lends the rest over BL_MONTHS at a rate priced for that founder (see "Pricing each loan": what the business should earn
+// plus their pay there, their savings, debts and record, and its capital as collateral). The industry's track record is
+// its default rate per loan-year (weighted by each loan's expected risk), shrunk toward all industries, shrunk toward
+// BL_PRIOR_DR; a default's loss is the share of defaulted debt it ended up writing off, prior BL_PRIOR_LGD. BL_DOWN is only
+// what a would-be founder plans to put in when judging an industry (entryView).
+const VACANT_DAYS = 30, HANDOFF_PAY = 0.5;   // a business that lost its last worker stays open up to VACANT_DAYS hiring, if it was paying at least HANDOFF_PAY × the average wage
+const FOUNDER_DAYS = 365, BL_DOWN = 0.1, BL_MONTHS = 84, BL_MARGIN = 1.5, BL_PRIOR_DR = 0.08, BL_PRIOR_LGD = 0.5, BL_PW = 10, BL_IW = 5, BL_LW = 2, BL_KEEP = 1 - 1 / (5 * 365), BL_PREM_MAX = 25;
+// Research (see researchDay). Each business sends a share of its workers (f.rs, 0-RS_MAX) to research instead of
+// producing. Its yearly chance of a breakthrough is RD_P × the industry's payoff (IND[g].rd) × the "Research payoff" setting
+// × √(rs × its share of the industry's workforce / RS_MAX) (diminishing returns); a breakthrough multiplies its technology
+// (f.tech, output per worker) by 1 + RD_GAIN_LO..RD_GAIN_HI. Rivals copy: each closes RD_DIFFUSE of the gap to the industry's
+// best a year. Once a year each business estimates what its research has earned (each breakthrough's gain × RD_HORIZON years
+// of output) per unit of effort, over a memory of ~RD_MEM years, shrunk toward its industry's record (as if RD_SHRINK_F more
+// years of full effort), which is shrunk toward a guess of RD_PRIOR (RD_SHRINK_I years), and moves its share up to RS_STEP
+// toward the one that earns the most net of the output it gives up.
+const RS_MAX = 0.3, RS_START = 0.05, RS_STEP = 0.02, RD_P = 0.5, RD_GAIN_LO = 0.05, RD_GAIN_HI = 0.15, RD_DIFFUSE = 0.1, RD_HORIZON = 10,
+  RD_MEM = 10, RD_SHRINK_F = 3, RD_SHRINK_I = 5, RD_PRIOR = 0.3;
+// Ages, births and deaths (see lifeDay). Citizens are born, grow up in their parent's home, work from 18, retire at
+// RETIRE (or up to RETIRE_LATE if they can't afford to yet) and die at a Gompertz-Makeham rate: MORT_M + MORT_A·e^(MORT_B·age)
+// a year, ~78 years on average. Single adults aged FERT_LO-FERT_HI with a home have children: "Birth rate" (a real
+// country's two-parent rate) ÷ REPLACE children each over those 20 years. Children need CHILD_NEED of an adult's goods
+// (classes in full), bought by whoever they live with. N_CIT is the starting population.
+const RET_CUSHION = 30, ADULT = 18, RETIRE = 65, RETIRE_LATE = 70, RETIRE_YEARS = 5, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
+  MORT_M = 0.0005, MORT_A = 3.8e-5, MORT_B = 0.09, HOME_SHARE = 0.35, GROWTH0 = 0.0058;
+const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
+
+const PARAM_DEFS = [
+  { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
+  { id: "priceWeek",  label: "Price change per week",   tip: "The most a business moves its price in a week. Every business prices for the most profit: it tests its price a little up and down to learn how many customers it loses to a higher price (or to a cheaper rival), and sets price over its cost per unit by the markup that earns most. When customers barely respond it keeps raising. Stock it can't sell counts as cheap, so it cuts its price and makes less. Its output and staff follow what it expects to sell.", stops: [2,5,10,20,30], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "hopRaise",   label: "Raise to switch at once", tip: "Workers switch for a raise on a smooth curve. At 60%: 5% more pay gives a ~1% chance within 30 days, 25% ~25%, 50% ~75%, 60%+ at once. This stretches the curve.", stops: [30,45,60,90,120], def: 60, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "skillGap",   label: "Skill gaps",              tip: "Scales how far experience, classes and talent lift a worker above a beginner. At 1×, top workers reach about 2-3× in farming and 5-10× in healthcare or banking.", stops: [0.5,0.75,1,1.25,1.5], def: 1, badge: v => `${v}× normal`, tick: v => `${v}` },
+  { id: "layoffDays", label: "Builder layoffs after",   tip: "A builder with no homes to build and no orders lets its least productive worker go after this many days in a row (keeping at least one). Other businesses size their staff to what they expect to sell (see Price change per week). Laid-off workers earn nothing and apply for a job every day. Off = no builder layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
+  { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away or paying 50%+ above the average wage. Where a newcomer would expect to earn back the startup cost and its loan's interest within 3 years (an equal share of sales just under the cheapest price, at the industry's costs) and sales have room for one more business, anyone in the workforce who can pay for it (own money plus a bank loan) may open one, without waiting. A newcomer prices 5% under the cheapest there and owns all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
+  { id: "startCostX", label: "Startup costs",           tip: "Scales what opening a business costs: premises and equipment, paid to the builders. Normally 4 weeks of the average wage for a repair shop, 6 for entertainment, 10 for a restaurant, 20 for a school, 30 for a clinic, 40 for a utility. Founders pay what they can and borrow the rest from the bank, if it will lend.", stops: [0,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "free", tick: v => `${v}` },
+  { id: "research",   label: "Research payoff",         tip: "How easily research pays off. Each business sends some of its workers to research instead of producing (it learns how many from what past research earned); research brings breakthroughs that raise output per worker 5-15% for good, and rivals slowly copy them. Farming and manufacturing gain the most, healthcare and education the least, banking nothing. Off = no research at all.", stops: [0,0.25,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "off", tick: v => v ? `${v}` : "off" },
+  { id: "buffer",     label: "Kept back on payday", tip: "Share of its profit (cash left after wages) a business holds back on payday instead of paying it to its owners. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
+  { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
+  { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "birthRate",  label: "Birth rate",              tip: "Children per woman in a real country with two-parent families (2.1 keeps the population steady). Here every adult is a single parent, so each adult aged 20-40 with a home of their own has this ÷ 2.1 children over those years: at 2.5, about 1.2 each, and the town grows ~0.5%/yr.", stops: [1.5,2.1,2.5,3,4], def: 2.5, badge: v => `${v} per woman`, tick: v => `${v}` },
+  { id: "disasters",  label: "Disasters",               tip: "Random events that destroy homes and hurt businesses, with no insurance. Normal: a house fire hits about 0.3% of homes a year, a storm or flood wrecks a neighborhood about every 20 years, and an earthquake damages the whole town about once a century. Destroyed homes are torn down (their mortgages stay owed), but the land is still the owner's: they rebuild or sell the lot; damaged ones need repairs; hit businesses lose their stock and close for days or weeks. Rare is a third as often, Frequent three times.", stops: [0,0.3,1,3], def: 1, badge: v => ({ 0: "Off", 0.3: "Rare", 1: "Normal", 3: "Frequent" })[v], tick: v => ({ 0: "Off", 0.3: "Rare", 1: "Norm", 3: "Often" })[v] },
+  { id: "permits",    label: "Building permits",        tip: "How many new homes builders may put up for sale each year. Land is limited and the best spots go first, so strict rules mean fewer homes for a growing town and higher prices and rents; loose rules mean more building and cheaper homes. An owner rebuilding their own home after a fire or storm doesn't need one.", stops: [1,2,3,5,8,12,0], def: 5, badge: v => v ? `${v} homes/yr` : "No limit", tick: v => v ? `${v}` : "∞" },
+  { id: "mortRate",   label: "Starting mortgage rate",  tip: "Both day-0 banks' rate on new 30-year home loans. After that each bank sets its own rate, for the most profit. Takes effect when you press Reset.", stops: [3,4,5,6.5,8,10], def: 5, badge: v => `${v}%/yr on reset`, tick: v => `${v}` },
+  { id: "saveRate",   label: "Starting savings rate",   tip: "Yearly interest both day-0 banks pay on savings at first. After that each bank sets its own: more when it is short of money to lend, less when it has more than it can lend. Takes effect when you press Reset.", stops: [0,0.5,2,4], def: 2, badge: v => `${v}%/yr on reset`, tick: v => `${v}` },
+  { id: "downPct",    label: "Down payment",            tip: "Share of a home's price a buyer must pay up front; a bank lends the rest. Buyers also need monthly payments under 35% of their income.", stops: [3.5,5,10,20], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
+  { id: "startCash",  label: "Starting cash",           tip: "Money per citizen: all the money in town is 100 × this. Every adult starts with an equal share of it (children have none). Takes effect when you press Reset.", stops: [1000,2500,5000,10000,25000,50000], def: 10000, badge: v => `${fmtUSD(v, 0)} on reset`, tick: v => shortUSD(v) },
+  { id: "owners",     label: "Industry owners",     tip: "How many citizens own each industry at the start, picked at random with random stakes. At 100 everyone owns 1% of everything. Takes effect when you press Reset.", stops: [1,2,3,5,10,100], def: 10, badge: v => `${v} on reset`, tick: v => `${v}` },
+];
+
+function lsGet(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+
+const params = {};
+const savedParams = lsGet("econ.params") || {};
+for (const d of PARAM_DEFS) params[d.id] = d.stops.includes(savedParams[d.id]) ? savedParams[d.id] : d.def;
+if (!lsGet("econ.migr3")) { Object.assign(params, { payday: 14, owners: 10, startCash: 10000 }); lsSet("econ.params", params); lsSet("econ.migr3", 1); }   // one-time: realistic 2026 US defaults
+if (!lsGet("econ.migr2")) { params.sick = 0.5; lsSet("econ.params", params); lsSet("econ.migr2", 1); }   // one-time: realistic sickness default
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+let S = null;                    // the whole simulation state
+const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
+
+function newFirm(g, name, price, founder, foundedDay) {
+  return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
+    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, lost: 0, qd: 0, qv: 0, laidOff: 0, pw: { q: 0, d: 0, out: 0, s: 0 }, px: null, yT: null, hireN: null, pxLaid: 0, res: 0,
+    shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, mom: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0,
+    ...techStart(g), rdExp: 0, rdVal: 0, rdHits: 0, rdEst: null,
+    kb: 0, km: 0, kx: 1, onB: 0, bo: [], pre: 0, dep: 0, bk: null, mBud: 0, mDaily: 0, cls: [], invTot: 0, yEma: 0, revY: 0, hr: 0, hrDay: -1e9, unf: 0, quits: 0, tdw: 0, bids: 0, payShort: false, fired: 0 };   // capital: buildings, machines (units), output multiplier, units on order, orders to deliver, company loans
+}
+// A new business starts at its industry's average technology and research share (1× and RS_START when it's the first).
+function techStart(g) {
+  const fs = S && S.firms ? openFirms(g) : [], on = params.research > 0 && IND[g].rd > 0;
+  if (!fs.length) return { tech: 1, rs: on ? RS_START : 0 };
+  return { tech: fs.reduce((a, f) => a + f.tech, 0) / fs.length, rs: on ? fs.reduce((a, f) => a + f.rs, 0) / fs.length : 0 };
+}
+function addFirm(f) { f.id = S.firms.length; S.firms.push(f); return f.id; }
+
+// The start is simple (see coldStart): equal cash, new owners, guessed share prices; the first years settle.
+function newSim(seed) {
+  S = null;   // nothing from the last run may leak into the new start (reqYield reads S.savAvg when there is one)
+  coldStart(seed);
+  splitBanks();
+  countDeps();
+  makeTrust();
+  initRates();
+  recordHistory();
+}
+// A bank's sales, for its hourly rate: a day's interest on its loans (mortgages, business and company loans) less a day's
+// interest on its savers' savings, in cents.
+function bankNet(b) {
+  let x = 0; for (const L of [S.loans, S.bl, S.cl]) for (const l of L) if (!l.closed && l.bk === b.id) x += l.bal * l.rate;
+  for (const c of S.cit) if (c.bk === b.id) x -= c.dep * b.sav;
+  for (const f of S.firms) if (f.dep > 0 && f.bk === b.id && f.g !== BANK) x -= f.dep * b.sav;
+  return x / 36500;
+}
+// Day 0: each business's hourly rate pays its workers what profit sharing would (1 − OWNER_SHARE of its
+// sales, by productivity); a bank's comes from its net interest. One with nobody working posts its industry's rate (or the town's).
+function initRates() {
+  const crew = S.firms.map(() => []); for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    const units = crew[f.id].reduce((a, c) => a + prodRel(c, f.g), 0), rev = f.g === BANK ? bankNet(f) : f.revEma;
+    if (units > 0 && rev > 0) f.hr = (1 - OWNER_SHARE) * rev * 7 / (units * HOURS_WEEK);
+  }
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  for (const f of S.firms) if (!f.closed && !(f.hr > 0)) f.hr = avgHr(f.g) || avgHr() || minHr(essDay);
+  for (const f of S.firms) if (!f.closed && crew[f.id].length) { f.weeklyWage = crew[f.id].reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK / crew[f.id].length; f.payPerWorker = f.weeklyWage * params.payday / 7; f.lastWk = f.weeklyWage; }
+}
+// Day 0: the town's lending is split between two banks, each with its own savers, loans and equity.
+// Bank 2 has the same owners as bank 1 (same stakes). Loans alternate between them by size; savers go to whichever bank's
+// savings are furthest below what it needs to back its loans with an equal share of the vault. Each bank's equity is
+// CAP_TARGET of its loans (at least BANK_EQ0 of all money), paid in by its owners from their savings (then cash), so it
+// is their money in another form. Half the bank staff (rounded down) move to bank 2.
+function splitBanks() {
+  const b1 = S.firms[BANK], b2 = S.firms[addFirm(newFirm(BANK, "Second Bank", params.mortRate, null, 0))];
+  b1.name = "First Bank"; b2.revEma = b1.revEma = b1.revEma / 2;   // half the sales each, as the share price and dividends are halved
+  for (const b of [b1, b2]) newBankState(b, params.mortRate, params.saveRate);
+  b2.owners = b1.owners.map(o => ({ ...o })); for (const o of b2.owners) S.cit[o.ci].hold.push({ f: b2.id, shares: o.shares });
+  b2.divLog = b1.divLog.map(d => ({ day: d.day, ps: d.ps / 2 })); b1.divLog = b2.divLog.map(d => ({ ...d }));
+  b2.sp = b1.sp = Math.max(1, Math.round(b1.sp / 2));
+  S.cit.filter(c => c.job === BANK).sort((a, b) => a.id - b.id).forEach((c, k) => { if (k % 2) c.job = b2.id; });
+  b2.payPerWorker = b1.payPerWorker; b2.weeklyWage = b1.weeklyWage;
+  const res0 = b1.res;
+  S.loans.slice().sort((x, y) => y.bal - x.bal || x.id - y.id).forEach((l, k) => { l.bk = k % 2 ? b2.id : b1.id; });
+  const L = b => S.loans.reduce((a, l) => a + (!l.closed && l.bk === b.id ? l.bal : 0), 0);
+  let fromCash = 0;
+  for (const b of [b1, b2]) {
+    const E = Math.round(Math.max(CAP_DAY0 * L(b), BANK_EQ0 * S.total));
+    for (const o of b.owners) {
+      const c = S.cit[o.ci]; let x = Math.floor(E * o.shares / b.shares);
+      const d = Math.min(x, c.dep); c.dep -= d; x -= d; b.eq += d;
+      const y = Math.min(x, c.cash); c.cash -= y; b.eq += y; fromCash += y;
+    }
+  }
+  const tot = res0 + fromCash, D = { [b1.id]: 0, [b2.id]: 0 }, want = b => L(b) - b.eq + tot / 2;
+  for (const c of S.cit.slice().sort((a, b) => b.dep - a.dep || a.id - b.id)) {
+    const b = want(b1) - D[b1.id] >= want(b2) - D[b2.id] ? b1 : b2; c.bk = b.id; c.debtBk = b.id; D[b.id] += c.dep;
+  }
+  for (const b of [b1, b2]) b.res = D[b.id] + b.eq - L(b);
+  for (const [a, o] of [[b1, b2], [b2, b1]]) if (a.res < 0) { o.res += a.res; ibLend(o, a, -a.res); a.res = 0; }
+  S.rate = params.mortRate;
+}
+function makeState(seed, rng, cit, total, mkt) {
+  return { seed, rng, day: 0, fi: 0, fo: 0, sp: 0, cit, firms: [], total, startups: 0, closures: 0,
+    houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
+    hist: { bkRate: {}, bkSav: {}, ibRate: [], price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
+            citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], unemp: [], tenure: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
+            index: [], trades: [], vol: [], homesVal: [], landVal: [], bldVal: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
+            pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [], capB: [], capM: [], invCum: [],
+            raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [],
+            gdp: [], gdpReal: [], gdpParts: { cons: [], rep: [], rent: [], imp: [], home: [], bizB: [], mach: [] } },
+    rate: params.mortRate, savAvg: params.saveRate, ibl: [], ib: null, failQ: new Set(), bankLog: [], bankFails: 0, bailIns: 0, brng: mulberry32((seed * 1597334677) ^ 0xba4c),
+    bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, mr: { exp: 0, def: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, blRejPeople: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
+    mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
+    rrng: mulberry32((seed * 2654435761) ^ 0x5eed), rd: { exp: IND.map(() => 0), val: IND.map(() => 0) }, breakthroughs: 0,
+    live: cit.slice(), lrng: mulberry32((seed * 2246822519) ^ 0xa9e5), names: new Set(cit.map(c => c.name)), births: 0, deathsN: 0, deaths: [], noHeirs: 0, movedIn: 0, estates: 0, estateLoss: 0, depN: null,
+    kref: IND.map(() => ({ b: 0, m: 0 })), cl: [], invDay: 0, invCum: 0, coLent: 0, wageLent: 0, premPaid: 0, coDefaults: 0, coWritten: 0, kSold: 0, kScrap: 0, kLostDis: 0, bDel: 0, gdpD: gdpZero(),
+    lotsToBiz: 0, bizRentPaid: 0, bizLeases: 0, propSales: 0, bizEvictions: 0, noSpaceDays: 0, bizConv: 0, noSpaceStarts: 0, noSpaceClosed: 0 };
+}
+// A worker's own loyalty, 0-LOY_MAX, spread evenly by id (golden-ratio steps) so it uses no random draws.
+const baseLoyalty = id => ((id * 0.6180339887498949) % 1) * LOY_MAX;
+// Loyalty today: their base plus LOY_YEAR for each year in their current job.
+const loyaltyOf = c => (c.loy || 0) + (c.job >= 0 ? LOY_YEAR * Math.max(0, S.day - c.jobSince) / 365 : 0);
+// The 30-day chance of taking a job that pays `r` more (0.25 = 25%) than their pay × (1 + loyalty), on the HOP_PTS curve
+// (monotone cubic, Fritsch-Carlson, so it never dips), stretched by the "Raise to switch at once" setting.
+const HOP_M = (() => {
+  const x = HOP_PTS.map(p => p[0]), y = HOP_PTS.map(p => p[1]), n = x.length, d = [], m = new Array(n).fill(0);
+  for (let k = 0; k < n - 1; k++) d.push((y[k + 1] - y[k]) / (x[k + 1] - x[k]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let k = 1; k < n - 1; k++) m[k] = d[k - 1] * d[k] > 0 ? (d[k - 1] + d[k]) / 2 : 0;
+  for (let k = 0; k < n - 1; k++) { if (!d[k]) { m[k] = m[k + 1] = 0; continue; } const a = m[k] / d[k], b = m[k + 1] / d[k], h = a * a + b * b; if (h > 9) { const t = 3 / Math.sqrt(h); m[k] = t * a * d[k]; m[k + 1] = t * b * d[k]; } }
+  return m;
+})();
+function hopChance30(r) {
+  const x = r * HOP_PTS.at(-1)[0] / ((params.hopRaise || 60) / 100);
+  if (!(x > 0)) return 0;
+  if (x >= HOP_PTS.at(-1)[0]) return 1;
+  let k = 0; while (x > HOP_PTS[k + 1][0]) k++;
+  const [x0, y0] = HOP_PTS[k], [x1, y1] = HOP_PTS[k + 1], h = x1 - x0, t = (x - x0) / h, t2 = t * t, t3 = t2 * t;
+  return Math.min(1, Math.max(0, (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * HOP_M[k] + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * HOP_M[k + 1]));
+}
+// The same chance per day: 1 - (1 - p30)^(1/30); a sure thing (60%+ raise at the default) is 1, the same day.
+const jobHop = r => { const p = hopChance30(r); return p >= 1 ? 1 : 1 - Math.pow(1 - p, 1 / HOP_WIN); };
+// Does c apply to a job worth bestPay a week today? The unemployed (and anyone whose job pays nothing) always do;
+// someone with a job does with the daily chance jobHop gives for the raise over their pay × (1 + loyalty).
+const takesJob = (c, mine, bestPay, rnd) => c.job < 0 || mine == null || !(mine > 0) || rnd() < jobHop(bestPay / (mine * (1 + loyaltyOf(c))) - 1);
+// Average weekly pay from their paychecks in this job over the last ~30 days (whole pay periods, so paydays don't alias);
+// null before their first paycheck here.
+function pay30(c) {
+  const win = Math.max(1, Math.round(HOP_WIN / params.payday)) * params.payday;
+  let s = 0, h = 0; for (const [d, a, hrs] of c.pays || []) if (d > c.jobSince && d > S.day - win) { s += a; h += hrs || 0; }
+  return h > 0 ? s / h * HOURS_WEEK : null;                          // per hour paid, as a 40-hour week
+}
+// Hourly pay. What c earns an hour at business f, in cents: its rate for a 1.0× worker × their productivity there × their
+// own discount (c.disc: 1, or less if they were hired on their own lower offer; see "Undercutting").
+const HOURS_DAY = HOURS_WEEK / 7;
+const hourly = (c, f) => f.hr * prodRel(c, f.g) * (c.job === f.id ? c.disc : 1);
+// A week of one adult's essentials (groceries, power, rent) per 40 hours, in cents an hour: only a starting rate for a
+// business when nobody in town has a rate yet. Not a floor on pay or on undercut offers.
+const minHr = essDay => essDay * 7 / HOURS_WEEK;
+// Average posted rate for a 1.0× worker, weighted by headcount: across industry g, or the whole town (g null).
+function avgHr(g) {
+  const n = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0) n[c.job]++;
+  let s = 0, k = 0; for (const f of S.firms) if (!f.closed && n[f.id] && f.hr > 0 && (g == null || f.g === g)) { s += f.hr * n[f.id]; k += n[f.id]; }
+  return k ? s / k : null;
+}
+// A paycheck of amt cents for hrs hours (f's cash is already reduced by the caller): income, a pension year's accrual,
+// the worker's retirement-account contribution.
+function payWorker(f, c, amt, hrs, avgWk, essDay) {
+  c.cash += amt; c.earned += amt; c.lastPay = amt; c.lastPayDay = S.day;
+  c.pays.push([S.day, amt, hrs]); if (c.pays.length > 4) c.pays.shift();
+  const P = params;
+  if (penOn(f)) { let e = c.pens.find(x => x.f === f.id); if (!e) c.pens.push(e = { f: f.id, yrs: 0, pay: 0, cut: 1, owed: 0 }); const y = amt * 365 / P.payday; e.pay = e.yrs > 0 ? 0.75 * e.pay + 0.25 * y : y; e.yrs += P.payday / 365; }
+  // Retirement account: their share of this paycheck, unless they're in debt or short of a month's costs.
+  let x = 0;
+  const rate = ageOf(c) < RETIRE ? Math.min(RA_MAX, raBase(c) * Math.min(2, Math.max(0.5, Math.sqrt(avgWk > 0 ? amt * 7 / P.payday / avgWk : 1)))) : 0;
+  if (rate > 0 && owes(c) <= 0 && c.cash + c.dep - amt * rate >= 30 * essDay * (1 + depsOf(c)) + housingCost(c)) { x = Math.floor(amt * rate); c.cash -= x; c.ra += buyUnits(x); S.raIn += x; S.fi += x; }
+  addInc(c, amt - x);
+}
+// Leaving a job between paydays: the business pays the days worked so far (as far as its spare cash goes; the rest is lost).
+function settleJob(c) {
+  if (c.job >= 0 && c.acc >= 1 && !S.firms[c.job].closed) {
+    const f = S.firms[c.job], amt = Math.max(0, Math.min(Math.floor(c.acc), Math.floor(fLiq(f) - f.pre - f.mBud)));
+    if (amt > 0) { fPay(f, amt); c.cash += amt; c.earned += amt; c.lastPay = amt; c.lastPayDay = S.day; c.pays.push([S.day, amt, c.accH]); if (c.pays.length > 4) c.pays.shift(); addInc(c, amt); }
+  }
+  c.acc = 0; c.accH = 0; c.disc = 1;
+}
+// Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
+function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
+// Undercutting (see UC_*). Each day, after hiring, everyone still out of work UC_IDLE+ days offers themselves to the
+// business that would pay them most at their discount, among those with someone they could replace. The business counts
+// the offer (f.bids, a reason to cut its rate) and takes it if it costs at least UC_GAIN less per unit of output than its
+// worst-value worker: that worker is let go (paid for the days worked), the bidder hired at the discount (c.disc).
+// Only cost per unit of output counts, so a less productive bidder can replace a more productive worker.
+// Returns the swaps made [{f, hired, fired}].
+function undercutDay() {
+  const crew = S.firms.map(() => []), done = new Set(), swaps = [];
+  for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
+  const bidders = S.cit.filter(c => c.job < 0 && inWorkforce(c) && c.idleDays >= UC_IDLE).sort((a, b) => b.idleDays - a.idleDays || a.id - b.id);
+  for (const c of bidders) {
+    const disc = ucDisc(c.idleDays);
+    let best = null;
+    for (const f of S.firms) {
+      if (f.closed || !(f.hr > 0) || done.has(f.id)) continue;
+      const pr = prodRel(c, f.g);
+      const outs = crew[f.id].filter(w => w.id !== f.founder && S.day - w.jobSince >= UC_TENURE);
+      if (!outs.length) continue;
+      const worst = outs.reduce((x, w) => { const vx = f.hr * x.disc, vw = f.hr * w.disc; return vw > vx + 1e-9 || (Math.abs(vw - vx) <= 1e-9 && (prodRel(w, f.g) < prodRel(x, f.g) || (prodRel(w, f.g) === prodRel(x, f.g) && w.id < x.id))) ? w : x; });
+      const pay = f.hr * pr * disc;
+      if (!best || pay > best.pay) best = { f, pay, worst };
+    }
+    if (!best) continue;
+    const { f, worst } = best;
+    f.bids++;
+    if (f.hr * disc > (1 - UC_GAIN) * f.hr * worst.disc + 1e-9) continue;   // not cheap enough per unit of output
+    layOff(worst, f); f.fired++; S.undercuts = (S.undercuts || 0) + 1;
+    crew[f.id] = crew[f.id].filter(w => w !== worst);
+    c.job = f.id; c.jobSince = S.day; c.disc = disc; c.offerSince = S.day;
+    c.postAt = f.hr * prodRel(c, f.g) * disc * HOURS_WEEK; c.offerAt = offerValue(c, f, c.postAt);
+    crew[f.id].push(c); done.add(f.id); swaps.push({ f, hired: c, fired: worst });
+  }
+  for (const c of S.cit) if (c.job >= 0 && c.disc < 1 && S.day - c.jobSince >= UC_YEARS * 365) c.disc = 1;
+  return swaps;
+}
+// Output a business doesn't need (see "Pricing"): let go of enough workers to bring output (made a day) down to the
+// target (units a day), least productive first (the founder last), at most LAYOFF_WEEK of the staff (at least one), never
+// the last one. Returns those let go.
+function profitLayoffs(f, target, made) {
+  const staff = S.cit.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
+  const total = staff.reduce((a, c) => a + prodRel(c, f.g), 0), cap = Math.max(1, Math.floor(staff.length * LAYOFF_WEEK)), out = [];
+  let left = total;
+  for (const c of staff) {
+    if (out.length >= cap || staff.length - out.length <= 1 || c.id === f.founder) break;
+    if (!(made * (left - prodRel(c, f.g)) / total >= target - 1e-9)) break;   // still makes the target without them
+    out.push(c); left -= prodRel(c, f.g);
+  }
+  for (const c of out) { layOff(c, f); f.pxLaid++; }
+  return out;
+}
+// Output a business makes a day per worker-unit: its industry's output per unit × its technology × capital × (1 − research).
+const outPer = f => IND[f.g].per * f.tech * (f.kx || 1) * (1 - f.rs);
+// Pay for one unit of output at its hourly rate, in cents (the same for every worker: pay and output both scale with
+// productivity), with its capital multiplier averaged over about a month (f.kxs; today's swings with each hire or layoff),
+// and the marginal cost of a unit: that ÷ labour's share of output (more output also needs more buildings and machines).
+const unitPay = (f, hr = f.hr) => { const x = IND[f.g].per * f.tech * (f.kxs || f.kx || 1) * (1 - f.rs); return x > 0 ? hr * HOURS_DAY * seasoned(f.g) / x : Infinity; };
+const margCost = (f, hr = costHr(f)) => unitPay(f, hr) / (1 - IND[f.g].aB - IND[f.g].aM);
+// The hourly rate a business counts its labour at: its own (its real wages). Its rate answers only to the job market
+// (see "Hourly rates"), never to its losses, so a loss can't cut pay, then cost, then price, and spiral down.
+const costHr = f => f.hr;
+// The average weekly wage today (cents), weighted by headcount.
+function avgWageNow() {
+  const n = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0) n[c.job]++;
+  let s = 0, k = 0; for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { s += f.weeklyWage * n[f.id]; k += n[f.id]; }
+  return k ? s / k : 0;
+}
+// Would-be founders for a startup drawn by high profits: anyone in the workforce not running their own business, the
+// longest low-paid first, then the lowest paid (see "7. Startups"); the first k.
+function founderPool(k = ENTRY_POOL) {
+  const pay = c => c.job < 0 ? 0 : S.firms[c.job].weeklyWage || 0;
+  return S.cit.filter(c => inWorkforce(c) && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.lowDays - a.lowDays || pay(a) - pay(b) || a.id - b.id).slice(0, k);
+}
+// Interest paid over `days` on a business loan of `loan` cents at rate % a year, repaid over BL_MONTHS.
+function loanInterest(loan, rate, days) {
+  if (!(loan > 0)) return 0;
+  const pay = annuity(loan, rate, BL_MONTHS); let bal = loan, x = 0;
+  for (let m = 0; m < Math.min(BL_MONTHS, Math.round(days / 30)) && bal > 0; m++) { const i = bal * rate / 1200; x += i; bal -= pay - i; }
+  return x;
+}
+// How a would-be founder sizes up industry g (see "Pricing" and "7. Startups"), from its businesses' prices, costs and
+// sales. n open businesses sell Q units a day (~30-day averages) at an average price pRef, and customers respond to price
+// with elasticity e (the businesses' own estimates, sales-weighted). A newcomer prices UNDERCUT under the cheapest price
+// and expects an equal share of what the town would buy at its price, at that price, for ENTRY_YEARS: qE(p) =
+// Q × (p / pRef)^e / (n + 1) (the price factor at most ×10 either way). Its marginal cost mcE (cents a
+// unit) is the businesses' own (output-weighted) at the industry's going hourly rate, which it would pay; it pays at
+// least one full-time worker (its founder) however little it sells (per = a worker's output a day), so a small market
+// is a barrier of its own. need = the startup cost + interest over ENTRY_YEARS on a loan of all but BL_DOWN of it.
+// gainAt(p) = what it would earn over ENTRY_YEARS, net of need, if the cheapest price were p; profitH = that at today's
+// cheapest price, + need; pLim = the lowest price at which gainAt turns positive (the entry price, dollars; Infinity if
+// none up to ~10,000× its cost). canFund() = someone in the workforce (not running a business of their own) could pay
+// for it today: own money, plus a bank loan if a bank would lend (vaults, down payment, repayments against what a worker
+// there earns). null for builders, banks and an industry with nobody selling.
+let EV_FUND = null;   // canFund() answers, cached for the day
+// The startup track record (see DECISIONS, "Fixed money stock"). Each startup's founder wrote down what it would earn a
+// month (f.ev0, entryView's estimate); when it closes or turns ENTRY_YEARS old, what it actually earned over those years
+// (sales less wages ÷ labour's share, the same costs the estimate counts, nothing after it closed) is compared with that,
+// each ratio between SU_LO and SU_HI. Would-be founders (and the banks judging them, and incumbents weighing the threat)
+// scale the estimate by the average ratio, shrunk toward 1 (their own unchecked optimism) as if SU_PRIOR startups had
+// earned what was expected. Before any record: 1.
+const SU_PRIOR = 10, SU_LO = -1, SU_HI = 2;
+const suTrack = () => { const t = S.su; return t ? (t.sum + SU_PRIOR) / (t.n + SU_PRIOR) : 1; };
+function suRecordDay() {
+  for (const f of S.firms) {
+    if (f.ev0 == null || f.suDone || (!f.closed && S.day - f.founded < ENTRY_YEARS * 365)) continue;
+    f.suDone = true;
+    const real = (f.totalSales - (f.suW || 0) / (1 - IND[f.g].aB - IND[f.g].aM)) / (ENTRY_YEARS * 12);
+    const t = S.su || (S.su = { n: 0, sum: 0, real: 0, exp: 0 });
+    t.n++; t.real += real; t.exp += f.ev0; t.sum += f.ev0 > 0 ? Math.min(SU_HI, Math.max(SU_LO, real / f.ev0)) : SU_LO;
+  }
+}
+function entryView(g) {
+  if (IND[g].shop === false || g === BANK) return null;
+  const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
+  if (!fs.length) return null;
+  const n = all.length, Q = fs.reduce((a, f) => a + f.qd, 0), hr = avgHr(g) || avgHr() || 0;
+  const made = fs.reduce((a, f) => a + f.made, 0), mcE = fs.reduce((a, f) => a + margCost(f, hr) * f.made, 0) / made;
+  const nW = S.cit.reduce((a, c) => a + (c.job >= 0 && fs.includes(S.firms[c.job])), 0), per = made / Math.max(1, nW);
+  const wq = fs.map(f => Math.max(f.qd, 1e-9)), wt = wq.reduce((a, b) => a + b, 0);
+  const pRef = fs.reduce((a, f, i) => a + f.price * wq[i], 0) / wt, e = fs.reduce((a, f, i) => a + (f.px ? f.px.e : PX_E0) * wq[i], 0) / wt;
+  const pMin = Math.min(...fs.map(f => f.price)), avgWage = avgWageNow(), cost = Math.round(IND[g].capWk * avgWage * params.startCostX);
+  // Its premises (see spaceOptions): the cheapest it could have; a lot bought or a building bought is part of what it
+  // pays up front, a lease's rent a running cost over the horizon. No space to be had: nobody can open.
+  const sp = spaceOptions(g, cost)[0], H = ENTRY_YEARS * 365, full = sp ? sp.cost : Infinity;
+  const need = full + loanInterest((1 - BL_DOWN) * full, bizRate(g), H) + (sp && sp.kind === "lease" ? sp.month * 12 / 365 * (H - 30) : 0);
+  const qE = p => Q * Math.min(10, Math.max(0.1, Math.pow(p / pRef, e))) / (n + 1);   // p: its own price, dollars
+  const kSu = suTrack();                                              // how past startups did against what their founders expected
+  const rawAt = p => { const q = qE(UNDERCUT * p); return (q * UNDERCUT * p * 100 - Math.max(q, per) * mcE) * H; };   // before the track record
+  const gainAt = p => kSu * rawAt(p) - need;
+  let pLim = Infinity, lo = mcE / 100 / UNDERCUT;
+  if (Q > 0 && mcE > 0) for (let k = 0, p = lo; k < 200; k++, lo = p, p *= 1.05) if (gainAt(p) >= 0) {
+    let a = lo, b = p; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; }
+    pLim = b; break;
+  }
+  return { g, n, Q, qE: qE(UNDERCUT * pMin), e, per, mcE, pMin, cost, need, profitH: kSu * rawAt(pMin), rawH: rawAt(pMin), pLim, gainAt,
+    canFund() {
+      if (!EV_FUND || EV_FUND.S !== S || EV_FUND.day !== S.day) EV_FUND = { S, day: S.day, v: {} };
+      if (EV_FUND.v[g] == null) { const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30); let ok = false;
+        const books = bookMap();
+        for (const c of founderPool(Infinity)) { const t = startupTerms(c, g, avgWage, essDay, books); if (!t) break; if (t.ok) { ok = true; break; } }
+        EV_FUND.v[g] = ok; }
+      return EV_FUND.v[g];
+    } };
+}
+// The threat of entry over ENTRY_YEARS (see "Pricing"): the chance a newcomer opens if the industry's cheapest price is
+// above the entry price, from the real barriers.
+function entryThreat(v) {
+  if (!v || !params.startupDays || v.n >= MAX_FIRMS || !openFirms(B).length || !openFirms(MFG).length) return 0;
+  return v.canFund() ? 1 : ENTRY_P_LATER;
+}
+// The weekly price decision (see "Pricing"). staff: its workers today. Sets f.price (posted), f.px (what it has learned)
+// and f.yT (output it wants, units a day); may lay off. Returns the decision for the record.
+function priceWeek(f, staff) {
+  const w = f.pw, P = params; f.pw = { q: 0, d: 0, out: 0, s: 0 };
+  if (!w || w.d < 7) return null;                                     // not a full week of selling (just opened, or closed for repairs)
+  const h = f.px || (f.px = { e: PX_E0, sxy: 0, sxx: 0, lp: null, lq: null, pc: f.price, k: f.id % PX_WEEKS, hist: [] }), Q = w.q, p = f.price;
+  // Sold out on PX_OUT+ days while a rival still had stock (nobody was turned away): it doesn't see how many more it
+  // could have sold, so it doesn't learn from this week (or the next, which it would be compared with).
+  const cut = w.out >= PX_OUT && w.s === 0;
+  // 1. Learn: this week's change in units wanted against the change in its price.
+  if (!cut && h.lp != null && (Q > 0 || h.lq > 0)) {
+    const dp = Math.log(p / h.lp), dq = Math.log((Q + 1) / (h.lq + 1));
+    h.sxy = PX_KEEP * h.sxy + dp * dq; h.sxx = PX_KEEP * h.sxx + dp * dp;
+  }
+  h.e = Math.min(0, Math.max(-PX_EMAX, (h.sxy + PX_PRIOR * PX_E0) / (h.sxx + PX_PRIOR)));
+  h.lp = cut ? null : p; h.lq = Q;
+  h.hist.push([p, Q / w.d]); if (h.hist.length > PX_WEEKS) h.hist.shift();
+  // Units wanted a day at its chosen price: the last weeks' average, each moved to that price at its elasticity.
+  const qAt = pc => h.hist.reduce((a, [pi, qi]) => a + qi * Math.min(PX_QMAX, Math.max(1 / PX_QMAX, Math.pow(pc / pi, h.e))), 0) / h.hist.length;
+  const goods = IND[f.g].spoil < 1, qc = qAt(h.pc);
+  // Output it wants (units a day) when it expects to sell q a day. Goods that keep: q plus the gap to STOCK_NORM of a day's
+  // sales in stock, closed over RD_DAYS (less than q while it has too much stock). A service can't stock up, so it keeps
+  // capacity for a busy day: a standard deviation of daily sales above the average (sd), at most PX_BUSY of it.
+  const sd = Math.sqrt(f.qv), busy = q => q + Math.min(PX_BUSY * q, sd * (qc > 0 ? q / qc : 1));
+  const target = q => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock) / RD_DAYS : busy(q));
+  // 2. Marginal cost, with stock on hand counted as cheap. A service down to its last worker who makes more than it sells
+  //    can't shed that capacity: it counts only the share it sells.
+  const mc0 = margCost(f); let mc = mc0;
+  if (goods) { const x = Math.max(0, f.stock - STOCK_NORM * qc) / Math.max(qc, 0.01); mc *= Math.pow(1 - IND[f.g].spoil, x); }
+  else if (staff.length === 1 && f.made > qc && f.made > 0) mc *= qc / f.made;
+  // 3. Price for the most profit, within a step of last week's choice.
+  const step = 1 + P.priceWeek / 100, el = -h.e, full = Q <= 0 ? Math.max(mc / 100, h.pc / step) : el > PX_ELASTIC ? mc / 100 * el / (el - 1) : h.pc * step;
+  //    Unless that would draw a newcomer in (see "Pricing": the entry price, the threat of entry, ENTRY_YEARS): then it
+  //    compares limit pricing (just under the entry price) with the full price and the chance of a rival, and takes
+  //    whichever earns more over the horizon.
+  let want = full, lim = null, threat = null, mode = "full";
+  const ev = entryView(f.g);
+  if (ev && isFinite(ev.pLim)) {
+    lim = PX_LIMIT * ev.pLim / (1 + PX_TEST);
+    const others = openFirms(f.g).filter(x => x !== f && !x.vacant && x.made > 0);
+    if (full > lim && others.every(x => x.price > ev.pLim)) {         // its own price decides whether a newcomer comes
+      threat = entryThreat(ev);
+      const Hd = ENTRY_YEARS * 365, T = Math.min(Hd, ENTRY_LAG), pi = p => qAt(p) * (p * 100 - mc);
+      const eFull = pi(full) * ((1 - threat) * Hd + threat * T) + threat * pi(lim) * ev.n / (ev.n + 1) * (Hd - T), eLim = pi(lim) * Hd;
+      if (eLim >= eFull) { want = lim; mode = "limit"; }
+    }
+  }
+  const pc = Math.max(0.01, Math.min(h.pc * step, Math.max(h.pc / step, want)));
+  // 4. Output to match: what it expects to sell at the new price (it hires toward it daily). Selling out to rivals'
+  //    customers, while its price is over its cost, it wants PX_GROW more than it makes now, to find out how much it could sell.
+  const q1 = qAt(pc);
+  f.yT = cut && p * 100 > mc ? Math.max(target(q1), f.made * PX_GROW) : target(q1);
+  // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
+  //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
+  //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.
+  const need = (goods ? q1 : busy(q1)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
+  h.ex = staff.length > 1 && f.made > need ? (h.ex || 0) + 1 : 0;
+  const out = h.ex >= PX_EXCESS ? profitLayoffs(f, need, f.made) : [];
+  //    Workers to hire this week (filled day by day, see "6. Job market"): enough, at its output per worker, to make f.yT.
+  const left = staff.length - out.length, per = staff.length && f.made > 0 ? f.made / staff.length : 0;
+  f.hireN = !left ? 1 : per > 0 ? Math.max(0, Math.ceil((f.yT - per * left) / per - 1e-9)) : 0;
+  h.pc = pc; h.k++;
+  f.price = Math.min(1e6, Math.max(0.01, pc * (1 + PX_TEST * ((h.k >> 1) % 2 ? -1 : 1))));   // two weeks above, two below
+  return (f.pxLast = { day: S.day, p, pc, want, full, lim, threat, mode, mc, mc0, e: h.e, inel: el <= PX_ELASTIC, Q, laid: out.length, yT: f.yT });
+}
+function newCitizen(i, name, job, cash) {
+  return { id: i + 1, name, job, cash, taste: null, want: null,
+    earned: 0, spent: 0, lastPay: null, classes: 0, switches: 0, divs: 0, lastDiv: null, hold: [], turnedDown: 0, laidOff: 0, idleDays: 0,
+    lowDays: 0, founded: 0, raiseBlock: 0, dep: 0, bk: BANK, debtBk: BANK, debt: 0, debtInt: 0, rentDebt: 0, rentTo: [], rentClaim: 0, debtSince: 0, debtLow: 0, debtLowDay: 0, debtBiz: 0, bizDefAmt: 0, bkUntil: 0, bks: 0, home: -1, rentPaid: 0, rentIn: 0, incRing: new Array(INC_DAYS).fill(START_INC), inc: START_INC * INC_DAYS,
+    exp: IND.map(() => 0), lastG: Math.max(0, job), jobSince: job >= 0 ? -365 - (i * 37) % 365 : -1, loy: baseLoyalty(i + 1), pays: [], talent: 1, cashHist: [cash], log: [],
+    born: 0, par: -1, with: -1, dead: false, retired: false, pens: [], ra: 0, disc: 1, acc: 0, accH: 0 };          // born: day of birth; par: parent's index; with: index of whoever's home they live in (-1 = their own)
+}
+const randName = (rng, names) => { let name; do { name = FIRST[Math.floor(rng() * FIRST.length)] + " " + String.fromCharCode(65 + Math.floor(rng() * 26)) + "."; } while (names.has(name)); names.add(name); return name; };
+// Innate talent: lognormal, median 1, so a few people are far better than the rest.
+const randTalent = rng => Math.min(3, Math.max(0.35, Math.exp(TALENT_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng()))));
+
+// Starting ages: drawn (stratified) from the stable population, births growing GROWTH0 a year at today's death rates, so
+// the age mix is already the long-run one (~27% children, ~17% 65+). Returns each person's birth day (day 0 = today).
+function startAges(rng, n) {
+  const step = 0.1, cdf = []; let l = 1, t = 0;
+  for (let a = 0; a < 110; a += step) { t += Math.exp(-GROWTH0 * a) * l * step; cdf.push([a, t]); l *= Math.exp(-(MORT_M + MORT_A * Math.exp(MORT_B * a)) * step); }
+  const out = [];
+  for (let i = 0; i < n; i++) { const u = (i + rng()) / n * t; const k = cdf.findIndex(x => x[1] >= u); out.push(-Math.floor((cdf[Math.max(0, k)][0] + rng() * step) * 365)); }
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+// Families for a starting town: every child gets a parent FERT_LO-FERT_HI years older (spread out, so few have more than
+// 2-3), 80% of adults have a living parent when someone the right age exists, and half of 18-21-year-olds still live at home.
+function startFamilies(cit, rng) {
+  const yrs = c => -c.born / 365, kids = cit.map(() => 0);
+  for (const c of cit.slice().sort((a, b) => b.born - a.born || a.id - b.id)) {
+    const minor = yrs(c) < ADULT;
+    if (!minor && rng() >= 0.8) continue;
+    const cands = cit.filter(p => p !== c && yrs(p) - yrs(c) >= FERT_LO && yrs(p) - yrs(c) < FERT_HI);
+    if (!cands.length) continue;
+    const w = cands.map(p => 1 / Math.pow(1 + kids[p.id - 1], 2)), tw = w.reduce((x, y) => x + y, 0);
+    let u = rng() * tw, k = 0; while (k < cands.length - 1 && (u -= w[k]) > 0) k++;
+    const p = cands[k]; c.par = p.id - 1; kids[p.id - 1]++;
+  }
+  for (const c of cit) if (c.par >= 0 && (yrs(c) < ADULT || (yrs(c) < 22 && rng() < 0.5))) c.with = c.par;
+  for (const c of cit) if (c.with >= 0 && yrs(c) >= ADULT && cit[c.with].with >= 0 && yrs(cit[c.with]) >= ADULT) c.with = -1;   // grown children at home only with a parent who has their own home
+}
+const isHead = c => !c.dead && c.with < 0 && !isMinor(c);
+function coldStart(seed) {
+  const rng = mulberry32(seed);
+  const startCents = params.startCash * 100;
+  const names = new Set(); const cit = [];
+  // Ages, families; working-age adults get jobs, 65+ are retired.
+  const born = startAges(rng, N_CIT), yrs = born.map(b => -b / 365);
+  const workIdx = [], consumers = yrs.reduce((a, y) => a + (y < ADULT ? CHILD_NEED : 1), 0);
+  yrs.forEach((y, i) => { if (y >= ADULT && y < RETIRE) workIdx.push(i); });
+  const NW = workIdx.length;
+  // Starting jobs in proportion to the work each industry needs: daily demand (want growth
+  // / relief per purchase, for everyone, children at CHILD_NEED) / output per worker. Every industry gets at least one.
+  // Construction, Home repair and Banking get set numbers; shopped goods share the rest.
+  const nHouse = Math.round(N_HOUSE / 100 * yrs.filter(y => y >= ADULT).length * 0.95);
+  const fixed = { [B]: 3, [REP]: Math.max(1, Math.round(nHouse * 12 / 365 / IND[REP].per / startEff(REP))), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
+  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? params.sick / 100 * 80 : 0)) / RELIEF * consumers / g.per / startEff(k)), needSum = need.reduce((a, b) => a + b, 0);
+  const slots = need.map((n, k) => fixed[k] != null ? fixed[k] : Math.max(1, Math.round(n / needSum * (NW - nFixed))));
+  while (slots.reduce((a, b) => a + b, 0) > NW) slots[slots.indexOf(Math.max(...slots))]--;   // trim/pad the biggest
+  while (slots.reduce((a, b) => a + b, 0) < NW) slots[slots.indexOf(Math.max(...slots))]++;
+  const jobs = []; slots.forEach((n, g) => { for (let k = 0; k < n; k++) jobs.push(g); });
+  for (let i = jobs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [jobs[i], jobs[j]] = [jobs[j], jobs[i]]; }
+  const jobOf = new Array(N_CIT).fill(-1); workIdx.forEach((i, k) => { jobOf[i] = jobs[k]; });
+  const nAdult = yrs.filter(y => y >= ADULT).length;
+  for (let i = 0; i < N_CIT; i++) {
+    const adult = yrs[i] >= ADULT, c = newCitizen(i, randName(rng, names), jobOf[i], 0);
+    c.born = born[i]; if (yrs[i] >= RETIRE) { c.retired = true; c.retiredDay = 0; }
+    c.taste = IND.map(() => 0.5 + rng());
+    c.want = IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50);
+    c.talent = randTalent(rng);
+    if (!adult) { c.incRing.fill(0); c.inc = 0; c.classes = Math.round(yrs[i] * 20 * rng()); }
+    cit.push(c);
+    if (jobOf[i] >= 0) c.exp[jobOf[i]] = Math.floor(rng() * Math.min(3651, (yrs[i] - ADULT) * 365 + 1));   // 0-10 years in their starting industry
+  }
+  // Equal cash for every adult (children have none): all money = N_CIT × Starting cash.
+  const adults = cit.filter(c => -c.born / 365 >= ADULT), each = Math.floor(startCents * N_CIT / nAdult);
+  adults.forEach((c, k) => { c.cash = each + (k < startCents * N_CIT - each * nAdult ? 1 : 0); c.cashHist = [c.cash]; });
+  S = makeState(seed, rng, cit, startCents * N_CIT, { price: IND[B].price * 100, rent: START_RENT });
+  initLots(seed); S.mkt.bld = S.mkt.bld0 = BLD_SHARE0 * S.mkt.price;
+  S.names = names;
+  startFamilies(cit, rng);
+  // One founding business per industry (business i = industry i at the start).
+  IND.forEach((g, gi) => addFirm(newFirm(gi, `${g.ind} Co.`, g.price, null, 0)));
+  // Ownership: each founding business's SHARES shares go to a few random adults, in random
+  // stakes (at least one share each). Everyone gets an equal stake when every adult owns.
+  const aIdx = adults.map(c => c.id - 1), nOwn = Math.min(aIdx.length, params.owners);
+  S.firms.forEach((f, fi) => {
+    const who = shuffledOrder(aIdx.length, rng).slice(0, nOwn).map(k => aIdx[k]);
+    const wts = who.map(() => nOwn === aIdx.length ? 1 : 0.3 + rng());
+    const wsum = wts.reduce((a, b) => a + b, 0);
+    const sh = wts.map(w => 1 + Math.floor((SHARES - nOwn) * w / wsum));
+    for (let r = 0, left = SHARES - sh.reduce((a, b) => a + b, 0); left > 0; r++, left--) sh[r % nOwn]++;
+    f.owners = who.map((ci, k) => ({ ci, shares: sh[k] })).sort((a, b) => b.shares - a.shares);
+    for (const o of f.owners) cit[o.ci].hold.push({ f: fi, shares: o.shares });
+  });
+  // Opening share prices: what a year of the owners' cut of each business's expected sales is worth.
+  slots.forEach((n, g) => { S.firms[g].revEma = n * startEff(g) * IND[g].per * IND[g].price * 100; });
+  seedCapital();
+  placeBizDay0();                                                      // businesses on the central lots (the town grew around its shops)
+  // Homes (about 1.04 per household): each goes to one random household head, the way business stakes do, so some own
+  // several and some none. Owners live in one of theirs and rent out the rest; everyone else rents.
+  const heads = cit.filter(c => c.with < 0 && -c.born / 365 >= ADULT).map(c => c.id - 1);
+  const lr = mulberry32((seed * 2654435761) ^ 0x1a2dbeef);            // land draws: their own stream
+  const lots = shuffledOrder(MAP_W * MAP_H, rng).map(i => [i, S.lots[i].w * (0.5 + lr())]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]).filter(i => !S.lots[i].biz);   // the town grew out from its centre
+  for (let i = 0; i < nHouse; i++) {
+    const h = newHouse(lots[i], 55 + rng() * 45, 0, 1 + mixDraw(BED_MIX, lr()), mixDraw(QUAL_MIX, lr()));
+    h.ownerC = heads[Math.floor(rng() * heads.length)];
+    S.houses.push(h);
+  }
+  calibrateLand(S.mkt.price);
+  for (const h of S.houses) { const c = cit[h.ownerC]; if (c.home < 0) { c.home = h.id; h.occ = h.ownerC; } }
+  const renters = shuffledOrder(heads.length, rng).map(k => heads[k]).filter(i => cit[i].home < 0);
+  for (const h of S.houses) if (h.occ < 0 && renters.length) {
+    const ci = renters.pop(); h.occ = ci; cit[ci].home = h.id;
+    h.rent = Math.round(START_RENT * rentF(h)); h.due = 1 + Math.floor(rng() * LEASE_DAYS);
+  }
+  for (const h of S.houses) if (h.occ < 0) { h.rentAsk = Math.round(START_RENT * rentF(h)); h.vacantSince = 0; }
+  tenureDay0(seed, heads);
+  slots.forEach((n, g) => { const f = S.firms[g]; f.sp = Math.max(1, Math.round(fundPS(f))); });   // opening share prices (their land and buildings count)
+}
+
+/* ---- Houses, rent, sales, mortgages and savings ---- */
+function newHouse(lot, cond, day, bed = 2, q = 1) {
+  if (S.lots) { const L = S.lots[lot]; L.had = true; L.own = -1; L.ord = false; }
+  return { id: S.houses.length, lot, x: lot % MAP_W, y: Math.floor(lot / MAP_W), cond, built: day, ownerC: -1, ownerF: -1, occ: -1, bed, q,
+    rent: 0, owed: 0, due: 0, rentAsk: 0, vacantSince: day, sale: null, loan: null, lastSale: null, lastSaleDay: null, gone: false };
+}
+const mixDraw = (mix, u) => { let k = 0, t = mix[0]; while (u >= t && k < mix.length - 1) t += mix[++k]; return k; };   // index for a uniform draw u
+const condF = h => 0.5 + 0.5 * h.cond / 100;                           // the old value-by-condition curve: only used to calibrate day 0
+const rentFloor = () => Math.round(indPrice(REP) * 100 * 1.5);         // landlords won't rent below about 1.5 repair visits a month
+/* ---- Land and location ----
+   Lots: S.lots[lot] = { w: location weight (mean 1), own: citizen holding it empty (-1: none, i.e. the builders' land),
+   ord: a rebuild is on order, paid: what a builder paid for it, had: a home has stood there }. The town centre (where the
+   shops and offices are) is the middle of the map. Weight = e^(LOC_K × closeness + LOC_NB × neighbourhood), closeness 1 at
+   the centre and 0 at the far corners, neighbourhood a smooth random field in -1..1 (its own random stream). */
+const TOWN_CX = (MAP_W - 1) / 2, TOWN_CY = (MAP_H - 1) / 2;
+const lotDist = lot => Math.hypot(lot % MAP_W - TOWN_CX, (Math.floor(lot / MAP_W) - TOWN_CY) * 1.5) / Math.hypot(TOWN_CX, TOWN_CY * 1.5);   // 0 centre, 1 far corner
+function initLots(seed) {
+  const r = mulberry32((seed * 3266489917) ^ 0x1a2d1a2d), n = MAP_W * MAP_H, bumps = [];
+  for (let k = 0; k < 6; k++) bumps.push({ x: r() * MAP_W, y: r() * MAP_H, s: 2 + 2 * r(), a: r() < 0.5 ? -1 : 1 });
+  const nb = []; for (let i = 0; i < n; i++) { const x = i % MAP_W, y = Math.floor(i / MAP_W); nb.push(bumps.reduce((t, b) => t + b.a * Math.exp(-((x - b.x) ** 2 + (y - b.y) ** 2) / (2 * b.s * b.s)), 0)); }
+  const m = Math.max(1e-9, ...nb.map(Math.abs)), raw = nb.map((v, i) => Math.exp(LOC_K * (1 - lotDist(i)) + LOC_NB * v / m)), mean = raw.reduce((a, b) => a + b, 0) / n;
+  S.lots = raw.map(v => ({ w: v / mean, own: -1, ord: false, paid: 0, had: false }));
+  S.lotWt = S.lots.map(L => L.w); S.hq = []; S.permitLog = []; S.lotSales = 0; S.rebuilds = 0; S.permitWaits = 0;
+}
+function setGrad(g) {                                                  // location weights ^ g, rescaled to mean 1 over all lots
+  const raw = S.lots.map(L => Math.pow(L.w, g)), mean = raw.reduce((a, b) => a + b, 0) / raw.length;
+  S.mkt.grad = g; S.lotWt = raw.map(v => v / mean);
+}
+const homeUnits = h => BED_UNITS[h.bed - 1] * QUAL_UNITS[h.q];          // builder output it takes (a standard 2-bedroom = 1)
+const lotLand = lot => S.mkt.land * S.lotWt[lot];                      // cents
+const landOf = h => lotLand(h.lot);
+const bldOf = h => S.mkt.bld * homeUnits(h) * (BLD_FLOOR + (1 - BLD_FLOOR) * Math.max(0, h.cond) / 100);
+const houseValue = h => landOf(h) + bldOf(h);                          // cents
+const rentF = h => houseValue(h) / S.mkt.price;                        // rent scales with value: vs a new standard home on a lot of average location
+const lotsLand = c => { let v = 0; S.lots.forEach((L, i) => { if (L.own === c.id - 1) v += lotLand(i); }); return v; };   // empty lots they hold
+// Day 0: building cost = BLD_SHARE0 of P0 (the old home price); the land price is set so the average home is worth what
+// it was before (P0 × its old condition curve), so the starting price level doesn't move.
+function calibrateLand(P0) {
+  const m = S.mkt, hs = S.houses, n = hs.length || 1;
+  m.bld = m.bld0 = BLD_SHARE0 * P0; m.land = 1; setGrad(1);
+  const target = hs.reduce((a, h) => a + P0 * condF(h), 0) / n, bAvg = hs.reduce((a, h) => a + bldOf(h), 0) / n, wAvg = hs.reduce((a, h) => a + S.lotWt[h.lot], 0) / n;
+  m.land = Math.max(LAND_MIN * m.bld, (target - bAvg) / wAvg); m.price = Math.round(m.land + m.bld); m.share0 = m.land / (m.land + m.bld);
+}
+// Daily: the building cost drifts (over ~BLD_DAYS) toward its day-0 cost × the consumer price index (materials and labour
+// cost what everything else costs), and the land price moves in step (sales then move land against building); the scarcer land is (land's share of a standard home vs day 0), the steeper the
+// location premium.
+function landDay() {
+  const m = S.mkt, cpi = S.hist.cpi.length && S.hist.cpi.at(-1) > 0 ? S.hist.cpi.at(-1) : 100;
+  const b0 = m.bld; m.bld += (m.bld0 * cpi / 100 - m.bld) / BLD_DAYS;
+  m.land = Math.max(m.land * m.bld / b0, LAND_MIN * m.bld);             // land is a real asset: its price moves with the general price level too (between sales)
+  const g = Math.min(GRAD_HI, Math.max(GRAD_LO, Math.sqrt(m.land / (m.land + m.bld) / m.share0)));
+  if (Math.abs(g - m.grad) > 0.005) setGrad(g);
+  m.price = Math.round(m.land + m.bld);
+}
+// A sale moves the land price LAND_W toward what the buyer paid for the land: price − the building, per unit of location
+// (kept within 0.3-3× of today's land price, so one fire sale or bidding war can't swing it).
+function landSale(h, price) {
+  const m = S.mkt, res = (price - bldOf(h)) / S.lotWt[h.lot];
+  m.land = Math.max(LAND_MIN * m.bld, (1 - LAND_W) * m.land + LAND_W * Math.min(3 * m.land, Math.max(0.3 * m.land, res)));
+  m.price = Math.round(m.land + m.bld);
+}
+// Bedrooms a household needs: one for the head, one for each other adult living with them, one per two children.
+function bedsNeeded(c) {
+  const ci = c.id - 1; let kids = 0, adults = 0;
+  for (const x of S.live) if (x !== c && (x.with === ci || (x.par === ci && isMinor(x) && x.with < 0))) { if (isMinor(x)) kids++; else adults++; }
+  return Math.min(4, 1 + adults + Math.ceil(kids / 2));
+}
+// Choosing a home. Renting: the cheapest empty home with enough bedrooms they can pay for, else the cheapest they can.
+// Buying to live in: homes with enough bedrooms first, then empty ones, then the best deal (asking price ÷ value).
+const rentalFor = (vac, max, nb) => vac.find(h => h.occ < 0 && h.rentAsk <= max && h.bed >= nb) || vac.find(h => h.occ < 0 && h.rentAsk <= max);
+const buyOrder = (listings, nb) => listings.slice().sort((a, b) => (a.bed < nb) - (b.bed < nb) || (a.occ >= 0) - (b.occ >= 0) || a.sale.ask / houseValue(a) - b.sale.ask / houseValue(b) || a.sale.ask - b.sale.ask);
+// Permits: homes put up for sale on any lot count (an owner rebuilding their own destroyed home doesn't).
+const permitsUsed = () => { while (S.permitLog.length && S.permitLog[0] <= S.day - PERMIT_DAYS) S.permitLog.shift(); return S.permitLog.length; };
+const permitOk = () => !(params.permits > 0) || permitsUsed() < params.permits;
+// What builders put up next: the size the town is shortest of (households needing it vs homes that size), and the quality
+// shortest vs incomes (bottom 25% of household heads by income → basic, next 40% standard, next 25% good, top 10% luxury).
+function planHome() {
+  const heads = S.live.filter(c => !isMinor(c) && c.with < 0), hs = liveHouses();
+  const nd = [0, 0, 0, 0], sp = [0, 0, 0, 0], qd = [0, 0, 0, 0], qs = [0, 0, 0, 0];
+  for (const c of heads) nd[(S.bedN ? S.bedN[c.id - 1] : bedsNeeded(c)) - 1]++;
+  for (const h of hs) { sp[h.bed - 1]++; qs[h.q]++; }
+  const inc = heads.map(c => c.inc).sort((a, b) => a - b), cut = [0.25, 0.65, 0.9].map(u => inc[Math.floor(u * inc.length)] ?? 0);
+  for (const c of heads) qd[c.inc < cut[0] ? 0 : c.inc < cut[1] ? 1 : c.inc < cut[2] ? 2 : 3]++;
+  const best = (d, s) => { const D = d.reduce((a, b) => a + b, 0) || 1, T = s.reduce((a, b) => a + b, 0) || 1; let k = 0, g = -Infinity; d.forEach((x, j) => { const v = x / D - s[j] / T; if (v > g + 1e-12) { g = v; k = j; } }); return k; };
+  return { bed: best(nd, sp) + 1, q: best(qd, qs) };
+}
+// The empty lot builders build on next: one they've paid for first (so the money comes back), else the most valuable one nobody holds.
+function freeLot() {
+  // (a paid-for lot comes first only when it's worth building on: a cheap edge lot bought back from a closed business
+  // mustn't hold up homes on better land; see "Business real estate")
+  const used = new Set(liveHouses().map(h => h.lot)), key = i => (S.lots[i].paid > 0 && lotLand(i) >= DEV_MARGIN * S.mkt.bld ? 1e6 : 0) + S.lotWt[i]; let best = -1;
+  S.lots.forEach((L, i) => { if (!used.has(i) && !L.biz && L.own < 0 && !L.ord && (best < 0 || key(i) > key(best))) best = i; });
+  return best;
+}
+// A home is gone (worn out, fire, storm, quake): the land stays with its owner. A citizen owner gets to decide (lotDecide);
+// a builder's unsold home leaves the lot as builders' land.
+function lotHandover(h) {
+  const L = S.lots[h.lot]; L.ord = false;
+  if (h.ownerC >= 0 && !S.cit[h.ownerC].dead) { L.own = h.ownerC; L.bed = h.bed; L.q = h.q; L.since = S.day; } else L.own = -1;
+}
+// An owner holding an empty lot rebuilds if they can pay for the same home from cash and savings and still keep a month
+// of costs (and owe nothing): they pay the builder up front and it's built for them, no permit needed. Otherwise they sell
+// the lot at its land value to the builder with the most cash to spare; the money pays their debts first. No builder can pay: try tomorrow.
+function lotDecide(lot, essDay) {
+  const L = S.lots[lot], c = S.cit[L.own], bs = openFirms(B);
+  if (L.ord || L.own < 0 || !bs.length) return;
+  const u = BED_UNITS[L.bed - 1] * QUAL_UNITS[L.q], cost = Math.round(S.mkt.bld * u);
+  const spare = c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay * (1 + depsOf(c));
+  if (owes(c) <= 0 && spare >= cost) {
+    const f = buildingSeller();
+    if (payOut(c, cost)) { f.cash += cost; f.totalSales += cost; f.pre += cost; S.hq.push({ lot, ci: L.own, bed: L.bed, q: L.q, u, c: cost, f: f.id, day: S.day }); L.ord = true; return; }
+  }
+  const price = Math.round(lotLand(lot)), f = bs.slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
+  if (fLiq(f) - f.pre < price) return;
+  fPay(f, price); c.cash += price; L.paid += price; L.own = -1; S.lotSales++;
+  if (owes(c) > 0) collect(c, price);
+}
+const liveHouses = () => S.houses.filter(h => !h.gone);
+const mortgagePay = (amt, ratePct) => { const r = ratePct / 100 / 12; return r === 0 ? Math.ceil(amt / 360) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -360))); };
+/* ---- Banks (see DECISIONS, "Several banks") ----
+   Every business in Banking is a bank. Each has its own vault (f.res), its savers (citizens with c.bk = its id, their
+   savings c.dep), its loans (mortgages, founders' and company loans carry .bk; leftover personal debt c.debtBk), its own
+   equity (f.eq: owners' money held in its vault, which absorbs its losses first) and its own rates: f.rate on new mortgages
+   (business loans: that + the industry's premium) and f.sav on savings. Per bank, always:
+     savings D + equity eq + what it owes other banks overnight = vault res + mortgages + debt principal + founders' loans
+     + company loans + what it has lent other banks overnight.
+   All money = pocket cash + business cash + every bank's vault. Interbank loans (S.ibl: {from: lender, to: borrower, amt})
+   move vault money between banks. S.rate is the lowest mortgage rate on offer (what the tooltips and charts call "the rate"). */
+const CAP_REQ = 0.08, CAP_TARGET = 0.12, CAP_HI = 0.2, CAP_DAY0 = 0.15, BANK_RETAIN = 0.5, BANK_EQ0 = 0.02, FAIL_DISC = 0.8, LIQ_DAYS = 30,
+  SAV_STEP = 0.25, SAV_SPREAD = 1.5, SAV_LOOK = 0.1, SAV_GAP = 0.5, IB_ASK = 0.5, BANK_ENTRY_SPREAD = 3.5, BANK_GAP = 365, BANK_ENTRY_RAT = 0.9;
+const bankList = () => S.firms.filter(f => !f.closed && f.g === BANK);
+const bankOf = c => S.firms[c.bk];
+const cashAvail = c => c.cash + Math.min(c.dep, S.firms[c.bk].res);   // what they can spend today: pocket cash and the savings their bank can pay out
+const vaultTotal = () => S.firms.reduce((a, f) => a + (f.res || 0), 0);
+const firmDeps = () => S.firms.reduce((a, f) => a + (f.g !== BANK && f.dep > 0 ? f.dep : 0), 0);   // businesses' savings
+function newBankState(f, rate, sav) {
+  Object.assign(f, { res: f.res || 0, eq: 0, rate, sav, rq: { mid: rate, k: 0, order: 1, w: [0, 0], days: 0, made: 0, val: 0, lent: 0, rat: 0 }, lam: 0, bx: { bal: 0, ended: 0, loss: 0 },
+    ratM: 0, ratDay: 0, dry: 0, ibShort: 0, ibOwe: 0, wdFail: false });
+  f.price = rate;
+}
+// One bank's book. c: optional cache of loans by bank, built once (bookAll).
+function bookOf(b) {
+  let D = 0, P = 0, M = 0, BL = 0, CL = 0, owe = 0, lent = 0;
+  for (const c of S.cit) { if (c.bk === b.id) D += c.dep; if (c.debt > 0 && c.debtBk === b.id) P += c.debt - c.debtInt; }
+  for (const f of S.firms) if (f.dep > 0 && f.bk === b.id && f.g !== BANK) D += f.dep;   // business savings
+  for (const l of S.loans) if (!l.closed && l.bk === b.id) M += l.bal;
+  for (const l of S.bl) if (!l.closed && l.bk === b.id) BL += l.bal;
+  for (const l of S.cl) if (!l.closed && l.bk === b.id) CL += l.bal;
+  for (const x of S.ibl) { if (x.to === b.id) owe += x.amt; if (x.from === b.id) lent += x.amt; }
+  return { D, P, M, BL, CL, L: M + P + BL + CL, owe, lent };
+}
+const bookMap = () => new Map(bankList().map(b => [b.id, bookOf(b)]));
+// Reserves other banks could lend b overnight: everything they hold above their own requirement.
+const ibSpare = (b, books) => bankList().reduce((a, o) => a + (o === b ? 0 : Math.max(0, o.res - RESERVE * books.get(o.id).D)), 0);
+// Can bank b lend amt more today? The legal minimums, kept so a bank stays solvent and can pay withdrawals (they are not
+// what sets its rates: scarce money is priced, see b.lam): the money in its vault, equity of at least CAP_REQ of its loans
+// afterwards, and its vault (plus what other banks could lend it overnight) still at RESERVE of its savings. out: money
+// its own saver is about to take out first.
+function canLend(b, amt, books, out = 0) {
+  const k = books.get(b.id), res = b.res - out;
+  return res >= amt && b.eq >= CAP_REQ * (k.L + amt) && res - amt + ibSpare(b, books) >= RESERVE * (k.D - out);
+}
+const cheapestBank = () => bankList().sort((x, y) => x.rate - y.rate || x.id - y.id)[0];
+/* ---- Pricing each loan (see DECISIONS, "Banks price each loan") ----
+   A bank prices every loan for the borrower in front of it. Borrower q: amt (cents), n (months), Y (monthly income that
+   can carry debt: for a person their income less their dependants' basics; for a founder that plus what the business is
+   expected to earn; for a company its monthly sales), O (loan payments already owed a month), buf (savings left after the
+   down payment), hist (past record: PD_HIST_BK if bankrupt in the last 7 years, PD_HIST_DEF if ever bankrupt or defaulted
+   on a business loan), lgd (share of a default the bank would lose: the part of the loan the home or the business's
+   capital doesn't cover, times the share of defaulted personal debt it has ended up writing off, at least LGD_MIN) and
+   base (the track record: defaults per loan-year of an average borrower, mortgages town-wide or businesses in that industry).
+   Default hazard a year at rate r: base × e^(PD_K × (debt payments ÷ Y − PD_DSR0)) × hist ÷ (1 + months of payments its
+   savings cover ÷ PD_BUF); PD = 1 − e^(−hazard). A higher rate means a bigger payment, so a likelier default.
+   Expected return a year per 100 lent: s(r) = (1 − PD)·r − 100·PD·lgd. s rises with r up to a peak, then falls (the
+   extra interest is outweighed by the extra defaults). The bank offers the lowest rate at which s reaches its own rate
+   (b.rate: its profit-seeking rate for a loan that can't default, which includes what scarce money costs it, b.lam) +
+   BL_MARGIN for a business; if s never gets there, the peak rate; if even the peak doesn't beat what the money costs it
+   (its savings or overnight rate + b.lam), it refuses. The base track record is calibrated on what each loan was
+   expected to do: exposure counts each loan-year weighted by its multiplier at signing (l.m), so the base is the
+   default rate of an average borrower. */
+const PD_K = 4, PD_DSR0 = 0.3, PD_BUF = 6, PD_HIST_BK = 4, PD_HIST_DEF = 2, PD_RMAX = 60, LGD_MIN = 0.05, FORE_REC = 0.9,
+  MR_PRIOR = 0.01, MR_PW = 50, LAM_UP = 0.25, LAM_DOWN = 0.1, LAM_MAX = 30;
+const incMonth = c => c.inc / INC_DAYS * 30;
+const depBasics = c => depsOf(c) * 30 * (cents(indPrice(0)) + cents(indPrice(1)));   // a month of basics for the people they pay for
+const fundCost = b => Math.max(b.sav, b.ibOwe > 0 && S.ib ? S.ib.rate : 0);   // what a lent dollar costs it: savings, or overnight money while it borrows
+const mortBase = () => (S.mr.def + MR_PRIOR * MR_PW) / (S.mr.exp + MR_PW);
+function riskAt(q, r) {
+  const pay = annuity(q.amt, r, q.n), dsr = q.Y > 0 ? Math.min(10, (pay + q.O) / q.Y) : 10;
+  const m = Math.exp(PD_K * (dsr - PD_DSR0)) * q.hist / (1 + q.buf / Math.max(1, pay + q.O) / PD_BUF), pd = 1 - Math.exp(-q.base * m);
+  return { pd, m, pay, s: (1 - pd) * r - 100 * pd * q.lgd };
+}
+// The rate that earns the most a year from this borrower (where s peaks): a coarse scan, then a ternary search. Cached on q.
+function riskPeak(q) {
+  if (q.peak) return q.peak;
+  let best = RATE_MIN, bs = -Infinity;
+  for (let r = RATE_MIN; r <= PD_RMAX; r += 2) { const s = riskAt(q, r).s; if (s > bs) { bs = s; best = r; } }
+  let a = Math.max(RATE_MIN, best - 2), z = Math.min(PD_RMAX, best + 2);
+  for (let i = 0; i < 16; i++) { const m1 = a + (z - a) / 3, m2 = z - (z - a) / 3; if (riskAt(q, m1).s < riskAt(q, m2).s) a = m1; else z = m2; }
+  const r = Math.round((a + z) / 2 * 100) / 100;
+  return (q.peak = { r, ...riskAt(q, r) });
+}
+// Bank b's offer to borrower q: { b, r, pd, m, pay, s } or null (refused: no rate earns more than the money costs it).
+function offerFrom(b, q) {
+  const pk = riskPeak(q), floor = fundCost(b) + (b.lam || 0), T = b.rate + (q.biz ? BL_MARGIN : 0);
+  if (pk.s <= floor) return null;
+  if (pk.s <= T) return { b, ...pk, peak: true };
+  let a = RATE_MIN, z = pk.r;
+  if (riskAt(q, a).s >= T) z = a;
+  else for (let i = 0; i < 20; i++) { const m = (a + z) / 2; if (riskAt(q, m).s >= T) z = m; else a = m; }
+  const r = Math.ceil(z * 100) / 100;
+  return { b, r, ...riskAt(q, r) };
+}
+// The borrower takes the lowest offer they'd accept (accept(offer): e.g. a home buyer's payment against their rent) from a
+// bank that has the money (canLend). The bank whose acceptable offer was lowest but couldn't fund it counts it as turned
+// away (b.ratDay), which raises what its scarce money costs (b.lam, bankRateDay). Returns the offer, or null with q.why =
+// "risk" (no bank would lend at any rate), "price" (no offer they'd take) or "money" (no bank with the money).
+function bestOffer(q, books, c = null, out = 0, accept = null) {
+  let offers = bankList().map(b => offerFrom(b, q)).filter(Boolean);
+  if (!offers.length) { q.why = "risk"; return null; }
+  if (accept) offers = offers.filter(accept);
+  if (!offers.length) { q.why = "price"; return null; }
+  offers.sort((x, y) => x.r - y.r || x.b.id - y.b.id);
+  for (const o of offers) if (canLend(o.b, q.amt, books, c && c.bk === o.b.id ? out : 0)) { if (o !== offers[0]) { offers[0].b.ratDay += q.amt; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1; } return o; }
+  offers[0].b.ratDay += q.amt; q.why = "money"; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1;
+  return null;
+}
+// Borrowers as the bank sees them.
+function mortQ(c, amt, value, own) {                                   // a mortgage of amt on a home worth value; own: their down payment
+  const O = S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0) + bizPayOf(c) + Math.round(c.debt / 24);
+  return { kind: "m", amt, n: 360, Y: incMonth(c) - depBasics(c), O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c), base: mortBase(),
+    lgd: Math.max(LGD_MIN, (amt - FORE_REC * value) / amt * bizLGD()) };
+}
+// What one repair adds to a home's value (cents): REPAIR_PTS of condition on its building.
+const repairValue = h => S.mkt.bld * homeUnits(h) * (1 - BLD_FLOOR) * REPAIR_PTS / 100;
+// A repair loan (home equity): the repairs home h needs, up to a year of upkeep (REPAIR_YEAR repairs at price p), borrowed
+// against it, priced per borrower like a mortgage (mortQ, backed by the home less what's already owed on it). A home with a
+// mortgage adds it to that mortgage, from the same bank (payment recomputed over a fresh term at the blended rate); one
+// without gets a new loan on it. Taken only if it pays and fits: each repair adds more to the home's value than its price
+// plus the interest they expect to pay on borrowing it (repairCostAt), and the payment, with what they already pay, is at most
+// HOME_SHARE of their income. The money is set aside for the repairs (c.repFund) and spent on them as they're wanted; none
+// of it tops up their everyday cash (borrowing for groceries at the repair loan's rate was never part of the deal).
+const REPAIR_YEAR = 12;
+// Expected interest per dollar of a 30-year loan at ratePct from bank b: the schedule's interest, month by month, on the
+// share still owed and not yet repaid early (b's share of mortgages ending early a year, loanEnd), as the bank counts it.
+function loanIntPer(ratePct, b) {
+  const i = ratePct / 1200, pay = i > 0 ? i / (1 - Math.pow(1 + i, -360)) : 1 / 360, end = loanEnd(b); let bal = 1, live = 1, x = 0;
+  for (let m = 0; m < 360 && bal > 1e-9; m++) { x += bal * i * live; bal = bal * (1 + i) - pay; live *= 1 - end / 12; }
+  return x;
+}
+// What a borrowed repair at price p really costs at offer o: the price plus the interest expected on it.
+const repairCostAt = (p, o) => p * (1 + loanIntPer(o.r, o.b));
+function repairLoan(c, h, p) {
+  const n = Math.max(1, Math.min(REPAIR_YEAR, Math.ceil((100 - h.cond) / REPAIR_PTS)));
+  const amt = Math.round(n * p), owed = h.loan != null && !S.loans[h.loan].closed ? S.loans[h.loan] : null;
+  const value = houseValue(h) - (owed ? owed.bal : 0); if (value < amt) return false;
+  const q = mortQ(c, amt, value, 0), books = bookMap(), inc = incMonth(c), worth = repairValue(h);
+  const fits = o => mortgagePay((owed ? owed.bal : 0) + amt, o.r) - (owed ? owed.pay : 0) + q.O <= HOME_SHARE * inc;
+  const pays = o => repairCostAt(p, o) <= worth;
+  let o = null;
+  if (owed) { const b = S.firms[owed.bk], x = b.closed ? null : offerFrom(b, q); if (x && fits(x) && !pays(x)) S.repDeclined = (S.repDeclined || 0) + 1; o = x && fits(x) && pays(x) && canLend(b, amt, books) ? x : null; if (x && fits(x) && pays(x) && !o) b.ratDay += amt; }
+  else { o = bestOffer(q, books, c, 0, x => fits(x) && pays(x)); if (!o && q.why === "price") S.repDeclined = (S.repDeclined || 0) + 1; }
+  if (!o) return false;
+  const b = o.b; b.res -= amt; c.cash += amt; c.repFund = (c.repFund || 0) + amt; signLoan(b, o, amt, 360); S.repLoans = (S.repLoans || 0) + 1; S.repLent = (S.repLent || 0) + amt;
+  if (owed) { const r = (owed.bal * owed.rate + amt * o.r) / (owed.bal + amt); owed.bal += amt; owed.amt += amt; owed.rate = r; owed.pay = mortgagePay(owed.bal, r); }
+  else { const l = { id: S.loans.length, h: h.id, ci: c.id - 1, bk: b.id, bal: amt, amt, rate: o.r, pay: mortgagePay(amt, o.r), pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day, rep: true };
+    S.loans.push(l); h.loan = l.id; }
+  return true;
+}
+const histOf = c => c.bkUntil > S.day ? PD_HIST_BK : (c.bks > 0 || c.bizDefAmt > 0 || c.debt > 0) ? PD_HIST_DEF : 1;
+// A founder (or a buyer of a going business) borrowing amt of a business costing cost in industry g: their income there
+// (earnMonth) plus what the business is expected to earn a month after paying them (profitMonth); its capital (resale
+// coll: what its capital would fetch secondhand) backs the loan; it goes to the bank first if the business closes.
+function bizQ(c, amt, coll, g, earnMonth, profitMonth, own) {
+  const O = S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0) + bizPayOf(c) + Math.round(c.debt / 24);
+  return { kind: "b", amt, n: BL_MONTHS, Y: earnMonth + Math.max(0, profitMonth) - depBasics(c), O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c),
+    base: bizDefaultRate(g), biz: true, lgd: Math.max(LGD_MIN, (amt - coll) / amt * bizLGD()) };
+}
+// A business borrowing in its own name: its monthly sales carry the payments, its cash is the cushion, the capital it buys backs it.
+function coQ(f, amt, n, coll) {
+  return { kind: n === BL_MONTHS ? "c" : "w", amt, n, Y: f.revY * 365 / 12, O: coPayOf(f), buf: Math.max(0, fLiq(f) - f.fund - f.pre - f.mBud), hist: f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1,
+    base: bizDefaultRate(f.g), biz: true, lgd: Math.max(LGD_MIN, (amt - coll) / amt * bizLGD()) };
+}
+// What a startup in g is expected to earn a month after paying its founder: entryView's profit at its planned price
+// (5% under the cheapest), cached for the day.
+let BP_CACHE = null;
+function bizProfitMonth(g, raw) {   // raw: before the startup track record's scaling (what the record checks against)
+  if (!BP_CACHE || BP_CACHE.S !== S || BP_CACHE.day !== S.day) BP_CACHE = { S, day: S.day, v: {}, r: {} };
+  if (BP_CACHE.v[g] == null) { const v = entryView(g), k = 30 / (ENTRY_YEARS * 365); BP_CACHE.v[g] = v ? v.profitH * k : 0; BP_CACHE.r[g] = v ? v.rawH * k : 0; }
+  return raw ? BP_CACHE.r[g] : BP_CACHE.v[g];
+}
+// A loan signed: what it's expected to earn beyond what the money costs it (its savings or overnight rate, plus b.lam
+// while money is scarce) goes into the bank's rate test (b.rq.val: per dollar-year, × its expected life). Counting b.lam
+// as a cost keeps the test from charging for scarcity twice: b.lam already does.
+function signLoan(b, o, amt, n) {
+  const i = o.r / 1200, pay = i > 0 ? i / (1 - Math.pow(1 + i, -n)) : 1 / n, end = n === 360 ? loanEnd(b) : 0; let bal = 1, live = 1, yrs = 0;
+  for (let m = 0; m < n && bal > 0; m++) { yrs += bal * live / 12; bal = bal * (1 + i) - pay; live *= 1 - end / 12; }
+  b.rq.made += amt; b.rq.val += amt * yrs * (o.s - fundCost(b) - (b.lam || 0)) / 100; b.lastLoan = S.day;
+}
+// Pay x from bank a's vault to bank b's: what a's vault can't cover becomes an overnight loan from b to a.
+function ibPay(a, b, x) {
+  if (x <= 0 || a === b) return;
+  const y = Math.min(x, Math.max(0, a.res)); a.res -= y; b.res += y;
+  if (x > y) ibLend(b, a, x - y);
+}
+function ibLend(from, to, amt) { if (amt <= 0) return; const e = S.ibl.find(x => x.from === from.id && x.to === to.id); if (e) e.amt += amt; else S.ibl.push({ from: from.id, to: to.id, amt }); }
+// Move a saver (and their savings) to bank nb.
+function switchBank(c, nb) { if (c.bk === nb.id) return; ibPay(S.firms[c.bk], nb, c.dep); c.bk = nb.id; }
+// Savings from one person to another (an estate, a test fixture): the money goes through the banks if theirs differ.
+function moveDep(a, b, x) { if (x <= 0) return; a.dep -= x; b.dep += x; ibPay(S.firms[a.bk], S.firms[b.bk], x); }
+// Days of living costs a person keeps in pocket at savings rate sav (%): the classic square-root rule (cash held falls
+// with the square root of the interest it gives up), KEEP_DAYS at KEEP_SAV, between KEEP_MIN and KEEP_MAX days.
+const KEEP_DAYS = 30, KEEP_SAV = 2, KEEP_MIN = 7, KEEP_MAX = 60;
+const cashKeep = sav => Math.max(KEEP_MIN, Math.min(KEEP_MAX, KEEP_DAYS * Math.sqrt(KEEP_SAV / Math.max(0.1, sav || 0))));
+function deposit(c, x) { if (x <= 0) return; c.cash -= x; c.dep += x; S.firms[c.bk].res += x; }
+/* ---- Business savings (see DECISIONS, "Businesses bank their spare cash") ----
+   Every business but a bank keeps its spare cash in a savings account (f.dep) at a bank (f.bk), earning that bank's
+   savings rate, and only a working-cash buffer in the till (f.cash): about one payroll plus a month of its loan
+   payments (FIRM_TILL). Each evening it banks what's above that; it draws on its savings when a payment needs more than the
+   till holds (fPay), as far as its bank's vault can pay. Its savings are counted wherever savings are: the bank's book
+   (bookOf), the money check (the cash is in the bank's vault), its owners' book value (cashPS), and a failed bank's
+   losses (cutDeposits). It moves to a bank paying SAV_GAP more on savings, like a saver. */
+const FIRM_TILL = 1;
+const fBank = f => S.firms[f.bk];
+const fLiq = f => f.cash + (f.dep > 0 ? Math.min(f.dep, Math.max(0, fBank(f).res)) : 0);   // what it can spend today
+function fDraw(f, amt) {                                               // bring the till up to amt from its savings, as far as its bank can pay
+  if (!(f.dep > 0) || f.cash >= amt) return;
+  const b = fBank(f), want = Math.min(Math.ceil(amt - f.cash), f.dep), x = Math.min(want, Math.max(0, b.res));
+  if (x < want) b.wdFail = true;
+  f.dep -= x; b.res -= x; f.cash += x;
+}
+function fPay(f, amt) { if (amt > 0) { fDraw(f, amt); f.cash -= amt; } }
+function fDrawAll(f) { if (f.dep > 0) fDraw(f, f.cash + f.dep); }
+function closeDeposits(f) {                                            // a closing business's savings its bank couldn't pay out: to its owners' savings, by shares
+  if (!(f.dep > 0)) return;
+  const x = f.dep, os = f.owners.length ? f.owners : [{ ci: f.founder - 1, shares: f.shares }], n = os.reduce((a, o) => a + o.shares, 0); let left = x;
+  os.forEach((o, i) => { const c = S.cit[o.ci], y = i === os.length - 1 ? left : Math.floor(x * o.shares / n); c.dep += y; ibPay(fBank(f), S.firms[c.bk], y); left -= y; });
+  f.dep = 0;
+}
+const firmTill = f => Math.ceil((f.wagesPaid || 0) * FIRM_TILL + coPayOf(f));
+function firmBankDay() {
+  const best = bankList().sort((x, y) => y.sav - x.sav || x.id - y.id)[0]; if (!best) return;
+  for (const f of S.firms) {
+    if (f.closed || f.g === BANK) continue;
+    if (f.bk == null || S.firms[f.bk].closed) { f.bk = best.id; f.dep = f.dep || 0; }
+    else if (S.day % 30 === 0 && best.sav - S.firms[f.bk].sav >= SAV_GAP) { ibPay(S.firms[f.bk], best, f.dep); f.bk = best.id; }
+    const x = Math.floor(f.cash - firmTill(f));
+    if (x > 0) { f.cash -= x; f.dep += x; S.firms[f.bk].res += x; }
+  }
+}
+// Savers of bank bk lose amt in proportion to their savings, exactly.
+function cutDeposits(bk, amt) {
+  const sv = [...S.cit, ...S.firms].filter(c => c.bk === bk && c.dep > 0 && c.g !== BANK), D = sv.reduce((a, c) => a + c.dep, 0);
+  if (!(D > 0) || amt <= 0) return 0;
+  const left = Math.min(amt, D); let cut = 0;
+  for (const c of sv) { const x = Math.floor(c.dep * left / D); c.dep -= x; cut += x; }
+  for (const c of sv.slice().sort((a, b) => b.dep - a.dep || a.id - b.id)) { if (cut >= left) break; if (c.dep > 0) { c.dep--; cut++; } }
+  return left;
+}
+// A bank's own rate, b.rate (see DECISIONS, "The bank sets its mortgage rate" and "Banks price each loan"): what it charges
+// a borrower who can't default; each borrower pays that plus their own risk (offerFrom). It has two parts.
+//  - b.rq.mid, after the most profit: charge half a point above it for a quarter (RATE_WIN days) and half a point below
+//    for a quarter (which goes first alternates), add up what the loans it actually signed in each are expected to earn
+//    over their life (signLoan: expected return less what the money costs it, × expected dollar-years outstanding, with
+//    mortgages ending early as often as its own have: b.bx, a ~2-year record), and move toward the better one. With
+//    rivals, borrowers take the lowest offer, so a bank that charges more than its rivals signs little and comes back down.
+//    The test pauses while b.lam > 0: then it can't lend all it's asked for anyway, so a higher rate always looks better
+//    (the same loans at more interest) and it would charge for scarcity twice.
+//  - b.lam, what its scarce money costs: on a day it turned away a borrower whose lowest acceptable offer was its own
+//    (no money to lend above the legal reserve, or equity at its minimum), it rises LAM_UP; on a day with nobody turned
+//    away it falls LAM_DOWN. It rises even while the bank can lend nobody anything: the money that comes back (repayments,
+//    new savings) then goes to the borrowers who pay the most, not to whoever asks first, and its savers see the higher
+//    rate (savRateFor). So when it has little left to lend, its rates climb until its money goes to
+//    the borrowers who offer the most, instead of it turning people away at a rate that's too low; no rule looks at how
+//    full the vault is.
+const RATE_MIN = 1, RATE_MAX = 20, RATE_STEP = 0.5, RATE_WIN = 91, BX_KEEP = 1 - 1 / 730, PRIOR_END = 0.1;
+const loanEnd = b => b.bx.bal > 0 ? Math.min(1, b.bx.ended / b.bx.bal * 365) : PRIOR_END;   // share of its mortgages ending early a year
+function bankRateDay(b, M) {
+  const x = b.bx;
+  if (x.bal === 0 && M > 0) { x.bal = M * 730; x.ended = M * 2 * PRIOR_END; }   // before any record: loans end at PRIOR_END a year
+  x.bal = x.bal * BX_KEEP + M; x.ended *= BX_KEEP; x.loss *= BX_KEEP;
+  const q = b.rq;
+  const lam = b.lam || 0;
+  b.lam = Math.round((b.ratDay <= 0 ? Math.max(0, lam - LAM_DOWN) : Math.min(LAM_MAX, lam + LAM_UP)) * 100) / 100;
+  q.rat += b.ratDay / RATE_WIN; b.ratM += b.ratDay; b.ratDay = 0;
+  if (b.lam <= 0 && ++q.days >= RATE_WIN) {                           // paused while money is scarce (b.lam prices that)
+    q.w[q.k] = q.val; q.lent += q.made; q.made = 0; q.val = 0; q.days = 0;
+    if (++q.k === 2) {
+      const up = q.order > 0 ? q.w[0] : q.w[1], down = q.order > 0 ? q.w[1] : q.w[0];
+      if (up !== down) q.mid += Math.sign(up - down) * RATE_STEP;
+      q.mid = Math.round(Math.min(RATE_MAX - RATE_STEP, Math.max(RATE_MIN + RATE_STEP, q.mid)) * 100) / 100;
+      q.k = 0; q.order = -q.order; q.lent = 0; q.rat = 0;
+    }
+  }
+  b.rate = Math.round((q.mid + (q.k === 0 ? q.order : -q.order) * RATE_STEP + b.lam) * 100) / 100;
+  b.price = b.rate;
+}
+// The bank's losses: from its own cash first, then its equity. Equity gone: it fails at the end of the day (bankFail)
+// when another bank can take it over; the last bank left instead has its savers cover the gap (a bail-in).
+function bankLoss(b, amt, biz = 0) {                                   // biz: the part that was a business loan (kept out of the mortgage record)
+  if (amt <= 0) return;
+  b.bx.loss += amt - biz;
+  const fromCash = Math.min(amt, Math.max(0, b.cash));
+  b.cash -= fromCash; b.res += fromCash;
+  b.eq -= amt - fromCash;
+  if (b.eq < 0) {
+    if (bankList().length > 1) S.failQ.add(b.id);
+    else { const x = cutDeposits(b.id, -b.eq); b.eq += x; S.bailIns = (S.bailIns || 0) + 1; }
+  }
+}
+// Overnight interbank market, daily. Positions from earlier days earn the interbank rate; a borrower with reserves above
+// its requirement repays; then banks short of RESERVE of their savings borrow from banks with reserves to spare. Price:
+// each lender asks its savings rate + IB_ASK points (what the money costs it, plus a margin); each short bank bids up to
+// its mortgage rate (what it would give up by turning borrowers away). Short banks are filled from the cheapest lenders
+// first; the interbank rate is the ask of the last lender needed. When short banks want more than all lenders have, the
+// rest goes unfilled and the rate is the lowest unfilled bid. No trading: the lowest ask (what a loan would cost).
+function interbankDay(books) {
+  const bs = bankList(), F = id => S.firms[id], req = b => RESERVE * books.get(b.id).D;
+  const r0 = S.ib ? S.ib.rate : params.saveRate + IB_ASK;
+  for (const x of S.ibl) {                                              // interest on yesterday's positions: borrower's cash, else its equity
+    const a = F(x.to), l = F(x.from), int = Math.round(x.amt * r0 / 36500); if (int <= 0) continue;
+    const c = Math.min(int, Math.max(0, a.cash)); a.cash -= c; l.cash += c;
+    if (int > c) { const y = Math.min(int - c, Math.max(0, a.res)); a.res -= y; a.eq -= y; l.cash += y; if (a.eq < 0 && bs.length > 1) S.failQ.add(a.id); }
+  }
+  for (const x of S.ibl) {                                              // repay what it can spare
+    const a = F(x.to), ex = Math.floor(a.res - req(a)); if (ex <= 0) continue;
+    const y = Math.min(ex, x.amt); a.res -= y; F(x.from).res += y; x.amt -= y;
+  }
+  S.ibl = S.ibl.filter(x => x.amt > 0 && !F(x.to).closed && !F(x.from).closed);
+  const shorts = bs.filter(b => b.res < req(b)).sort((x, y) => y.rate - x.rate || x.id - y.id);
+  const lenders = bs.filter(b => b.res > req(b)).map(b => ({ b, ask: b.sav + IB_ASK, spare: Math.floor(b.res - req(b)) })).sort((x, y) => x.ask - y.ask || x.b.id - y.b.id);
+  let rate = lenders.length ? lenders[0].ask : r0, vol = 0, unfilled = 0, li = 0, bid = Infinity;
+  for (const b of shorts) {
+    let need = Math.ceil(req(b) - b.res);
+    while (need > 0 && li < lenders.length) {
+      const L = lenders[li], y = Math.min(need, L.spare);
+      if (y > 0) { L.b.res -= y; b.res += y; ibLend(L.b, b, y); L.spare -= y; need -= y; vol += y; rate = L.ask; }
+      if (L.spare <= 0) li++;
+    }
+    b.ibShort = need > 0 ? need : 0;
+    if (need > 0) { unfilled += need; bid = Math.min(bid, b.rate); }
+  }
+  if (unfilled > 0) rate = Math.max(rate, bid);
+  for (const b of bs) { if (!shorts.includes(b)) b.ibShort = 0; b.ibOwe = S.ibl.reduce((a, x) => a + (x.to === b.id ? x.amt : 0), 0); }
+  S.ib = { rate: Math.round(rate * 100) / 100, vol: S.ibl.reduce((a, x) => a + x.amt, 0), today: vol, unfilled };
+}
+// The end of each banking day (after loan payments and losses): the interbank market, failures, and once a month each
+// bank's savings rate and savers moving to a better one.
+//  - Savings rate (monthly), if it pays (savRateFor): it compares paying SAV_STEP more, the same, or SAV_STEP less over the
+//    next year: savings it would win from rivals or lose to them (savers move to the best payer SAV_GAP or more ahead),
+//    times what a dollar of savings earns it, less the interest on all its savings. A dollar of savings earns its own
+//    rate on what it may lend (1 − RESERVE), times the share of its lendable money that is lent out (all of it while
+//    b.lam > 0 or it borrows overnight); or the overnight rate if a rival is short and that pays more. Never below 0 or
+//    within SAV_SPREAD points of its own rate.
+//  - Savers (monthly): SAV_LOOK of them look around; one whose bank pays SAV_GAP points or more below the best moves there.
+//  - Liquidity: a bank that refused a withdrawal (empty vault) on LIQ_DAYS days in a row fails too.
+function savRateFor(b, books) {
+  const rivals = bankList().filter(o => o !== b), D = books.get(b.id).D, look = 1 - Math.pow(1 - SAV_LOOK, 12);
+  const k = books.get(b.id), spare = Math.max(0, b.res - RESERVE * k.D), used = b.lam > 0 || b.ibOwe > 0 || b.ibShort > 0 ? 1 : k.L / Math.max(1, k.L + spare);
+  const rivalShort = rivals.some(o => o.ibShort > 0 || o.ibOwe > 0 || o.lam > 0);
+  const Vd = (1 - RESERVE) * Math.max(b.rate * used, rivalShort && S.ib ? S.ib.rate : 0);
+  // Its own savers keep less in pocket when savings pay more (cashKeep): the pocket cash each would bank (or take out)
+  // at rate t, about 1.5 of a keep (the middle of the band they hold), as far as their pocket or savings go.
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  const mine = S.live.filter(c => c.bk === b.id && !c.trust).map(c => [c, essDay * (1 + depsOf(c)) + housingCost(c) / 30]);
+  const pocket = t => mine.reduce((a, [c, dc]) => a + Math.max(-c.dep, Math.min(c.cash, 1.5 * (cashKeep(b.sav) - cashKeep(t)) * dc)), 0);
+  let best = b.sav, bestP = -Infinity;
+  for (const t0 of [b.sav, b.sav + SAV_STEP, b.sav - SAV_STEP]) {
+    const t = Math.round(Math.max(0, Math.min(b.rate - SAV_SPREAD, t0)) * 100) / 100;
+    const top = rivals.length ? Math.max(...rivals.map(o => o.sav)) : -Infinity;
+    const inflow = t > top ? rivals.reduce((a, o) => a + (t - o.sav >= SAV_GAP ? books.get(o.id).D : 0), 0) * look : 0;
+    const outflow = top - t >= SAV_GAP ? D * look : 0, Dn = D + inflow - outflow + pocket(t);
+    const P = (Vd - t) * Dn;
+    if (P > bestP + 1e-6) { bestP = P; best = t; }
+  }
+  return best;
+}
+function banksDay() {
+  let books = bookMap();
+  interbankDay(books);
+  for (const b of bankList()) { if (b.wdFail) b.dry++; else b.dry = 0; b.wdFail = false; if (b.dry >= LIQ_DAYS && bankList().length > 1) { S.failQ.add(b.id); b.why = "cash"; } }
+  for (const id of [...S.failQ]) bankFail(S.firms[id]);
+  S.failQ.clear();
+  if (S.day % 30 === 0) {
+    books = bookMap();
+    const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+    for (const b of bankList()) bankRaise(b, books, essDay);
+    books = bookMap();
+    for (const b of bankList()) {
+      b.sav = savRateFor(b, books); b.ratM = 0;
+    }
+    const bs = bankList(), best = bs.slice().sort((x, y) => y.sav - x.sav || x.id - y.id)[0], r = S.brng;
+    if (bs.length > 1) for (const c of S.cit) {
+      if ((c.dead && !c.trust) || r() >= SAV_LOOK) continue;
+      if (S.firms[c.bk].closed || best.sav - S.firms[c.bk].sav >= SAV_GAP) switchBank(c, best);
+    }
+  }
+  const bs = bankList();
+  S.rate = Math.min(...bs.map(b => b.rate));
+  S.savAvg = bs.reduce((a, b) => a + b.sav, 0) / bs.length;
+}
+// Raising equity (monthly): a bank whose equity is under CAP_TARGET of its loans (or under half BANK_EQ0 of all money, so
+// it could lend) while lending pays (its rate above what its money costs) sells new shares at book value (equity and cash
+// per share, at least a cent) to the people with the most money to invest (investable; the retirement pool counts with
+// what it holds in savings beyond its cash target, as in trustTrade), each putting in up to half of it, until it reaches
+// that level. The money comes out of their savings (through the banks if theirs is another) and becomes
+// equity in its vault, so all money still adds up. Without it a bank whose losses took its equity to zero could never
+// lend again (its income, and so its retained equity, come only from lending).
+function bankRaise(b, books, essDay) {
+  const k = books.get(b.id), target = Math.max(CAP_TARGET * k.L, BANK_EQ0 * S.total / 2);
+  if (b.eq >= target || b.rate <= fundCost(b)) return 0;
+  const p = Math.max(1, Math.floor((b.eq + b.cash) / b.shares));
+  let need = target - b.eq, raised = 0;
+  const t = trustC(), tSpare = t ? Math.min(t.dep, t.cash + t.dep - Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + stocksOf(t)), S.penOutM || 0))) : 0;
+  const buyers = S.live.filter(c => !isMinor(c) && c.dep > 0).map(c => [c, investable(c, essDay)]);
+  if (t && tSpare > 0) buyers.push([t, tSpare]);
+  for (const c of buyers.filter(x => x[1] > 0).sort((x, y) => y[1] - x[1] || x[0].id - y[0].id)) {
+    if (need <= 0) break;
+    const n = Math.floor(Math.min(need, c[1] / 2, c[0].dep) / p); if (n <= 0) continue;
+    const x = n * p, c0 = c[0];
+    c0.dep -= x; ibPay(S.firms[c0.bk], b, x); b.eq += x; moveShares(b, -1, c0.id - 1, n);
+    need -= x; raised += x;
+  }
+  if (raised > 0) { S.bankRaised = (S.bankRaised || 0) + raised; S.bankRaises = (S.bankRaises || 0) + 1; }
+  return raised;
+}
+// Payday for a bank: before paying out, it keeps up to BANK_RETAIN of its cash as equity while equity is under CAP_TARGET
+// of its loans; above CAP_HI it releases a quarter of the excess (as far as its vault can spare). Returns nothing.
+function bankEquityPayday(b) {
+  const k = bookOf(b), want = CAP_TARGET * k.L - b.eq;
+  if (want > 0) { const x = Math.floor(Math.min(want, Math.max(0, b.cash) * BANK_RETAIN)); b.cash -= x; b.res += x; b.eq += x; }
+  else if (b.eq > CAP_HI * k.L + BANK_EQ0 * S.total) {
+    const x = Math.floor(Math.min((b.eq - CAP_HI * k.L - BANK_EQ0 * S.total) / 4, Math.max(0, b.res - RESERVE * k.D)));
+    if (x > 0) { b.res -= x; b.eq -= x; b.cash += x; }
+  }
+}
+// A failed bank: another bank (the one with the most equity) takes over its savers, loans and overnight positions. It buys
+// the loans at FAIL_DISC of their balance, so the failed bank's savers lose whatever its vault, those loans at that price and
+// what other banks owe it don't cover (pro rata, no deposit insurance); the owners lose everything (its shares are gone).
+// The buyer's equity gains the difference between what it took on at face value and what it paid. Logged like a disaster.
+function bankFail(b) {
+  if (b.closed) return;
+  const acq = bankList().filter(x => x !== b).sort((x, y) => y.eq - x.eq || x.id - y.id)[0];
+  if (!acq) return;
+  penClose(b);   // first: an overfunded pension's surplus comes back as cash, which goes to the savers below (after it, nobody would own it)
+  b.res += b.cash; b.eq += b.cash; b.cash = 0;
+  const k = bookOf(b), A = b.res + FAIL_DISC * k.L + k.lent, owed = k.D + k.owe;
+  // The shortfall is shared pro rata by its savers and the banks that lent to it overnight (a lender's loss comes off its equity).
+  const H = Math.min(owed, Math.max(0, Math.ceil(owed - A)));
+  let lostIB = 0;
+  if (H > 0) for (const x of S.ibl) if (x.to === b.id) { const y = Math.floor(x.amt * H / owed); x.amt -= y; lostIB += y; const l = S.firms[x.from]; l.eq -= y; if (l.eq < 0 && l !== b) { S.failQ.add(l.id); l.why = "a failed bank's debts"; } }
+  const lost = cutDeposits(b.id, H - lostIB);
+  for (const c of S.cit) { if (c.bk === b.id) c.bk = acq.id; if (c.debtBk === b.id) c.debtBk = acq.id; }
+  for (const f of S.firms) if (f.g !== BANK && f.bk === b.id) f.bk = acq.id;   // its business savers too
+  for (const l of S.loans) if (l.bk === b.id) l.bk = acq.id;
+  for (const l of S.bl) if (l.bk === b.id) l.bk = acq.id;
+  for (const l of S.cl) if (l.bk === b.id) l.bk = acq.id;
+  for (const x of S.ibl) { if (x.from === b.id) x.from = acq.id; if (x.to === b.id) x.to = acq.id; }
+  S.ibl = S.ibl.filter(x => x.from !== x.to);
+  const gain = b.res + k.L + k.lent - (k.D - lost) - (k.owe - lostIB);
+  acq.res += b.res; acq.eq += gain; b.res = 0; b.eq = 0;
+  acq.bx.bal += b.bx.bal; acq.bx.ended += b.bx.ended; acq.bx.loss += b.bx.loss;
+  for (const c of S.cit) if (c.job === b.id) { c.job = -1; c.acc = 0; c.accH = 0; c.disc = 1; }   // a failed bank's unpaid days are lost
+  for (const o of b.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== b.id);
+  b.owners = []; b.closed = true; b.closedDay = S.day; b.failed = true; S.closures++; S.bankFails = (S.bankFails || 0) + 1;
+  const e = { day: S.day, kind: "bank", name: b.name, to: acq.name, lost, lostIB, D: k.D, loans: k.L, why: b.why || "losses" };
+  S.bankLog.push(e);
+}
+const housingCost = c => {                                             // monthly rent or mortgage, cents
+  if (c.home < 0) return 0;
+  const h = S.houses[c.home];
+  if (h.ownerC === c.id - 1) return h.loan != null ? S.loans[h.loan].pay : 0;
+  return h.rent;
+};
+const loanOf = c => S.loans.filter(l => !l.closed && l.ci === c.id - 1).reduce((a, l) => a + l.bal, 0);
+const homesOf = c => S.houses.filter(h => !h.gone && h.ownerC === c.id - 1);
+function homeStatus(c) {
+  if (c.home < 0) return c.with >= 0 && dwelling(c) >= 0 ? "With family" : "Homeless";
+  return S.houses[c.home].ownerC === c.id - 1 ? "Owns" : "Rents";
+}
+// Move savings in and out of the bank. Withdrawals can only come out of reserves on hand.
+function withdraw(c, amt) {
+  const bank = S.firms[c.bk], want = Math.max(0, Math.min(amt, c.dep)), x = Math.min(want, Math.max(0, bank.res));
+  if (x < want) bank.wdFail = true;                                    // its vault couldn't pay them (see banksDay: liquidity)
+  c.dep -= x; bank.res -= x; c.cash += x; return x;
+}
+function canPay(c, amt) { return c.cash + Math.min(c.dep, S.firms[c.bk].res) >= amt; }
+function payOut(c, amt) {                                              // spend from pocket, then savings
+  if (c.cash < amt) withdraw(c, amt - c.cash);
+  if (c.cash < amt) return false;
+  c.cash -= amt; return true;
+}
+function evict(h, counted) {
+  if (h.occ >= 0 && h.owed > 0 && h.ownerC >= 0 && h.occ !== h.ownerC) addRentDebt(S.cit[h.occ], S.cit[h.ownerC], h.owed);   // unpaid rent goes with the tenant
+  if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * rentF(h)); }
+function list(h, discount = 1) { if (!h.sale) h.sale = { ask: Math.round(houseValue(h) * ASK_START * discount), since: S.day }; }
+// A sale (or demolition) that doesn't cover the mortgage leaves the rest as the borrower's debt.
+function closeLoan(l, paid) {                                          // paid = cents put toward it from a sale
+  const bank = S.firms[l.bk], toBank = Math.min(paid, l.bal);
+  bank.res += toBank; if (toBank < l.bal) addDebt(S.cit[l.ci], l.bal - toBank, l.bk);
+  l.bal = 0; l.closed = true; S.houses[l.h].loan = null;
+  return paid - toBank;
+}
+// Leftover debt. Its principal is still the bank's claim on depositors' money (savings =
+// vault + mortgages + debt principal); interest added on top is income the bank hasn't
+// collected yet (debtInt), which counts in the bank's shares value until paid or wiped.
+function addDebt(c, amt, bk) {
+  if (amt <= 0) return;
+  // Owed to one bank at a time: new debt at another bank buys the old principal over to it (through the interbank market).
+  if (c.debt > 0 && c.debtBk !== bk && S.firms[c.debtBk] && !S.firms[c.debtBk].closed) ibPay(S.firms[bk], S.firms[c.debtBk], c.debt - c.debtInt);
+  c.debtBk = bk;
+  if (owes(c) <= 0) { c.debtSince = S.day; c.debtLow = amt; c.debtLowDay = S.day; }   // new debt on top of old doesn't restart the no-progress clock
+  c.debt += amt;
+}
+// Rent left unpaid at an eviction stays the tenant's debt to that landlord (rentTo, per landlord).
+// It's a claim between two citizens, not money: it counts against the tenant's net worth and for
+// the landlord's (rentClaim), so all net worth still adds up to all money. No interest. It's
+// collected with the bank's debt, after it, and paid straight to the landlord; bankruptcy wipes it
+// and the landlord just loses the claim. (Only citizens rent homes out, so landlords are citizens.)
+const owes = c => c.debt + c.rentDebt;                                 // all debt: bank's plus unpaid rent
+function addRentDebt(t, ll, amt) {
+  if (amt <= 0) return;
+  if (owes(t) <= 0) { t.debtSince = S.day; t.debtLow = amt; t.debtLowDay = S.day; }
+  const e = t.rentTo.find(x => x.ci === ll.id - 1); if (e) e.amt += amt; else t.rentTo.push({ ci: ll.id - 1, amt });
+  t.rentDebt += amt; ll.rentClaim += amt;
+}
+function payRentDebt(t, amt) {                                         // oldest landlord first
+  let left = Math.min(Math.floor(amt), t.rentDebt, t.cash + Math.min(t.dep, S.firms[t.bk].res)), paid = 0;
+  while (left > 0 && t.rentTo.length) {
+    const e = t.rentTo[0], x = Math.min(left, e.amt);
+    if (!payOut(t, x)) break;
+    const ll = S.cit[e.ci]; ll.cash += x; addInc(ll, x); addOut(x); ll.rentIn += x; ll.rentClaim -= x; t.rentPaid += x; S.sp += x; S.gdpD.rent += x;
+    e.amt -= x; t.rentDebt -= x; left -= x; paid += x;
+    if (e.amt === 0) t.rentTo.shift();
+  }
+  return paid;
+}
+function wipeRentDebt(t) { for (const e of t.rentTo) S.cit[e.ci].rentClaim -= e.amt; t.rentTo = []; t.rentDebt = 0; }
+function collect(c, amt, counts = false) {                                             // pay toward debt: bank interest, then bank principal, then rent
+  amt = Math.floor(amt);
+  const bank = S.firms[c.debtBk], x = Math.min(amt, c.debt, c.cash + Math.min(c.dep, S.firms[c.bk].res));
+  let paid = 0;
+  if (x > 0 && payOut(c, x)) {
+    const toInt = Math.min(x, c.debtInt), prin0 = c.debt - c.debtInt;
+    if (c.debtBiz > 0 && prin0 > 0) c.debtBiz -= Math.min(c.debtBiz, Math.round((x - toInt) * c.debtBiz / prin0));   // business-loan part shrinks in step
+    bank.cash += toInt; bank.res += x - toInt; c.debt -= x; c.debtInt -= toInt; paid = x; c.debtPaid = (c.debtPaid || 0) + x; if (counts) addOut(x);
+  }
+  if (c.debt === 0) { c.debtBiz = 0; c.bizDefAmt = 0; }
+  if (amt > paid && c.rentDebt > 0) paid += payRentDebt(c, amt - paid);
+  if (owes(c) < c.debtLow) { c.debtLow = owes(c); c.debtLowDay = S.day; }
+  return paid;
+}
+const debtIntTotal = (bk) => S.cit.reduce((a, c) => a + (bk == null || c.debtBk === bk ? c.debtInt : 0), 0);
+const bizLoanTotal = () => S.bl.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
+// Bankruptcy: cash and savings above a small exemption and any business shares go to the bank
+// first (shares are sold to the richest citizen not in debt, at their value); the rest is
+// wiped and the bank takes the loss. Homes stay theirs. No new mortgage for BK_DAYS.
+// Per bank: savings + equity + what it owes other banks = vault + its loans + debt principal owed to it + what it lent other
+// banks. In total: all savings + all equity = all vaults + all loans + all debt principal (interbank positions cancel).
+// Closed banks hold nothing. (Tolerance: a couple of cents a person, as before.)
+function depositsBacked(each = true) {
+  const D = S.cit.reduce((a, c) => a + c.dep, 0) + firmDeps(), L = S.loans.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0), P = S.cit.reduce((a, c) => a + c.debt - c.debtInt, 0);
+  const E = S.firms.reduce((a, f) => a + (f.eq || 0), 0), tol = 2 * S.cit.length;
+  if (Math.abs(D + E - (vaultTotal() + L + P + bizLoanTotal() + coLoanTotal())) > tol) return false;
+  if (!each) return true;
+  for (const f of S.firms) if (f.g === BANK) {
+    if (f.closed) { if (f.res || f.eq || S.firms.some(x => x.g !== BANK && x.bk === f.id && x.dep > 0) || S.cit.some(c => c.bk === f.id && (c.dep || !c.dead)) || S.loans.some(l => !l.closed && l.bk === f.id)) return false; continue; }
+    const k = bookOf(f); if (Math.abs(k.D + f.eq + k.owe - (f.res + k.L + k.lent)) > tol) return false;
+  }
+  return true;
+}
+function fileBankruptcy(c, essDay) {
+  for (const l of S.bl) if (!l.closed && l.ci === c.id - 1) bizDefault(l);   // a business loan is personally guaranteed: it goes in too
+  collect(c, c.cash + Math.min(c.dep, S.firms[c.bk].res) - BK_EXEMPT);
+  const fund = c.hold.length ? stockFund() : null;
+  for (const st of c.hold.slice()) {                                   // shares are sold on the market (see forceSell)
+    if (owes(c) <= 0) break;
+    const raised = forceSell(c, S.firms[st.f], essDay, fund);
+    if (raised > 0) collect(c, raised);
+  }
+  if (c.debt > 0) {                                                    // uncollected interest was never money, so it just goes
+    const prin = c.debt - c.debtInt, biz = Math.min(c.debtBiz, prin);
+    if (biz > 0) { S.bb.wo += Math.min(1, biz / Math.max(1, c.bizDefAmt)); S.bizWritten += biz; }   // share of the defaulted business loans written off
+    bankLoss(S.firms[c.debtBk], prin, biz);
+  }
+  c.debtBiz = 0; c.bizDefAmt = 0;
+  wipeRentDebt(c);                                                     // landlords lose unpaid rent; it was never money
+  c.debt = 0; c.debtInt = 0; c.bkUntil = S.day + BK_DAYS; c.bks++; S.bankruptcies++;
+}
+// Every payday GARNISH of income above basic living costs and housing is taken, plus savings
+// above two months of those costs (the bank's debt first, then unpaid rent to landlords);
+// nothing while homeless. Bank debt grows at the mortgage rate monthly. Someone whose debt is
+// over a year's income, or hasn't dropped below its lowest point in a year, files for
+// bankruptcy once any extra homes they own have sold.
+function debtDay(essDay) {
+  const P = params;
+  for (const c of S.live) {
+    if (owes(c) <= 0) continue;
+    if (S.day % 30 === 0 && c.debt > 0) { const i = Math.round(c.debt * (S.firms[c.debtBk].rate - (S.firms[c.debtBk].lam || 0)) / 100 / 12); c.debt += i; c.debtInt += i; }   // the bank's own rate, without the price of scarce new money
+    if (S.day % P.payday === 0 && dwelling(c) >= 0) {                 // nothing is taken while homeless, so they can rent again
+      const e = essDay * (1 + depsOf(c));                              // basic costs of the household they pay for
+      const garnish = GARNISH * Math.max(0, c.inc / INC_DAYS - e - housingCost(c) / 30) * P.payday;
+      const spare = c.cash + c.dep - 60 * e - 2 * housingCost(c);
+      collect(c, garnish + Math.max(0, spare - garnish), true);
+    }
+    if (owes(c) <= 0) continue;
+    const yearInc = c.inc / INC_DAYS * 365;
+    if (S.day - c.debtSince >= 30 && (owes(c) > yearInc || S.day - c.debtLowDay >= 365) && !homesOf(c).some(h => h.id !== c.home)) fileBankruptcy(c, essDay);
+  }
+}
+/* ---- Business loans ----
+   A founder borrows what they can't pay of the startup cost (see "7. Startups"). The loan is theirs, not the business's
+   (personally guaranteed, like most small-business loans): monthly payments over BL_MONTHS from their own cash and savings.
+   Three missed payments, or the business closing with money still owed, and the rest becomes their debt (c.debt), collected
+   and wiped in bankruptcy like any other; that's a default. Savings = vault + mortgages + debt principal + business loans. */
+const annuity = (amt, ratePct, n) => { const r = ratePct / 1200; return r === 0 ? Math.ceil(amt / n) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -n))); };
+const bizLoanOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.bal : 0), 0);
+const bizPayOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0);
+function bizDefaultRate(g) {                                           // expected defaults per loan-year in industry g
+  const x = S.bb, E = x.exp.reduce((a, b) => a + b, 0), D = x.def.reduce((a, b) => a + b, 0);
+  const pooled = (D + BL_PRIOR_DR * BL_PW) / (E + BL_PW);
+  return (x.def[g] + pooled * BL_IW) / (x.exp[g] + BL_IW);
+}
+const bizLGD = () => Math.min(1, (S.bb.wo + BL_PRIOR_LGD * BL_LW) / (S.bb.n + BL_LW));   // share of a default it ends up writing off
+// A typical borrower's business-loan rate in industry g (for plans, entryView and the chart; actual loans are priced per
+// borrower): the lowest bank rate + BL_MARGIN + the industry's expected yearly loss.
+const bizPremium = g => Math.min(BL_PREM_MAX, BL_MARGIN + 100 * bizDefaultRate(g) * bizLGD());
+const bizRate = g => Math.round((S.rate + bizPremium(g)) * 100) / 100;
+const STARTABLE = IND.map((g, k) => k).filter(k => k !== BANK);
+const bizRateAvg = () => STARTABLE.reduce((a, g) => a + bizRate(g), 0) / STARTABLE.length;
+function bizDefault(l) {
+  const c = S.cit[l.ci];
+  if (l.bal > 0) { addDebt(c, l.bal, l.bk); c.debtBiz += l.bal; c.bizDefAmt += l.bal; S.bb.def[l.g]++; S.bb.n++; S.bizDefaults++; l.defBal = l.bal; }
+  endBizLoan(l);
+}
+function endBizLoan(l) { l.bal = 0; l.closed = true; l.end = S.day; const f = S.firms[l.f]; if (f.loan === l.id) f.loan = null; }
+function callBizLoan(l, essDay) {                                      // the bank wants it all now: savings above a month of costs, then debt
+  const c = S.cit[l.ci], bank = S.firms[l.bk];
+  const x = Math.max(0, Math.min(l.bal, c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay - housingCost(c)));
+  if (x > 0 && payOut(c, x)) { bank.res += x; l.bal -= x; }
+  if (l.bal > 0) bizDefault(l); else endBizLoan(l);
+}
+function bizLoanDay() {
+  const x = S.bb;
+  for (let g = 0; g < NG; g++) { x.exp[g] *= BL_KEEP; x.def[g] *= BL_KEEP; }
+  x.n *= BL_KEEP; x.wo *= BL_KEEP;
+  for (const l of S.cl) if (!l.closed) x.exp[l.g] += (l.m || 1) / 365;   // company loans share the industry's default record
+  for (const l of S.bl) {
+    if (l.closed) continue;
+    x.exp[l.g] += (l.m || 1) / 365;                                     // weighted by the risk it was expected to carry (see riskAt)
+    if (l.due !== S.day) continue;
+    l.due += 30;
+    const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
+    if (payOut(S.cit[l.ci], pay)) {
+      addOut(pay); const bank = S.firms[l.bk];
+      bank.cash += Math.min(pay, int); bank.res += pay - Math.min(pay, int); l.bal -= pay - Math.min(pay, int); l.missed = 0;
+      if (l.bal <= 0) endBizLoan(l);
+    } else if (++l.missed >= 3) bizDefault(l);
+  }
+}
+/* ---- Business capital: buildings and machines ----
+   Every business but the bank owns buildings (f.kb, bought from the builders, measured in homes' worth of construction,
+   priced at the market home price) and machines (f.km, bought from manufacturing, measured in units of its goods, priced
+   at what manufacturers charge). Both wear out (DEP_B, DEP_M a year): the stock itself shrinks.
+   Output per worker is multiplied by (kb per output unit of labor ÷ kref.b)^aB × (km per unit ÷ kref.m)^aM (Cobb-Douglas,
+   diminishing returns), where kref is what a day-0 business in that industry has, so day 0 produces what it did before.
+   Investing (each payday, before the payout): one more unit earns its share of sales (aB or aM × a year's sales ÷ the
+   stock: the marginal product × price) every year it lasts; it pays when that beats its yearly cost, interest plus wear:
+   (r + DEP) × its price. So the stock worth having is a × sales ÷ ((r + DEP) × price). r is the yield owners want
+   (reqYield) when it's paid from cash, the business-loan rate when it's borrowed. Sales are a half-year average
+   (f.revY) and machines are priced at a half-year average (S.pmY): capital lasts years, so one good or dear month doesn't
+   swing plans. Each payday a business closes K_ADJ of the gap to the cash target, paid from the profit of that
+   payday (retained earnings); the part that would still pay at the loan rate and the cash didn't cover, it borrows as a
+   company loan (S.cl, see coLoan) if the bank lends (not in its first year: no record to lend on).
+   Buying: buildings are built to order: the builder is paid now (f.pre, earned as it builds), builds orders before
+   homes and hires a bigger crew for them (housingDay); when they're booked up (BUILD_QUEUE days of work waiting), new
+   building plans wait. Machines are bought like any good: the money is set aside
+   (f.mBud) and spent a little each day from manufacturers' stock, cheapest first, at most ORDER_SHARE of a seller's stock
+   (shoppers keep the rest); what can't be bought counts as turned away, so manufacturers raise prices and hire. */
+const BUILD_QUEUE = 60, ORDER_HOMES = 0.5, REV_Y_DAYS = 180, DEP_B = 0.03, DEP_M = 0.10, K_ADJ = 0.1, K_FLOOR = 0.05, K_CAP = 50, RESALE = 0.5, ORDER_SHARE = 0.5, ORDER_DAYS = 30, CO_MIN = 0.01, MFG = 7;
+function buildingSeller() {                                             // the builder with the most staff (as startups pick)
+  const n = f => S.cit.filter(c => c.job === f.id).length;
+  return openFirms(B).map(f => [f, n(f)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id)[0]?.[0] || null;
+}
+// Prices of a unit of buildings (a standard home's building, no land: business land isn't modelled) and of machines (manufacturing's average price), in cents; cached for the day.
+function kPrices() {
+  if (S.kp && S.kp.day === S.day) return S.kp;
+  return (S.kp = { day: S.day, b: S.mkt.bld, m: cents(indPrice(MFG)) });
+}
+const capValB = f => ownedU(f) * kPrices().b, capValM = f => f.km * kPrices().m;   // buildings: the ones it owns (not ones it leases)
+const capVal = f => f.closed ? 0 : capValB(f) + capValM(f) + ownedLand(f);      // depreciated replacement cost, plus the land under what it owns, cents
+const capShare = g => { const a = IND[g]; return a.aB + a.aM > 0 ? a.aB / (a.aB + a.aM) : 0.5; };   // buildings' share of a startup's spending
+// Output multiplier from capital per output unit of labor (units = sum of the workers' eff), 1 for a day-0 business.
+function capMult(f, units) {
+  const a = IND[f.g], r = S.kref[f.g];
+  if (!(units > 0) || !(a.aB + a.aM > 0)) return 1;
+  const x = (k, ref) => ref > 0 ? Math.min(K_CAP, Math.max(K_FLOOR, k / (units * ref))) : 1;
+  return Math.pow(x(f.kb, r.b), a.aB) * Math.pow(x(f.km, r.m), a.aM);
+}
+// Buildings: the buyer has already paid amt cents; the builder books the sale (prepaid, f.pre) and owes the units.
+function orderBuildings(buyer, amt, seller) {
+  if (!(amt > 0)) return;
+  const s = seller || buildingSeller(), u = amt / S.mkt.bld;
+  s.cash += amt; s.totalSales += amt; s.pre += amt; s.bo.push({ f: buyer.id, u, c: amt });
+  buyer.onB += u; S.invDay += amt; buyer.invTot += amt;
+}
+// Machines: amt cents of the buyer's cash are set aside and spent over the next payday period (buyMachines).
+function budgetMachines(f, amt) { if (amt > 0) { f.mBud += amt; f.mDaily = Math.ceil(f.mBud / params.payday); } }
+// A builder builds what it owes from today's output, oldest order first; while homes
+// are wanted too, only its order crew's share of the output (f.ordFrac, at most ORDER_HOMES) goes to orders: homes first. Orders from a
+// business that has since closed are dropped (the builder keeps the money).
+function deliverOrders(f) {
+  let avail = Math.min(f.stock, f.made * (f.ordFrac ?? 1));             // from today's output only: a part-built home stays a home
+  for (let k = 0; k < f.bo.length;) {
+    const o = f.bo[k], b = S.firms[o.f];
+    if (b.closed) { f.pre -= o.c; f.bo.splice(k, 1); continue; }
+    if (avail <= 1e-9) break;
+    const lot = placeLot(b); if (lot < 0) { k++; continue; }            // the buyer has nowhere to put it yet: it waits
+    const x = Math.min(o.u, avail), c = x >= o.u ? o.c : Math.round(o.c * x / o.u);
+    o.u -= x; o.c -= c; f.pre -= c; avail -= x; f.stock -= x; S.lots[lot].biz.u += x; syncKb(b); S.bDel += x; b.onB = Math.max(0, b.onB - x); S.gdpD.bizB += c;
+    if (o.u <= 1e-9) f.bo.splice(k, 1);
+  }
+}
+const backlog = f => f.bo.reduce((a, o) => a + (S.firms[o.f].closed ? 0 : o.u), 0);
+// Cents of new building orders the builders will take: up to BUILD_QUEUE days of what they built yesterday (at least a
+// quarter of a home) in all orders waiting. Past that a business puts off building (it tries again next payday).
+function buildRoom() {
+  const bs = openFirms(B), queued = bs.reduce((a, f) => a + backlog(f), 0), cap = Math.max(0.25, BUILD_QUEUE * bs.reduce((a, f) => a + f.made * (f.ordFrac ?? 1), 0));
+  return Math.max(0, cap - queued) * S.mkt.bld;
+}
+// Each day, after production: businesses with a machine budget buy from manufacturers' stock, cheapest first.
+function buyMachines() {
+  const sellers = openFirms(MFG).filter(f => !(f.darkUntil > S.day)).sort((a, b) => a.price - b.price || a.id - b.id);
+  const room = new Map(sellers.map(f => [f, f.stock * ORDER_SHARE]));
+  for (const f of S.firms) {
+    if (f.closed || !(f.mBud > 0)) continue;
+    let want = Math.min(f.mBud, f.mDaily, Math.max(0, fLiq(f)));
+    for (const s of sellers) {
+      if (want < 1) break;
+      const p = cents(s.price), u = Math.min(room.get(s), want / p); if (u <= 0) continue;
+      const amt = Math.min(want, Math.round(u * p)); if (amt <= 0) continue;
+      room.set(s, room.get(s) - u); s.stock -= u;
+      if (s !== f) { fPay(f, amt); s.cash += amt; } s.totalSales += amt;
+      f.mBud -= amt; f.km += u; want -= amt; S.invDay += amt; f.invTot += amt; S.gdpD.mach += amt;
+    }
+    if (want >= 1 && sellers.length) { sellers[0].short += want / cents(sellers[0].price); sellers[0].lost += want / cents(sellers[0].price); }   // couldn't get them: turned away
+  }
+}
+// Day-0 capital: what pays at the owners' yield on the business's sales (the steady state of the investing rule), and
+// that sets kref, so every day-0 business's multiplier is exactly 1.
+function seedCapital() {
+  const kp = kPrices(), r = reqYield(); S.pmY = kp.m;
+  for (const f of S.firms) {
+    const a = IND[f.g]; if (f.g === BANK || !(a.aB + a.aM > 0)) continue;
+    const units = S.cit.reduce((s, c) => s + (c.job === f.id ? eff(c, f.g) : 0), 0) || 1, rev = f.revEma * 365;
+    f.kb = a.aB * rev / ((r + DEP_B) * kp.b); f.km = a.aM * rev / ((r + DEP_M) * kp.m);
+    S.kref[f.g] = { b: f.kb / units, m: f.km / units }; f.yEma = f.revEma; f.revY = f.revEma;
+  }
+}
+// Cents it would take to bring each stock (buildings, machines) up to what pays at interest rate r (a fraction a year).
+function capWant(f, r, rev) {
+  const a = IND[f.g], pb = S.mkt.bld, pm = S.pmY;
+  return [a.aB > 0 ? Math.max(0, a.aB * rev / ((r + DEP_B) * pb) - f.kb - f.onB) * pb : 0,
+          a.aM > 0 ? Math.max(0, (a.aM * rev / ((r + DEP_M) * pm) - f.km) * pm - f.mBud) : 0];
+}
+// Payday investing (see above). cashMax: the most it may take from its cash (the profit left after wages). Returns cents taken from cash.
+function invest(f, cashMax) {
+  const a = IND[f.g];
+  if (f.g === BANK || !(a.aB + a.aM > 0) || !buildingSeller() || !openFirms(MFG).length) return 0;
+  const rev = f.revY * 365;
+  if (!(rev > 0)) return 0;
+  const wc = capWant(f, reqYield(), rev);
+  wc[0] = Math.min(wc[0], buildRoom() / K_ADJ);                       // builders booked up: wait
+  let land = 0;                                                        // somewhere to build (see bizRoom)
+  if (wc[0] > 0) { const r = bizRoom(f, wc[0] / S.mkt.bld, rev, cashMax); land = r.land; if (!r.ok) wc[0] = 0; }
+  const tc = (wc[0] + wc[1]) * K_ADJ;
+  const fromCash = Math.floor(Math.max(0, Math.min(tc, cashMax - land, fLiq(f) - f.pre - f.mBud)));
+  if (fromCash > 0) { const kb = Math.floor(fromCash * wc[0] / (wc[0] + wc[1])); fPay(f, kb); orderBuildings(f, kb); budgetMachines(f, fromCash - kb); }
+  // Borrow only what would still pay at the loan rate and the cash didn't cover.
+  const rate = bizRate(f.g), wl = capWant(f, rate / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / K_ADJ); if (!(wc[0] > 0)) wl[0] = 0;
+  const want = Math.round(Math.min((wl[0] + wl[1]) * K_ADJ, tc - fromCash));
+  if (want >= CO_MIN * rev && want > 0) coLoan(f, want, wl, rate, rev);
+  return fromCash + land;
+}
+/* ---- Company loans ----
+   A business borrows for capital in its own name (S.cl), whoever owns it: no founder guarantees it, unlike the startup
+   loan (S.bl), which stays the founder's. Priced per loan like any other (coQ, offerFrom: its monthly sales carry the
+   payments, its spare cash is its cushion, a missed payment on another of its loans is a bad record, and the capital it
+   buys backs it), term BL_MONTHS, amortizing; the bank lends only to a business at least a year old (no record to judge
+   it on before that). Payments come out of its cash on the first payday on or
+   after each due date, before wages and dividends. Three missed payments, or closing while it owes, is a default: the bank
+   takes its cash and its capital sold secondhand (see sellCapital), and writes off the rest (the owners lose their
+   shares' value, not their own money). Defaults go into the same per-industry record as startup loans, so they raise
+   that industry's premium. */
+const coLoanOf = f => f.cls.reduce((a, id) => a + S.cl[id].bal, 0);
+const coPayOf = f => f.cls.reduce((a, id) => a + S.cl[id].pay, 0);
+const coLoanTotal = () => S.firms.reduce((a, f) => a + coLoanOf(f), 0);
+function coLoan(f, amt, split, rate, rev) {
+  if (S.day - f.founded < 365) return null;
+  const wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / K_ADJ); return (w[0] + w[1]) * K_ADJ; };
+  const o = bestOffer(coQ(f, amt, BL_MONTHS, RESALE * amt), bookMap(), null, 0, o => wantAt(o.r) >= amt); if (!o) return null;   // the lowest offer from a bank with the money, at a rate at which it still wants that much capital
+  const bank = o.b; rate = o.r; const pay = o.pay;
+  const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
+  S.cl.push(l); f.cls.push(l.id); bank.res -= amt; S.coLent += amt; signLoan(bank, o, amt, BL_MONTHS);
+  const kb = Math.floor(amt * split[0] / (split[0] + split[1]));
+  orderBuildings(f, kb); f.cash += amt - kb; budgetMachines(f, amt - kb);   // buildings: straight to the builder; machines: set aside to buy
+  return l;
+}
+// A company loan for wages (the pay premium): priced like coLoan (a year old), but unsecured and over a shorter term. One wage loan per business per bank, topped up. Returns the cents lent (0 if refused).
+function wageLoan(f, amt) {
+  if (amt <= 0 || f.g === BANK || S.day - f.founded < 365) return 0;
+  const rev = f.revY * 365; if (!(rev > 0)) return 0;
+  if (f.cls.reduce((a, id) => a + (S.cl[id].wage ? S.cl[id].bal : 0), 0) + amt > WAGE_LOAN_CAP * rev) return 0;
+  const o = bestOffer(coQ(f, amt, WAGE_LOAN_MONTHS, 0), bookMap()); if (!o) return 0;   // nothing to sell if it fails: priced unsecured
+  const bank = o.b, rate = o.r, old = f.cls.map(id => S.cl[id]).find(l => l.wage && l.bk === bank.id);
+  const pay = old ? annuity(amt + old.bal, rate, WAGE_LOAN_MONTHS) : o.pay;
+  if (old) { old.bal += amt; old.amt += amt; old.rate = rate; old.pay = pay; old.pd = o.pd; old.m = o.m; }
+  else { const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, pd: o.pd, m: o.m, due: S.day + 30, missed: 0, closed: false, start: S.day, wage: true }; S.cl.push(l); f.cls.push(l.id); }
+  bank.res -= amt; S.coLent += amt; S.wageLent += amt; f.cash += amt; signLoan(bank, o, amt, WAGE_LOAN_MONTHS);
+  return amt;
+}
+function coPayDay(f) {                                                 // payday: pay what's due
+  for (const id of f.cls.slice()) {
+    const l = S.cl[id], bank = S.firms[l.bk]; if (l.due > S.day) continue;
+    l.due += 30;
+    const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
+    if (fLiq(f) - f.fund - f.pre - f.mBud >= pay) { fPay(f, pay); bank.cash += Math.min(pay, int); bank.res += pay - Math.min(pay, int); l.bal -= pay - Math.min(pay, int); l.missed = 0; if (l.bal <= 0) coEnd(l); }
+    else if (++l.missed >= 3) coDefault(f);
+  }
+}
+function coEnd(l) { l.bal = 0; l.closed = true; l.end = S.day; const f = S.firms[l.f]; f.cls = f.cls.filter(id => id !== l.id); }
+// The bank collects what a business owes: its cash, then its capital sold secondhand, then writes off the rest.
+function coDefault(f, closing) {
+  let owed = coLoanOf(f);
+  if (owed <= 0) return;
+  f.mBud = 0; fDrawAll(f);
+  if (!closing && owed > f.cash) { const v = capValM(f) * RESALE; if (v > 0) f.cash += sellCapital(f, Math.min(1, (owed - f.cash) / v)); }
+  for (const id of f.cls.slice()) {
+    const l = S.cl[id], bank = S.firms[l.bk], x = Math.max(0, Math.min(l.bal, f.cash - f.pre));
+    f.cash -= x; bank.res += x; l.bal -= x;
+    if (l.bal > 0) { const lost = l.bal; S.bb.def[l.g]++; S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
+    coEnd(l);
+  }
+}
+// Sells `share` of f's buildings and machines secondhand, at RESALE of replacement cost, to the other businesses in its
+// industry (most cash first, each paying up to half its free cash). Returns the cents raised; what nobody buys stays with f.
+function sellCapital(f, share) {                                       // machines only: buildings stay on their lots (see closeProps)
+  const kp = kPrices();
+  let ub = 0, um = f.km * share, raised = 0;
+  for (const b of openFirms(f.g).filter(x => x !== f && !(x.darkUntil > S.day)).sort((x, y) => fLiq(y) - fLiq(x) || x.id - y.id)) {
+    const val = (ub * kp.b + um * kp.m) * RESALE; if (val < 1) break;
+    const pay = Math.floor(Math.min(val, (fLiq(b) - b.fund - b.pre - b.mBud) / 2)); if (pay <= 0) continue;
+    const s = pay / val; fPay(b, pay); raised += pay; S.kSold += pay;
+    b.km += um * s; f.km -= um * s; um -= um * s;
+  }
+  return raised;
+}
+// Closing: everything is sold secondhand if a rival will buy it, the rest scrapped; the proceeds repay company loans
+// first (anything still owed is written off) and the rest goes to the owners with its cash.
+const bizHeir = f => { const o = f.owners.find(o => !S.cit[o.ci].dead); return o ? o.ci : S.live.filter(c => !isMinor(c)).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id)[0].id - 1; };   // its biggest living owner (not the retirement funds' pool)
+function closeCapital(f, heir = bizHeir(f)) {
+  for (const o of f.bo) S.firms[o.f].onB = Math.max(0, S.firms[o.f].onB - o.u);
+  f.bo = []; f.pre = 0; f.mBud = 0;                                    // a builder that closes never builds what it was paid for
+  f.cash += sellCapital(f, 1);
+  S.kScrap += capValM(f); f.km = 0; f.onB = 0;
+  closeProps(f, heir);                                                 // its buildings and land: see closeProps
+  coDefault(f, true);
+}
+/* ---- Business property (see DECISIONS "Business real estate") ----
+   Every business but a bank stands on one or more lots of the town map, the same lots homes use (a lot holds a home or a
+   business building, never both). S.lots[i].biz = { u: building units on it (a standard home's building = 1; it wears
+   DEP_B a year), of: the business that owns it (-1: none), oc: the citizen who owns it (-1: none), occ: the business using
+   it (-1: empty), rent, due, owed (its lease, monthly, paid a month ahead like a home's; a tenant two months behind is evicted), rentAsk and vac (asking rent and
+   the day it emptied), sale: { ask, since } }. A business's buildings in use (f.kb, what production counts) = the units on
+   the lots it occupies, owned or leased; its books count the buildings and land of the lots it owns. A lot holds about
+   LOT_U units: an owner that fills its lot buys another (the cheapest free lot: nothing in the sim makes shoppers favour
+   the town centre, so a business gains nothing by paying for central land). */
+const LOT_U = 4, BIZ_GRACE = 30, BIZ_LIST = 60, BIZ_CONVERT = 365, BIZ_ADD = 0.5, BIZ_EMPTY_U = 0.05, BIZ_RENT_MAX = 0.25;
+const bizLotIdx = () => { const a = []; for (let i = 0; i < S.lots.length; i++) if (S.lots[i].biz) a.push(i); return a; };
+const propVal = lot => lotLand(lot) + S.lots[lot].biz.u * S.mkt.bld;                       // cents: land + building
+const bizRentMkt = lot => Math.max(1, Math.round(S.mkt.rent * propVal(lot) / S.mkt.price));   // priced like a home: the homes' rent per dollar of value
+const propOwner = P => P.of >= 0 ? S.firms[P.of] : P.oc >= 0 ? S.cit[P.oc] : null;
+const propOwnerName = P => P.of >= 0 ? S.firms[P.of].name : P.oc >= 0 ? S.cit[P.oc].name : null;
+const freeCash = f => Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0));   // till, then savings (as far as its bank can pay)
+function tenure(f) { let o = 0, l = 0; for (const L of S.lots) if (L.biz && L.biz.occ === f.id) { if (L.biz.of === f.id) o++; else l++; } return o && l ? "Both" : o ? "Owned" : l ? "Leased" : null; }
+const hasSpace = f => S.lots.some(L => L.biz && L.biz.occ === f.id);
+const ownedU = f => S.lots.reduce((a, L) => a + (L.biz && L.biz.of === f.id ? L.biz.u : 0), 0);
+const ownedLand = f => S.lots.reduce((a, L, i) => a + (L.biz && L.biz.of === f.id ? lotLand(i) : 0), 0);
+const ownedProp = f => ownedLand(f) + ownedU(f) * S.mkt.bld;
+const bizRentOf = f => S.lots.reduce((a, L) => a + (L.biz && L.biz.occ === f.id && L.biz.of !== f.id ? L.biz.rent : 0), 0);   // monthly rent it pays
+const propsOfC = c => S.lots.reduce((a, L, i) => a + (L.biz && L.biz.oc === c.id - 1 ? propVal(i) : 0), 0);   // business property a citizen owns
+function syncKb(f) { let k = 0; for (const L of S.lots) if (L.biz && L.biz.occ === f.id) k += L.biz.u; f.kb = k; }
+function syncAllKb() { for (const f of S.firms) if (!f.closed) f.kb = 0; for (const L of S.lots) if (L.biz && L.biz.occ >= 0) S.firms[L.biz.occ].kb += L.biz.u; }
+const newProp = (u, of, oc, occ) => ({ u, of, oc, occ, rent: 0, due: 0, owed: 0, rentAsk: 0, vac: occ >= 0 ? -1 : S.day, sale: null });
+// The cheapest lot nobody uses (no home, no business, not held by a citizen after a fire, no rebuild on order).
+function cheapLot() {
+  const used = new Set(liveHouses().map(h => h.lot)); let best = -1;
+  S.lots.forEach((L, i) => { if (!L.biz && !used.has(i) && L.own < 0 && !L.ord && (best < 0 || S.lotWt[i] < S.lotWt[best])) best = i; });
+  return best;
+}
+// Pays a free lot's land value to whoever holds it: the builder that bought it, else the builders' owners (the town's
+// undeveloped land, as when a builder sells a home on it).
+function payForLand(lot, price) {
+  const L = S.lots[lot], b = buildingSeller();
+  if (L.paid > 0) b.cash += price; else { payOwners(b, price); S.landDivs = (S.landDivs || 0) + price; }
+  L.paid = 0;
+}
+// f buys a free lot at its land value (out of at most `max` cents of its free cash). Returns true if bought.
+function buyLot(f, lot, max = Infinity) {
+  if (lot < 0 || !buildingSeller()) return false;
+  const price = Math.round(lotLand(lot));
+  if (price > Math.min(max, freeCash(f))) return false;
+  fPay(f, price); payForLand(lot, price);
+  S.lots[lot].biz = newProp(0, f.id, -1, f.id); S.lots[lot].had = true; S.lotsToBiz++; f.bLot = lot;
+  return true;
+}
+function payRent(f, P, amt) {
+  if (amt <= 0) return;
+  fPay(f, amt); const o = propOwner(P); o.cash += amt; S.bizRentPaid += amt;   // from the till, then savings
+  if (P.oc >= 0) { o.rentIn += amt; if (!o.dead) addInc(o, amt); }
+}
+function leaseLot(f, lot, rent) {                                       // f moves into an empty building, paying a month ahead
+  const P = S.lots[lot].biz; P.occ = f.id; P.rent = rent; P.owed = 0; P.due = S.day + LEASE_DAYS; P.vac = -1; P.sale = null;
+  payRent(f, P, rent); syncKb(f); S.bizLeases++;
+}
+function vacate(lot) {                                                  // the business using it leaves (or closes)
+  const P = S.lots[lot].biz, f = P.occ >= 0 ? S.firms[P.occ] : null;
+  P.occ = -1; P.rent = 0; P.owed = 0; P.due = 0; P.vac = S.day; P.rentAsk = bizRentMkt(lot);
+  if (f) syncKb(f);
+}
+// A sale of a business property between owners. Market sales move the land price as a home sale does (forced ones don't).
+function sellProp(lot, price, buyer, forced = false) {
+  const P = S.lots[lot].biz, seller = propOwner(P);
+  if (buyer.g != null) fPay(buyer, price); else if (!payOut(buyer, price)) throw new Error("property buyer short");
+  seller.cash += price;
+  if (P.oc >= 0 && owes(seller) > 0) collect(seller, price);
+  if (!forced) { const m = S.mkt, res = (price - P.u * S.mkt.bld) / S.lotWt[lot]; m.land = Math.max(LAND_MIN * m.bld, (1 - LAND_W) * m.land + LAND_W * Math.min(3 * m.land, Math.max(0.3 * m.land, res))); m.price = Math.round(m.land + m.bld); }
+  if (buyer.g != null) { P.of = buyer.id; P.oc = -1; } else { P.of = -1; P.oc = buyer.id - 1; }
+  P.sale = null; S.propSales++; if (P.occ < 0) P.vac = S.day;           // an empty one: the new owner's clock starts
+}
+// Empty buildings f could lease: the cheapest asking rent per unit of building, among those whose rent fits in
+// BIZ_RENT_MAX of its yearly sales (any rent for a business with no sales yet) and a month of which it can pay now.
+function leaseFor(f, rev, cashMax = freeCash(f)) {
+  let best = -1;
+  for (const i of bizLotIdx()) {
+    const P = S.lots[i].biz; if (P.occ >= 0 || P.u < BIZ_EMPTY_U || P.of === f.id || P.rentAsk > cashMax || (rev > 0 && P.rentAsk * 12 > BIZ_RENT_MAX * rev)) continue;
+    if (best < 0 || P.rentAsk / P.u < S.lots[best].biz.rentAsk / S.lots[best].biz.u) best = i;
+  }
+  return best;
+}
+// Paying a business's building investment needs somewhere to build: its own lot (another is bought when it fills; see
+// placeLot). A business that only leases first takes an empty building if there is one (then it needn't build), else buys
+// the cheapest free lot (out of at most cashMax). It adds space only for BIZ_ADD units or more. Returns the cents spent on
+// land and whether it may order buildings.
+function bizRoom(f, gap, rev, cashMax) {
+  if (S.lots.some(L => L.biz && L.biz.of === f.id && L.biz.occ === f.id)) return { ok: true, land: 0 };
+  if (gap < BIZ_ADD) return { ok: false, land: 0 };
+  const v = leaseFor(f, rev, Math.min(cashMax, freeCash(f)));
+  if (v >= 0) { leaseLot(f, v, S.lots[v].biz.rentAsk); return { ok: false, land: S.lots[v].biz.rent }; }
+  const lot = cheapLot(), price = lot >= 0 ? Math.round(lotLand(lot)) : 0;
+  return lot >= 0 && buyLot(f, lot, cashMax) ? { ok: true, land: price } : { ok: false, land: 0 };
+}
+// Where newly built units go: the lot it's building on, else its own lot with the most room; when they're all full, it
+// buys another lot if it can, else builds higher. -1: nowhere yet (it holds no lot of its own and can't buy one).
+function placeLot(f) {
+  let best = -1, room = -Infinity;
+  if (f.bLot != null) { const P = S.lots[f.bLot].biz; if (P && P.of === f.id && P.occ === f.id && P.u < LOT_U) return f.bLot; }
+  S.lots.forEach((L, i) => { if (L.biz && L.biz.of === f.id && L.biz.occ === f.id && LOT_U - L.biz.u > room) { room = LOT_U - L.biz.u; best = i; } });
+  if (best >= 0 && room > 0) return best;
+  const lot = cheapLot(); if (buyLot(f, lot)) return lot;
+  return best;
+}
+// A business with no space at all (a new owner closed its building, it was evicted, or a fire took the one it leased):
+// it leases an empty building if it can, else buys a lot to build on.
+function findSpace(f) {
+  const rev = f.revY * 365, v = leaseFor(f, rev);
+  if (v >= 0) { leaseLot(f, v, S.lots[v].biz.rentAsk); return true; }
+  return buyLot(f, cheapLot());
+}
+// A new business in industry g: where it would go. Options (each with its upfront cost beyond its machines, and its
+// monthly cost): lease the cheapest empty building (the rent: it needn't build); buy the cheapest one for sale; or buy the
+// cheapest free lot and build. Owning costs the loan rate on the price plus the building's wear. Cheapest a month first.
+function spaceOptions(g, cost) {
+  const cb = Math.round(cost * capShare(g)), r = bizRate(g) / 100, opts = [];
+  let lease = -1, buy = -1;
+  for (const i of bizLotIdx()) {
+    const P = S.lots[i].biz; if (P.occ >= 0 || P.u < BIZ_EMPTY_U) continue;
+    if (lease < 0 || P.rentAsk < S.lots[lease].biz.rentAsk) lease = i;
+    if (P.sale && (buy < 0 || P.sale.ask < S.lots[buy].biz.sale.ask)) buy = i;
+  }
+  if (lease >= 0) opts.push({ kind: "lease", lot: lease, up: S.lots[lease].biz.rentAsk, cb: 0, month: S.lots[lease].biz.rentAsk });
+  if (buy >= 0) { const P = S.lots[buy].biz; opts.push({ kind: "buy", lot: buy, up: P.sale.ask, cb: 0, month: P.sale.ask * r / 12 + P.u * S.mkt.bld * DEP_B / 12 }); }
+  const lot = cheapLot();
+  if (lot >= 0) { const land = Math.round(lotLand(lot)); opts.push({ kind: "land", lot, up: land, cb, month: (land + cb) * r / 12 + cb * DEP_B / 12 }); }
+  return opts.sort((a, b) => a.month - b.month || a.up - b.up).map(o => ({ ...o, cost: cost - cb + o.up + o.cb }));
+}
+// A business closes: its leases end; what it owns goes to its biggest living owner, or, while it still owes company
+// loans or its founder's loan that its cash and savings don't cover, is sold to the richest citizen who can pay FORCED_DISC of its value (the money pays the loans).
+function closeProps(f, heir) {
+  for (const i of bizLotIdx()) {
+    const P = S.lots[i].biz; if (P.of !== f.id && P.occ !== f.id) continue;
+    if (P.occ === f.id) vacate(i);
+    if (P.of !== f.id) continue;
+    const owed = coLoanOf(f) + (f.loan != null ? S.bl[f.loan].bal : 0) - fLiq(f), price = Math.round(propVal(i) * FORCED_DISC);   // its loans (company loans, and the founder's: its capital is the collateral) beyond its cash and savings
+    const buyer = owed > 0 ? S.live.filter(c => !isMinor(c) && owes(c) <= 0 && cashAvail(c) >= price * 1.2).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0] : null;
+    if (buyer) sellProp(i, price, buyer, true); else { P.of = -1; P.oc = heir; P.sale = null; }
+  }
+  f.kb = 0; f.bLot = null;
+}
+// A business building is gone (fire or storm): the land stays its owner's. A leased one: the lease ends and the tenant looks
+// for space elsewhere; the owner sells the bare lot (see bizPropDay). Its occupant loses the machines inside too.
+function bizRaze(i) {
+  const P = S.lots[i].biz, f = P.occ >= 0 ? S.firms[P.occ] : null, D = disState();
+  let v = P.u * S.mkt.bld;
+  if (f) { const sh = f.kb > 0 ? Math.min(1, P.u / f.kb) : 0; v += f.km * sh * kPrices().m; f.km *= 1 - sh; }
+  P.u = 0; S.kLostDis += v; D.capLost = (D.capLost || 0) + v; D.rubble[i] = S.day; D.bizRazed = (D.bizRazed || 0) + 1;
+  if (f) { f.stock = 0; f.darkUntil = Math.max(f.darkUntil || 0, S.day + 14); if (P.of !== f.id) { vacate(i); findSpace(f); } else syncKb(f); }
+}
+// Daily: rent day for leased business buildings, empty ones looking for tenants and buyers, conversions to housing land,
+// investors buying, and businesses with no space looking for some.
+function bizPropDay(essDay) {
+  const idx = bizLotIdx();
+  for (const i of idx) {                                                 // rent day: a month ahead; a tenant two months behind is evicted
+    const P = S.lots[i].biz; if (P.occ < 0 || P.of === P.occ || P.due !== S.day) continue;
+    // Rent comes before machines it has budgeted for (that purchase is put off), not out of money customers prepaid.
+    const f = S.firms[P.occ], behind = P.owed > 0, bill = P.owed + P.rent, pay = Math.min(bill, Math.max(0, fLiq(f) - f.pre - (f.fund || 0)));
+    if (pay > freeCash(f)) f.mBud = Math.max(0, f.mBud - (pay - freeCash(f)));
+    payRent(f, P, pay); P.owed = bill - pay;
+    if (behind && P.owed >= 2 * P.rent) { vacate(i); S.bizEvictions++; continue; }
+    P.rent = bizRentMkt(i); P.due = S.day + LEASE_DAYS;               // renews at the market rent
+  }
+  for (const i of idx) {
+    const P = S.lots[i].biz;
+    if (P.occ >= 0) {                                                    // an owner in debt sells (with the tenant in it)
+      if (P.oc >= 0 && !P.sale && owes(S.cit[P.oc]) > 0) P.sale = { ask: Math.round(propVal(i) * ASK_START), since: S.day };
+    } else {
+      const age = S.day - P.vac;
+      if (age > 0 && age % 7 === 0) P.rentAsk = Math.max(Math.round(0.3 * bizRentMkt(i)), Math.round(P.rentAsk * (1 - RENT_STEP / 3)));
+      if (!P.sale && age >= BIZ_LIST) P.sale = { ask: Math.round(propVal(i) * ASK_START), since: S.day };
+      // Empty long enough (a bare lot: a month), the owner sells it to a builder for its land value: homes pay more than nobody.
+      if (age >= (P.u < BIZ_EMPTY_U ? 30 : BIZ_CONVERT) && convertLot(i)) continue;
+    }
+    if (P.sale && S.day > P.sale.since && (S.day - P.sale.since) % 7 === 0) P.sale.ask = Math.max(Math.round(lotLand(i)), Math.round(P.sale.ask * (1 - ASK_CUT)));
+  }
+  // Investors: a citizen with the price plus two months of costs to spare (richest first), else a business with three times
+  // the price in free cash, buys a listed building when a year of its market rent is INVEST_YIELD of the price or more.
+  for (const i of bizLotIdx().filter(i => S.lots[i].biz.sale).sort((a, b) => S.lots[a].biz.sale.ask - S.lots[b].biz.sale.ask || a - b)) {
+    const P = S.lots[i].biz, ask = P.sale.ask; if (bizRentMkt(i) * 12 < INVEST_YIELD * ask) continue;
+    const c = S.live.filter(c => !isMinor(c) && c.id - 1 !== P.oc && owes(c) <= 0 && cashAvail(c) - 60 * essDay * (1 + depsOf(c)) >= ask).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0];
+    const f = c ? null : S.firms.filter(f => !f.closed && f.g !== BANK && f.id !== P.of && freeCash(f) >= 3 * ask).sort((a, b) => freeCash(b) - freeCash(a) || a.id - b.id)[0];
+    if (c || f) sellProp(i, ask, c || f);
+  }
+  for (const f of S.firms) if (!f.closed && f.g !== BANK) { if (hasSpace(f) || findSpace(f)) f.noSp = 0; else { f.noSp = (f.noSp || 0) + 1; S.noSpaceDays++; } }   // a month without: it closes (see 8. Closing)
+}
+// An empty business lot becomes builders' land: the builder with the most cash to spare pays its land value (none can: try
+// tomorrow); the building is scrapped. The builders then put homes there, or a business buys it.
+function convertLot(i) {
+  const P = S.lots[i].biz, price = Math.round(lotLand(i)), f = openFirms(B).slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
+  if (!f || fLiq(f) - f.pre < price) return false;
+  const o = propOwner(P); fPay(f, price); o.cash += price;
+  if (P.oc >= 0 && owes(o) > 0) collect(o, price);
+  S.kScrap += P.u * S.mkt.bld; S.lots[i].biz = null; S.lots[i].paid += price; S.bizConv++;
+  if (P.of >= 0 && o.bLot === i) o.bLot = null;
+  return true;
+}
+// Day 0: each business (not the banks) gets the lots nearest the town centre it needs for its buildings (LOT_U units a lot).
+function placeBizDay0() {
+  const order = S.lots.map((_, i) => i).sort((a, b) => lotDist(a) - lotDist(b) || a - b); let k = 0;
+  for (const f of S.firms) {
+    if (f.g === BANK) continue;
+    const n = Math.max(1, Math.ceil(f.kb / LOT_U - 1e-9));
+    for (let j = 0; j < n; j++) { const lot = order[k++]; S.lots[lot].biz = newProp(j < n - 1 ? LOT_U : f.kb - LOT_U * (n - 1), -1, -1, f.id); S.lots[lot].had = true; }
+  }
+}
+// Day 0, once homes and land prices are set: about half the businesses lease from a random household head at the market
+// rent (due on a random day of the first month); the rest own their lots.
+function tenureDay0(seed, heads) {
+  const r = mulberry32((seed * 2246822519) ^ 0xb12e57a7);
+  for (const f of S.firms) {
+    if (f.g === BANK) continue;
+    const lease = r() < 0.5, ll = heads[Math.floor(r() * heads.length)], due = 1 + Math.floor(r() * LEASE_DAYS);
+    for (const i of bizLotIdx()) { const P = S.lots[i].biz; if (P.occ !== f.id) continue;
+      if (lease) { P.oc = ll; P.rent = bizRentMkt(i); P.due = due; } else P.of = f.id; }
+  }
+}
+function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's offer for the new mortgage (if loanAmt > 0; see bestOffer)
+  const buyer = S.cit[buyerCi], lender = o && o.b;
+  if (loanAmt > 0) { lender.res -= loanAmt; buyer.cash += loanAmt; }
+  if (!payOut(buyer, price)) throw new Error("buyer short");
+  // Seller: a builder books it as a sale; otherwise any mortgage is paid off first.
+  let proceeds = price;
+  if (h.ownerF >= 0) {                                                 // a builder's new home: the land part of a lot it never paid for goes to its owners
+    const f = S.firms[h.ownerF], L = S.lots[h.lot], land = L.paid > 0 ? 0 : Math.min(price, Math.round(landOf(h)));
+    f.cash += price - land; f.totalSales += price - land; f.sold++; proceeds = 0; L.paid = 0;
+    if (land > 0) { payOwners(f, land); S.landDivs = (S.landDivs || 0) + land; }
+  }
+  else {
+    if (h.loan != null) {
+      const bank = S.firms[S.loans[h.loan].bk]; bank.bx.ended += S.loans[h.loan].bal;
+      // A foreclosure also bills the borrower the bank's costs (legal fees, upkeep, agents), out of
+      // whatever the sale left over; what that doesn't cover is added to their debt.
+      const l = S.loans[h.loan], fee = h.fore ? Math.round(FORE_COST * l.bal) : 0;
+      proceeds = closeLoan(l, proceeds);
+      const paid = Math.min(fee, proceeds); bank.cash += paid; proceeds -= paid;
+      if (fee > paid) { const b = S.cit[l.ci]; addDebt(b, fee - paid, l.bk); b.debtInt += fee - paid; }
+    }
+    if (h.ownerC >= 0) S.cit[h.ownerC].cash += proceeds;
+  }
+  if (h.ownerC >= 0 && h.occ === h.ownerC) evict(h);                   // seller moves out
+  if (!h.fore) landSale(h, price);                                      // foreclosure sales are distressed: they don't set the land price
+  h.ownerC = buyerCi; h.ownerF = -1; h.sale = null; h.lastSale = price; h.lastSaleDay = S.day; h.fore = false; S.sales++;
+  if (loanAmt > 0) {
+    const l = { id: S.loans.length, h: h.id, ci: buyerCi, bk: lender.id, bal: loanAmt, amt: loanAmt, rate: o.r, pay: mortgagePay(loanAmt, o.r), pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
+    S.loans.push(l); h.loan = l.id; signLoan(lender, o, loanAmt, 360);
+  }
+  if (moveIn) {
+    if (h.occ >= 0 && h.occ !== buyerCi) evict(h);
+    if (buyer.home >= 0) { const old = S.houses[buyer.home]; if (old.occ === buyerCi) { if (old.ownerC === buyerCi) { old.occ = -1; old.vacantSince = S.day; old.rentAsk = Math.round(S.mkt.rent * rentF(old)); } else evict(old); } }
+    h.occ = buyerCi; buyer.home = h.id; h.rent = 0; buyer.with = -1;   // a grown child buying moves out
+  }
+}
+
+const RENT_STEP = 0.03;   // rents move a third of this a day (the shops' old daily price step)
+function housingDay(essDay) {
+  const P = params, k = RENT_STEP, live = liveHouses(), rng = S.rng;
+  const monthlyInc = c => c.inc / INC_DAYS * 30;
+  landDay();
+  S.bedN = S.cit.map(c => c.dead || isMinor(c) ? 1 : bedsNeeded(c));
+  const need = c => S.bedN[c.id - 1];
+  // 1. Wear and tear. A house that reaches 0 is torn down and its occupant has to move; the owner keeps the land.
+  for (const h of live) {
+    h.cond -= DECAY;
+    if (h.cond <= 0) clearHouse(h);
+  }
+  // 2. Empty lots: their owners rebuild or sell them to a builder (lotDecide). Builders build rebuild orders first (paid
+  //    up front, no permit needed), then a home for sale on the most valuable free lot, if a building permit is left: the
+  //    size and quality the town is shortest of (planHome). The land part of a sale on a lot the builders never paid for
+  //    goes to the builder's owners (it was the town's undeveloped land they held); see transfer.
+  S.lots.forEach((L, i) => { if (L.own >= 0 && !L.ord) lotDecide(i, essDay); });
+  for (const f of openFirms(B)) for (let guard = 0; guard < 20; guard++) {
+    const oi = S.hq.findIndex(o => o.f === f.id || S.firms[o.f].closed);
+    if (oi >= 0) {
+      const o = S.hq[oi];
+      if (o.f !== f.id) { o.f = f.id; o.c = 0; }                         // its builder closed: another takes it over (the money went with the first)
+      if (f.stock < o.u) break;
+      f.stock -= o.u; f.pre -= o.c; S.hq.splice(oi, 1);
+      const h = newHouse(o.lot, 100, S.day, o.bed, o.q), c = S.cit[o.ci]; S.houses.push(h); S.built++; S.rebuilds++; S.gdpD.home += o.u * S.mkt.bld;
+      if (c.dead) { h.ownerF = f.id; list(h); } else { h.ownerC = o.ci; h.rentAsk = Math.round(S.mkt.rent * rentF(h)); }
+      continue;
+    }
+    if (!f.plan) f.plan = planHome();
+    const u = BED_UNITS[f.plan.bed - 1] * QUAL_UNITS[f.plan.q];
+    if (f.stock < u) break;
+    if (!permitOk()) { S.permitWaits++; break; }
+    const lot = freeLot(); if (lot < 0) break;
+    f.stock -= u; const h = newHouse(lot, 100, S.day, f.plan.bed, f.plan.q); f.plan = null;
+    h.ownerF = f.id; S.houses.push(h); list(h); S.built++; S.permitLog.push(S.day); S.gdpD.home += u * S.mkt.bld;   // GDP: the building's value, not the land
+  }
+  // 3. Rent day. Tenants pay a month ahead. One who can't pay in full falls behind: the lease still
+  //    rolls on, and the unpaid part is owed to the landlord. Next rent day they owe this month plus
+  //    the arrears, paying arrears first; if they're still a full month or more behind, they're evicted
+  //    and the arrears become their debt to the landlord (see addRentDebt). While behind they can't move to a cheaper home. At renewal the
+  //    landlord raises the rent RENT_STEP ÷ 3 (1%) when under 5% of homes sit
+  //    empty, and cuts it as much when more do. The tenant moves if an empty home rents for much less.
+  const vacant = () => liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore);   // empty homes a citizen owns (listed ones too)
+  // Looking for a home: households with none, plus grown children at home with a job who could afford the market rent.
+  const seekers = () => S.live.reduce((a, c) => a + (isMinor(c) ? 0 : c.with < 0 ? (c.home < 0 ? 1 : 0) : c.job >= 0 && S.mkt.rent <= HOME_SHARE * monthlyInc(c) ? 1 : 0), 0);
+  const essGoods = cents(indPrice(0)) + cents(indPrice(1)), depCost = c => depsOf(c) * 30 * essGoods;   // a month of basics for the people they pay for
+  for (const h of liveHouses()) {
+    if (h.occ < 0 || h.ownerC < 0 || h.occ === h.ownerC || h.due !== S.day) continue;
+    const t = S.cit[h.occ];
+    const vr = (vacant().length - seekers()) / liveHouses().length;
+    h.rent = Math.max(rentFloor(), Math.round(h.rent * (vr < VACANCY ? 1 + k / 3 : 1 - k / 3)));
+    let cheaper = h.owed > 0 ? null : vacant().filter(v => v.rentAsk <= h.rent * MOVE_CHEAPER && v.rentAsk <= t.cash + t.dep && v.bed >= Math.min(h.bed, need(t))).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    // A household that has outgrown its home (fewer bedrooms than it needs) moves to one with enough, if the rent is at most
+    // ROOMIER × what they pay now and HOME_SHARE of their income.
+    if (!cheaper && h.owed <= 0 && h.bed < need(t)) cheaper = vacant().filter(v => v.bed >= need(t) && v.rentAsk <= Math.max(h.rent * ROOMIER, 0) && v.rentAsk <= HOME_SHARE * monthlyInc(t) && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * rentF(h)); continue; }
+    const wasBehind = h.owed > 0, bill = h.owed + h.rent, pay = Math.min(bill, t.cash + Math.min(t.dep, S.firms[t.bk].res));
+    if (pay > 0) { payOut(t, pay); const ll = S.cit[h.ownerC]; ll.cash += pay; addInc(ll, pay); addOut(pay); ll.rentIn += pay; t.rentPaid += pay; S.sp += pay; S.gdpD.rent += pay; }
+    h.owed = bill - pay;
+    if (wasBehind && h.owed >= h.rent) { evict(h, true); continue; }
+    h.due = S.day + LEASE_DAYS;
+  }
+  // 4. Mortgage payments: interest is the bank's income, principal goes back to its reserves.
+  //    Three missed payments and the bank forecloses and sells the house. An owner who owes
+  //    WALK_LTV× what the home is worth or more may decide to stop paying (WALK_CHANCE a day).
+  S.mr.exp *= BL_KEEP; S.mr.def *= BL_KEEP;                          // the town's mortgage record (see mortBase): ~5-year memory
+  for (const l of S.loans) {
+    if (l.closed) continue;
+    S.mr.exp += (l.m || 1) / 365;
+    const c = S.cit[l.ci], h = S.houses[l.h];
+    if (!l.walk && !h.fore && l.bal > WALK_LTV * houseValue(h) && rng() < WALK_CHANCE) { l.walk = true; S.walkaways++; }
+    if (l.due !== S.day) continue;
+    l.due += 30;
+    if (!l.walk && payOut(c, l.pay)) {
+      addOut(l.pay);
+      const int = Math.round(l.bal * l.rate / 100 / 12), prin = Math.min(l.bal, l.pay - int), bank = S.firms[l.bk];
+      bank.cash += l.pay - prin; bank.res += prin; l.bal -= prin; l.missed = 0;
+      if (l.bal <= 0) { l.closed = true; h.loan = null; }
+    } else if (++l.missed >= 3 && !h.fore) {
+      h.fore = true; S.foreclosures++; S.mr.def++; if (h.occ === l.ci) evict(h, true);
+      h.sale = { ask: Math.round(houseValue(h) * 0.95), since: S.day };
+    }
+  }
+  // 5. Savings interest, monthly, at each saver's bank's rate, out of what that bank has earned.
+  if (S.day % 30 === 0) for (const c of S.cit) {
+    const bank = S.firms[c.bk], int = Math.min(Math.max(0, bank.cash), Math.floor(c.dep * bank.sav / 100 / 12));
+    if (int > 0) { bank.cash -= int; bank.res += int; c.dep += int; if (!c.trust) addInc(c, int); }
+  }
+  if (S.day % 30 === 0) for (const f of S.firms) {                    // businesses' savings earn the same
+    if (f.closed || f.g === BANK || !(f.dep > 0)) continue;
+    const bank = fBank(f), int = Math.min(Math.max(0, bank.cash), Math.floor(f.dep * bank.sav / 100 / 12));
+    if (int > 0) { bank.cash -= int; bank.res += int; f.dep += int; f.depInt = (f.depInt || 0) + int; }
+  }
+  // 6. Listings: long-empty rentals, owners short of cash, and the occasional landlord cashing out.
+  for (const h of liveHouses()) {
+    if (h.sale || h.ownerC < 0) continue;
+    const o = S.cit[h.ownerC];
+    if (owes(o) > 0 && h.id !== o.home) list(h);                      // in debt: homes they don't live in are sold to pay it
+    else if (h.occ < 0 && S.day - h.vacantSince >= LIST_VACANT_DAYS) list(h);
+    else if (o.cash + o.dep < 14 * essDay && h.occ !== h.ownerC) list(h);
+    else if (h.occ >= 0 && h.occ !== h.ownerC && rng() < SELL_CHANCE) list(h);
+  }
+  for (const c of S.cit) if (c.home >= 0 && c.cash + c.dep < 7 * essDay) {   // broke owner-occupier sells and rents
+    const h = S.houses[c.home]; if (h.ownerC === c.id - 1 && !h.sale && homesOf(c).length === 1) list(h, 0.97);
+  }
+  // Asking prices come down 2% for every week unsold; empty rentals' asks drop a third of the price step a week.
+  for (const h of liveHouses()) {
+    if (h.sale && S.day > h.sale.since && (S.day - h.sale.since) % 7 === 0) {
+      const forced = h.ownerF >= 0 || h.fore || (h.ownerC >= 0 && (owes(S.cit[h.ownerC]) > 0 || S.cit[h.ownerC].cash + S.cit[h.ownerC].dep < 14 * essDay));
+      if (forced || h.sale.ask * (1 - ASK_CUT) >= 0.85 * houseValue(h)) h.sale.ask = Math.round(h.sale.ask * (1 - ASK_CUT));
+      else if (S.day - h.sale.since > 180) h.sale = null;   // gave up selling
+    }
+    if (h.occ < 0 && h.ownerC >= 0 && S.day > h.vacantSince && (S.day - h.vacantSince) % 7 === 0) h.rentAsk = Math.max(rentFloor(), Math.round(h.rentAsk * (1 - k / 3)));
+  }
+  // 7. Buyers. Renters and the homeless buy to live in if a bank will lend (the down payment; the lowest rate a bank with
+  //    the money offers them for their own risk, see bestOffer) and owning costs at most BUY_VS_RENT× their rent.
+  //    Owners with lots of savings buy as landlords when the rent would earn 7%+ a year.
+  //    Two or more buyers for the same home bid it up.
+  let wanted = 0, rationed = 0;
+  const bids = new Map();
+  const books = bookMap();
+  for (const i of shuffledOrder(S.cit.length, rng)) {
+    const c = S.cit[i];
+    if (c.dead || isMinor(c)) continue;
+    const avail = c.cash + Math.min(c.dep, S.firms[c.bk].res), cushion = 30 * essDay * (1 + depsOf(c));
+    if (owes(c) > 0) continue;                                         // debt gets paid before anything new is bought
+    const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask);
+    // Buyers moving in look first at homes with enough bedrooms for their household, then empty ones, then the best deal
+    // (lowest asking price for what the home is worth: location, size, quality and condition).
+    const emptyFirst = buyOrder(listings, need(c));
+    const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
+    if (!ownsHome) {
+      const curRent = c.home >= 0 ? S.houses[c.home].rent : c.with >= 0 && dwelling(c) >= 0 ? S.mkt.rent : Infinity;   // living with family: compare with the market rent
+      // A home they could buy: the down payment, and if they borrow, the lowest offer from a bank with the money, at a
+      // payment that (with upkeep) costs no more than BUY_VS_RENT× renting. Cheap tests first: no bank offers less than
+      // the lowest rate in town. why: set to "money" when the only thing missing was a bank with the money.
+      const minRate = S.rate, ok = (price, value, why) => {
+        const own = Math.min(price, avail - cushion);
+        if (own < price * P.downPct / 100) return null;
+        const loan = price - Math.max(0, own);
+        let pay = 0;
+        if (loan > 0) {
+          if (mortgagePay(loan, minRate) + cents(indPrice(REP)) > curRent * BUY_VS_RENT) return null;
+          const q = mortQ(c, loan, value, own), o = bestOffer(q, books, c, Math.max(0, own - c.cash), o => o.pay + cents(indPrice(REP)) <= curRent * BUY_VS_RENT);
+          if (!o) { if (why && q.why === "money") why.money = loan; return null; }
+          pay = o.pay;
+        }
+        if (pay + cents(indPrice(REP)) > curRent * BUY_VS_RENT) return null;
+        return loan;
+      };
+      const why = {}, h = emptyFirst.find(h => ok(h.sale.ask, houseValue(h)) != null);
+      if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: true }); }
+      else if (ok(S.mkt.price, S.mkt.price, why) != null) wanted++;
+      else if (why.money) rationed += why.money;                        // turned down only because no bank had the money
+    } else {
+      // Their shares count too (at a 10% haircut): they'd sell some to pay for it (see below).
+      const liquid = avail + Math.floor(stocksOf(c) * HOME_STOCKS);
+      const h = listings.find(h => h.sale.ask <= liquid - 60 * essDay && S.mkt.rent * rentF(h) * 12 / h.sale.ask >= INVEST_YIELD);
+      if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: false }); }
+    }
+  }
+  for (const [hid, bs] of bids) {
+    const h = S.houses[hid]; if (!h.sale) continue;
+    const price = Math.round(h.sale.ask * Math.min(1.1, 1 + 0.02 * (bs.length - 1)));
+    for (const b of bs) {
+      let c = S.cit[b.i], avail = c.cash + Math.min(c.dep, S.firms[c.bk].res);
+      if (!b.moveIn && avail - 60 * essDay < price && c.hold.length) {   // at most one try a month
+        if (S.day < c.raiseBlock) continue;
+        c.raiseBlock = S.day + 30; raiseCash(c, price + 60 * essDay - avail, essDay); avail = c.cash + Math.min(c.dep, S.firms[c.bk].res);
+      }
+      const own = Math.min(price, avail - (b.moveIn ? 30 * (1 + depsOf(c)) : 60) * essDay);
+      const loan = price - Math.max(0, own);
+      if (own < (b.moveIn ? price * P.downPct / 100 : price)) continue;
+      const o = loan > 0 ? bestOffer(mortQ(c, loan, houseValue(h), price - loan), books, c, Math.max(0, price - loan - c.cash)) : null;   // the lowest offer from a bank with the money
+      if (loan > 0 && !o) continue;
+      const mine = S.firms[c.bk];
+      if (c.cash + loan + Math.min(c.dep, mine.res - (o && o.b === mine ? loan : 0)) < price) continue;
+      transfer(h, b.i, price, loan, b.moveIn, o); if (o) books.get(o.b.id).L += loan; break;
+    }
+  }
+  // 8. Anyone without a home: move into a home they own, else rent the cheapest empty one they can pay for.
+  //    A grown child living with their parent moves out only with a job, when the rent is at most HOME_SHARE of
+  //    their income and they'd still have a month of costs left; until then they stay (never homeless for turning 18).
+  let vac = null;
+  for (const c of S.live) {
+    if (c.home >= 0 || isMinor(c)) continue;
+    const atHome = c.with >= 0 && dwelling(c) >= 0;
+    const mine = homesOf(c).find(h => h.occ < 0 && !h.fore);
+    if (mine) { if (mine.sale && mine.ownerC === c.id - 1 && !mine.fore) mine.sale = null; mine.occ = c.id - 1; c.home = mine.id; c.with = -1; continue; }
+    if (atHome && c.job < 0) continue;
+    const can = c.cash + Math.min(c.dep, S.firms[c.bk].res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), HOME_SHARE * monthlyInc(c)) : can;
+    if (!vac) vac = vacant().sort((a, b) => a.rentAsk - b.rentAsk);
+    const h = rentalFor(vac, max, need(c));
+    if (!h) continue;
+    c.with = -1;
+    payOut(c, h.rentAsk); const ll = S.cit[h.ownerC]; ll.cash += h.rentAsk; addInc(ll, h.rentAsk); addOut(h.rentAsk); ll.rentIn += h.rentAsk; c.rentPaid += h.rentAsk; S.sp += h.rentAsk; S.gdpD.rent += h.rentAsk;
+    h.occ = c.id - 1; h.rent = h.rentAsk; h.owed = 0; h.due = S.day + LEASE_DAYS; c.home = h.id;
+  }
+  // 9. Market rent = average current rent (at full condition). Builders: would-be buyers with
+  //    nothing to buy count as turned away; unsold homes for a month count as slow.
+  const leases = liveHouses().filter(h => h.occ >= 0 && h.occ !== h.ownerC && h.rent > 0);
+  if (leases.length) S.mkt.rent = Math.round(leases.reduce((a, h) => a + h.rent / rentF(h), 0) / leases.length);
+  // Building pays when a worker's share of a house's price beats 1.2x the average wage.
+  let ws = 0, wn = 0;
+  for (const f of S.firms) if (!f.closed && f.weeklyWage != null && f.g !== B) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
+  const pays = wn > 0 && S.mkt.bld * IND[B].per * 7 * (1 - OWNER_SHARE) > 1.2 * ws / wn;
+  // Homes short = how many more it would take to get back to VACANCY empty; the crew is sized to
+  // build them in about BUILD_DAYS, split across builders (a few workers; more in a boom).
+  const gap = VACANCY * liveHouses().length - (vacant().length + liveHouses().filter(h => h.sale && h.occ < 0 && h.ownerF >= 0).length - seekers());
+  const tight = gap > 0;
+  const builders = openFirms(B);
+  const crew = Math.min(BUILD_MAX, Math.ceil(Math.ceil(gap) / (IND[B].per * BUILD_DAYS * BUILD_EFF)));
+  // Building orders from businesses come first: each builder also hires enough to build its backlog in about ORDER_DAYS.
+  // Homes for sale need a permit, and have to be worth building: the best free lot's land worth at least DEV_MARGIN of the
+  // building (when homes sell for less than they cost to build, builders wait for prices to recover). Rebuild orders are
+  // homes wanted too, and get a crew to finish them in about BUILD_DAYS / 3.
+  const fl = freeLot(), forSale = tight && permitOk() && fl >= 0 && lotLand(fl) >= DEV_MARGIN * S.mkt.bld && (pays || wanted > 0 || seekers() > 0);
+  for (const f of builders) {
+    const hqU = S.hq.reduce((a, o) => a + (o.f === f.id ? o.u : 0), 0), homes = forSale || hqU > 0, owed = backlog(f), forOrders = owed > 0 ? Math.min(Math.ceil(BUILD_MAX / builders.length), Math.ceil(owed / (IND[B].per * ORDER_DAYS * BUILD_EFF))) : 0;   // orders crew: at most BUILD_MAX in all
+    f.short = homes || owed > 0 ? 1 : 0; f.price = S.mkt.price / 100;
+    f.crew = Math.min(BUILD_MAX, (forSale ? Math.ceil(crew / builders.length) : 0) + Math.ceil(hqU / (IND[B].per * BUILD_DAYS / 3 * BUILD_EFF))) + forOrders;
+    f.ordFrac = homes && f.crew > 0 ? Math.min(ORDER_HOMES, forOrders / f.crew) : 1;   // share of its output that goes to orders while homes are wanted too (at most half)
+    f.workPays = owed > 0 || hqU > 0 || (forSale && pays);             // paid work waiting (orders, rebuilds) or homes worth building: it hires even after a slow spell
+    f.slow = owed <= 0 && hqU <= 0 && (!tight || !permitOk() || liveHouses().some(h => h.ownerF === f.id && h.sale && S.day - h.sale.since > 30));
+  }
+  // Banks: each needs one worker per 20 of its open loans (mortgages and business loans), plus one; each sets its mortgage rate.
+  for (const bank of bankList()) {
+    const nLoans = S.loans.filter(l => !l.closed && l.bk === bank.id).length + S.bl.filter(l => !l.closed && l.bk === bank.id).length + S.cl.filter(l => !l.closed && l.bk === bank.id).length, bw = S.cit.filter(c => c.job === bank.id).length;
+    bank.short = Math.max(0, 1 + Math.floor(nLoans / 20) - bw); bank.stock = 0;
+    bankRateDay(bank, S.loans.reduce((a, l) => a + (!l.closed && l.bk === bank.id ? l.bal : 0), 0));
+  }
+  S.ratEma = (S.ratEma || 0) + ((rationed > 0 ? 1 : 0) - (S.ratEma || 0)) / 90;
+}
+
+const cents = d => Math.max(1, Math.round(d * 100));
+// Productivity in industry g, relative to a beginner there (typical talent, no classes, no
+// experience = 1×). Experience and classes climb toward the industry's ceiling (top) on a
+// diminishing-returns curve: ~95% of the experience gain after `master` years. High-skill
+// industries also reward classes and talent more. Skill gaps (setting) scales every gap.
+const prodRel = (c, g) => prodOf(c.talent, c.classes, c.exp[g], g);
+function prodOf(talent, classes, days, g) {
+  const k = params.skillGap, L = Math.log(IND[g].top), lg = L / Math.LN2;
+  const wC = 0.1 + 0.1 * lg, a = 0.25 + 0.2 * lg;   // class share of the ceiling, talent weight
+  const x = (1 - wC) * (1 - Math.exp(-3 * days / (IND[g].master * 365))) + wC * (1 - Math.exp(-classes / CLASS_K));
+  return Math.pow(talent, a * k) * Math.exp(L * k * x);
+}
+// Output and pay weight ("output units"; output = units × per). A seasoned typical worker
+// (typical talent, 10 years in, fully schooled) makes SEASONED_EFF units in every industry,
+// the same as a fully trained worker under the old flat model, so `per` keeps its scale and
+// housing still gets built.
+const seasoned = g => prodOf(1, Infinity, 3650, g) / SEASONED_EFF;
+const eff = (c, g) => prodRel(c, g) / seasoned(g);
+// Units a typical starting worker makes (typical talent, START_YEARS in, no classes yet).
+// Starting job counts divide by this, so each industry starts staffed for its demand.
+const startEff = g => prodOf(1, 0, START_YEARS * 365, g) / seasoned(g);
+// What a citizen brings: their current industry, or for the unemployed the one they last worked in.
+const prodShown = c => prodRel(c, c.job >= 0 ? indOf(c) : c.lastG);
+const indOf = c => c.job < 0 ? -1 : S.firms[c.job].g;
+const openFirms = g => S.firms.filter(f => !f.closed && (g == null || f.g === g));
+// An industry's price: today's output-weighted average over its open businesses.
+function indPrice(g) {
+  const fs = openFirms(g), m = fs.reduce((a, f) => a + f.made, 0);
+  return m > 0 ? fs.reduce((a, f) => a + f.price * f.made, 0) / m : fs.reduce((a, f) => a + f.price, 0) / fs.length;
+}
+
+function shuffledOrder(n, rng) {
+  const a = []; for (let i = 0; i < n; i++) a.push(i);
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function addInc(c, amt) { c.incRing[S.day % INC_DAYS] += amt; c.inc += amt; S.fi += amt; }
+function addOut(amt) { S.fo += amt; }                                  // citizens' spending today, for the saving rate
+function payOwners(f, amount) {
+  let dpaid = 0;
+  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
+  for (let r = 0; dpaid < amount; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
+  f.divTotal += amount; f.dps = (f.dps || 0) + amount / f.shares;   // per share since the index last counted it
+  if (amount > 0) f.divLog.push({ day: S.day, ps: amount / f.shares });   // per share, for buyers' trailing yield
+  while (f.divLog.length && f.divLog[0].day <= S.day - 365) f.divLog.shift();
+}
+
+/* ---- Stock market ----
+   Every business has f.shares shares (SHARES at opening; more if it issues new ones), held in
+   f.owners [{ci, shares}] and mirrored in each owner's c.hold [{f, shares}]. Each day citizens
+   with spare savings bid and owners who need cash, think a price too high, or hold too much
+   in shares ask; each business clears in one call auction at the price that trades the most
+   shares. Trades move cash between citizens; new shares move cash from the buyer to the
+   business. f.sp = share price in cents (last trade, or nudged halfway to an unfilled quote). */
+const reqYield = () => Math.max(INVEST_YIELD, (S && S.savAvg != null ? S.savAvg : params.saveRate) / 100 + REQ_PREMIUM);   // yield buyers want: savings rate + a risk premium, at least the landlords' 7%
+// Dividends per share over the last year, in cents. Young businesses annualize what they've
+// paid; before a business has paid anything, a guess from its sales (the owners' cut of them).
+function divYear(f) {
+  let s = 0; for (const d of f.divLog) if (d.day > S.day - 365) s += d.ps;
+  const age = S.day - f.founded;
+  if (age >= 365) return s;
+  if (age >= 2 * params.payday && s > 0) return s * 365 / age;
+  return f.revEma * 365 * OWNER_SHARE * (1 - params.buffer / 100) / f.shares;
+}
+// Cash book per share (cents): its cash less what it owes on company loans (the bank's also counts interest it's owed but
+// hasn't collected). These add up to all business cash less company loans, so finWorth adds up to all money (the money check).
+const cashPS = f => (f.cash + (f.g !== BANK && f.dep > 0 ? f.dep : 0) - coLoanOf(f) + (f.g === BANK && !f.closed ? (f.eq || 0) + debtIntTotal(f.id) : 0)) / f.shares;   // a bank: also its equity (owners' money in its vault) and interest it is owed
+// Book value per share: also its buildings and machines at replacement cost, capital it has paid for but not yet received,
+// less what it has been paid for but not yet delivered.
+const bookPS = f => cashPS(f) + (capVal(f) + (f.closed ? 0 : f.onB * kPrices().b) - f.pre) / f.shares;
+// What a share is worth: its cash, plus the larger of what its dividends are worth and what its buildings and machines would
+// cost to replace (dividends are what the capital earns, so counting both would count it twice).
+const fundPS = f => cashPS(f) + Math.max(divYear(f) / reqYield(), bookPS(f) - cashPS(f));
+const momentum = f => Math.max(-MOM_CAP, Math.min(MOM_CAP, MOM_K * f.mom * MOM_DAYS));  // ~ last month's price change, capped
+// Each citizen's own view of a business, a deterministic ±OPINION_SD that changes monthly (no rng draws).
+function opinion(c, f) {
+  let x = (c.id * 73856093) ^ (f.id * 19349663) ^ (Math.floor((S.day + c.id * 7) / 30) * 83492791);
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
+  return ((x >>> 0) / 4294967296 - 0.5) * 2 * OPINION_SD * Math.sqrt(3);
+}
+// What a citizen thinks a share is worth: fundamentals × market mood × momentum × their own view.
+const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + momentum(f) + opinion(c, f));
+const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
+const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);   // market value (cents)
+// Savings free to invest: beyond a cash cushion (CUSHION_DAYS of essentials, at least two months
+// of costs) and, for anyone who doesn't own their home, a down payment on a typical one.
+function investable(c, essDay) {
+  if (owes(c) > 0 || c.dead || isMinor(c)) return 0;
+  const keep = Math.max(CUSHION_DAYS * essDay, 60 * essDay + 2 * housingCost(c)) * (1 + depsOf(c));
+  const plan = homeStatus(c) === "Owns" || c.bkUntil > S.day ? 0 : Math.round(S.mkt.price * params.downPct / 100) + 30 * essDay;
+  return c.cash + Math.min(c.dep, S.firms[c.bk].res) - keep - plan;
+}
+// Move n shares of f from citizen index `from` (-1 = newly issued by the business) to citizen index `to`.
+function moveShares(f, from, to, n) {
+  if (n <= 0) return;
+  if (from < 0) f.shares += n;
+  else {
+    const o = f.owners.find(o => o.ci === from), h = holdOf(S.cit[from], f);
+    o.shares -= n; h.shares -= n;
+    if (o.shares === 0) { f.owners = f.owners.filter(x => x !== o); S.cit[from].hold = S.cit[from].hold.filter(x => x !== h); }
+  }
+  const o2 = f.owners.find(o => o.ci === to);
+  if (o2) { o2.shares += n; holdOf(S.cit[to], f).shares += n; } else { f.owners.push({ ci: to, shares: n }); S.cit[to].hold.push({ f: f.id, shares: n }); }
+  f.owners.sort((a, b) => b.shares - a.shares || a.ci - b.ci);
+}
+// One call auction. bids/asks: [{ci, lim, qty}] (ask ci -1 = the business issuing shares).
+// Picks the price that trades the most shares (then the smallest imbalance, then nearest the
+// last price), fills highest bids and lowest asks first, and returns the shares traded.
+function auction(f, bids, asks) {
+  if (!bids.length || !asks.length) { quote(f, bids, asks); return 0; }
+  let best = null;
+  for (const p of new Set(bids.map(b => b.lim).concat(asks.map(a => a.lim)))) {
+    let d = 0, s = 0; for (const b of bids) if (b.lim >= p) d += b.qty; for (const a of asks) if (a.lim <= p) s += a.qty;
+    const v = Math.min(d, s), k = [v, -Math.abs(d - s), -Math.abs(p - f.sp)];
+    if (!best || k[0] > best.k[0] || (k[0] === best.k[0] && (k[1] > best.k[1] || (k[1] === best.k[1] && k[2] > best.k[2])))) best = { p, k };
+  }
+  const vol = best.k[0], p = Math.max(1, Math.round(best.p));
+  if (vol <= 0) { quote(f, bids, asks); return 0; }
+  const got = [];
+  let left = vol;
+  for (const b of bids.filter(b => b.lim >= best.p).sort((x, y) => y.lim - x.lim || x.ci - y.ci)) {
+    if (left <= 0) break;
+    const c = S.cit[b.ci], q = Math.min(b.qty, left, Math.floor((c.cash + Math.min(c.dep, S.firms[c.bk].res)) / p));
+    if (q <= 0 || !payOut(c, q * p)) continue;
+    got.push({ ci: b.ci, q }); left -= q;
+  }
+  let sold = 0, gi = 0;
+  for (const a of asks.filter(a => a.lim <= best.p).sort((x, y) => x.lim - y.lim || x.ci - y.ci)) {
+    let q = Math.min(a.qty, vol - left - sold);
+    if (q <= 0) break;
+    sold += q; S.soldBy[a.k] = (S.soldBy[a.k] || 0) + q * p;
+    if (a.ci < 0) { f.cash += q * p; f.fund += q * p; f.issued += q; S.issued += q * p; } else S.cit[a.ci].cash += q * p;
+    while (q > 0) { const g = got[gi], n = Math.min(q, g.q); moveShares(f, a.ci, g.ci, n); g.q -= n; q -= n; if (g.q === 0) gi++; }
+  }
+  const n = got.length;   // trades = buy orders filled
+  f.sp = p; f.volDay += sold * p; f.tradesDay += n; S.trades += n; S.sharesTraded += sold; S.volume += sold * p; S.tradesDay += n; S.volDay += sold * p;
+  return sold;
+}
+// No trade: the price moves halfway toward a bid above it or an ask below it.
+function quote(f, bids, asks) {
+  const hb = Math.max(0, ...bids.map(b => b.lim)), la = Math.min(Infinity, ...asks.map(a => a.lim));
+  if (hb > f.sp) f.sp = Math.round((f.sp + hb) / 2); else if (la < f.sp) f.sp = Math.max(1, Math.round((f.sp + la) / 2));
+}
+// Selling right now (not waiting for the daily auction): qty shares of f, to the best bids anyone
+// with spare savings will make, down to `disc` of the price. Returns the cash raised.
+function sellNow(c, f, qty, disc, kind, essDay, fund) {
+  // The floor is set from yesterday's closing price, so several sales in one day can't keep knocking it down.
+  const cash0 = c.cash, floor = Math.max(1, Math.round((f.spPrev || f.sp) * disc)), bids = [];
+  for (const b of S.cit) {
+    if (b === c) continue;
+    const spare = investable(b, essDay), v = Math.min(valueOf(b, f, fund), f.sp);
+    if (spare >= MIN_ORDER && v >= floor) { const lim = Math.round(v), q = Math.floor(spare * INVEST_SHARE / lim); if (q > 0) bids.push({ ci: b.id - 1, lim, qty: q }); }
+  }
+  auction(f, bids, [{ ci: c.id - 1, k: kind, lim: floor, qty }]);
+  return c.cash - cash0;
+}
+// Selling shares (biggest holdings first) to raise `amt` cents now, e.g. to buy a rental home.
+function raiseCash(c, amt, essDay) {
+  const fund = stockFund(); let got = 0;
+  for (const h of c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares)) {
+    if (got >= amt) break;
+    const f = S.firms[h.f]; got += sellNow(c, f, Math.min(h.shares, Math.ceil((amt - got) / Math.max(1, f.sp * HOME_DISC))), HOME_DISC, "home", essDay, fund);
+  }
+  return got;
+}
+// A forced sale (bankruptcy): all their shares of f, at the best bids down to FORCED_DISC of the
+// price; whatever's left goes to the richest citizen not in debt at that discount.
+function forceSell(c, f, essDay, fund) {
+  const h = holdOf(c, f); if (!h) return 0;
+  const cash0 = c.cash;
+  sellNow(c, f, h.shares, FORCED_DISC, "forced", essDay, fund);
+  const floor = Math.max(1, Math.round((f.spPrev || f.sp) * FORCED_DISC)), rest = holdOf(c, f);
+  if (rest) {
+    const val = rest.shares * floor;
+    let buyer = null;
+    for (const b of S.cit) if (b !== c && isAdult(b) && owes(b) <= 0 && b.cash + Math.min(b.dep, S.firms[b.bk].res) >= val && (!buyer || b.cash + b.dep > buyer.cash + buyer.dep)) buyer = b;
+    if (buyer && payOut(buyer, val)) { c.cash += val; moveShares(f, c.id - 1, buyer.id - 1, rest.shares); }
+  }
+  S.forcedSales++;
+  return c.cash - cash0;
+}
+function stockFund() { const fund = {}; for (const f of S.firms) if (!f.closed) fund[f.id] = Math.max(1, fundPS(f)); return fund; }
+function stockDay(essDay) {
+  const rng = S.rng, open = openFirms(), fund = stockFund();
+  S.tradesDay = 0; S.volDay = 0;
+  // Mood: a slow random walk shared by everyone (booms and busts), pulled back toward 0.
+  S.mood = MOOD_KEEP * S.mood + MOOD_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+  const bids = new Map(open.map(f => [f.id, []])), asks = new Map(open.map(f => [f.id, []]));
+  for (const f of open) {
+    f.volDay = 0; f.tradesDay = 0;
+    f.revEma = (1 - REV_EMA) * f.revEma + REV_EMA * (f.totalSales - f.salesPrev); f.salesPrev = f.totalSales;
+    f.shortRun = f.short > 0 ? f.shortRun + 1 : 0;
+    // New shares: a business turning shoppers away for SHORT_RUN days in a row whose shares
+    // trade at or above what its dividends and cash are worth sells ISSUE_FRAC more, at most
+    // once every ISSUE_GAP days. The cash goes into extra wages over the next few paydays.
+    if (f.g !== BANK && f.shortRun >= SHORT_RUN && S.day - f.lastIssue >= ISSUE_GAP && f.sp >= fund[f.id] && S.cit.some(c => c.job === f.id))
+      asks.get(f.id).push({ ci: -1, k: "issue", lim: Math.round(f.sp * (1 - 3 * MOVE_CAP / 10)), qty: Math.ceil(f.shares * ISSUE_FRAC) });
+  }
+  for (const i of shuffledOrder(S.cit.length, rng)) {
+    const c = S.cit[i];
+    if (c.dead || isMinor(c)) continue;
+    const spare = investable(c, essDay), stocks = stocksOf(c);
+    let selling = false;
+    // Sellers. Short of cash (or in debt): sell enough at a small discount to cover it.
+    const need = owes(c) > 0 ? owes(c) : Math.max(0, 30 * essDay + housingCost(c) - c.cash - c.dep);
+    if (need > 0 && c.hold.length) {
+      let left = need * 1.5;
+      for (const h of c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares)) {
+        if (left <= 0) break;
+        const f = S.firms[h.f], lim = Math.max(1, Math.round(f.sp * NEED_ASK)), qty = Math.min(h.shares, Math.ceil(left / lim));
+        asks.get(f.id).push({ ci: i, k: "need", lim, qty }); left -= qty * lim; selling = true;
+      }
+    } else if (c.hold.length && rng() < TRADE_P) {
+      // Taking profit: sell a quarter of a holding they think is 15%+ overpriced. Rebalancing:
+      // nearly everything they have is in shares, so sell a tenth of the biggest at no less than
+      // what they think it's worth.
+      const wealth = c.cash + c.dep + stocks;
+      const big = c.hold.reduce((a, h) => !a || S.firms[h.f].sp * h.shares > S.firms[a.f].sp * a.shares ? h : a, null);
+      for (const h of c.hold) {
+        const f = S.firms[h.f], v = valueOf(c, f, fund);
+        let qty = 0, lim = 0, k = "profit";
+        if (f.sp > v * PROFIT_AT) { qty = Math.max(1, Math.floor(h.shares * PROFIT_SELL)); lim = Math.max(v * 1.05, f.sp * (1 - MOVE_CAP)); }
+        else if (h === big && stocks > REBAL_AT * wealth && h.shares > 1) { qty = Math.max(1, Math.floor(h.shares * REBAL_SELL)); lim = Math.max(v, f.sp * (1 - MOVE_CAP / 5)); k = "rebal"; }
+        if (qty > 0) { asks.get(f.id).push({ ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true; }
+      }
+    }
+    // Buyers: anyone with spare savings, now and then, puts BUY_SHARE of it into the business
+    // (of three they look at) that looks cheapest to them. They bid what they think it's worth, at most MOVE_CAP over the price.
+    if (selling || spare < MIN_ORDER || rng() >= TRADE_P) continue;
+    const amt = spare * BUY_SHARE;
+    let pick = null, pv = 0;
+    for (let k = 0; k < 3; k++) { const f = open[Math.floor(rng() * open.length)], v = valueOf(c, f, fund); if (v > f.sp && (!pick || v / f.sp > pv / pick.sp)) { pick = f; pv = v; } }
+    if (!pick) continue;
+    const lim = Math.round(Math.min(pv, pick.sp * (1 + MOVE_CAP))), qty = Math.floor(amt / lim);
+    if (qty > 0) bids.get(pick.id).push({ ci: i, lim, qty });
+  }
+  trustTrade(bids, asks, open, fund);
+  for (const f of open) {
+    const a = asks.get(f.id), issuing = a.some(x => x.ci < 0), sh0 = f.shares;
+    auction(f, bids.get(f.id), a);
+    if (issuing && f.shares > sh0) { f.lastIssue = S.day; S.issues++; }
+  }
+  // Index: total return, i.e. what $100 put in on day 0 and kept reinvested would be worth.
+  // Market-cap weighted, chained day to day over businesses open both days, using yesterday's
+  // share counts (so openings, closings and new shares don't move it), with dividends paid
+  // since the last count added back in as if reinvested.
+  let num = 0, den = 0;
+  for (const f of open) if (f.spPrev > 0) { num += f.shPrev * (f.sp + (f.dps || 0)); den += f.shPrev * f.spPrev; }
+  for (const f of S.firms) f.dps = 0;
+  if (den > 0) S.idx *= num / den;
+  for (const f of open) { if (f.spPrev > 0) f.mom = (1 - 1 / MOM_DAYS) * f.mom + Math.log(f.sp / f.spPrev) / MOM_DAYS; f.spPrev = f.sp; f.shPrev = f.shares; }
+}
+
+// What opening a business in industry g would cost citizen c and whether the bank would lend the
+// rest (see "7. Startups"). avgWage: the average weekly wage today (cents). null if no builder is open.
+function startupTerms(c, g, avgWage, essDay, books) {
+  const staff = f => S.cit.filter(x => x.job === f.id).length;
+  const builder = openFirms(B).map(f => [f, staff(f)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id)[0]?.[0];
+  if (g !== BANK && (!builder || !openFirms(MFG).length)) return null;   // a bank buys no premises: its cost is the equity it starts with
+  const cost = Math.round(g === BANK ? Math.max(IND[g].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total) : IND[g].capWk * avgWage * params.startCostX);   // a bank: at least BANK_EQ0 of all money as equity
+  let ws = 0, wn = 0; for (const f of openFirms(g)) if (f.weeklyWage != null) { const n = staff(f); ws += f.weeklyWage * n; wn += n; }
+  const earnMonth = (wn ? ws / wn : avgWage) * 30 / 7;                // what a worker there makes a month
+  const pm = bizProfitMonth(g);
+  if (g === BANK) return { builder, earnMonth, pm, ...financeTerms(c, cost, g, earnMonth, essDay, pm, RESALE * cost, books) };
+  // Premises (see spaceOptions): the cheapest a month it can finance; none to be had, it can't open. A lease's rent is a
+  // running cost the estimate doesn't count, so it comes off the profit; what it buys (land, buildings, machines) backs the loan.
+  const opts = spaceOptions(g, cost); if (!opts.length) { S.noSpaceStarts++; return null; }
+  let first = null;
+  for (const o of opts) {
+    const pmo = o.kind === "lease" ? pm - o.month : pm, coll = RESALE * (o.cost - (o.kind === "lease" ? o.up : 0));
+    const t = { builder, earnMonth, pm: pmo, base: cost, space: o, ...financeTerms(c, o.cost, g, earnMonth, essDay, pmo, coll, books) };
+    if (t.ok) return t; first = first || t;
+  }
+  return first;
+}
+// How citizen c would pay `cost` cents for a business in industry g (opening or buying one): what they
+// can from cash and savings, keeping a month of costs, and the rest as a business loan if a bank offers one (see
+// bizQ: their pay there, earnMonth, plus what the business should earn a month after paying them, profitMonth; coll:
+// what its capital would fetch if it failed). A bank must be started with the founder's own money (its equity): no loan.
+function financeTerms(c, cost, g, earnMonth, essDay, profitMonth, coll, books) {
+  const own = Math.max(0, Math.min(cost, c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay - housingCost(c)));
+  const loan = cost - own, fromDep = Math.max(0, own - c.cash);
+  // They take an offer only if the business still pays at that rate: what it should earn over ENTRY_YEARS beyond their
+  // pay covers the cost and the interest.
+  const H = ENTRY_YEARS * 365, pays = o => profitMonth / 30 * H >= cost + loanInterest(loan, o.r, H);
+  const q = loan > 0 && g !== BANK ? bizQ(c, loan, coll, g, earnMonth, profitMonth, own) : null, o = q ? bestOffer(q, books || bookMap(), c, fromDep, pays) : null;
+  const ok = loan === 0 || !!o;
+  return { cost, own, loan, rate: o ? o.r : bizRate(g), pay: o ? o.pay : 0, ok, bk: o ? o.b.id : null, o, why: q ? q.why || null : null };
+}
+function foundBusiness(c, g, t) {
+  const cheapest = Math.min(...openFirms(g).map(f => f.price));       // undercut the cheapest to win customers
+  const fi = addFirm(newFirm(g, `${c.name}'s ${g === BANK ? "Bank" : IND[g].ind}`, cheapest * UNDERCUT, c.id, S.day));
+  const f = S.firms[fi];
+  f.owners = [{ ci: c.id - 1, shares: f.shares }]; c.hold.push({ f: fi, shares: f.shares });
+  if (!payOut(c, t.own)) throw new Error("founder short");
+  if (g === BANK) {
+    // A new bank: the founder's money is its equity, in its vault. It matches the cheapest mortgage rate and pays SAV_GAP
+    // more than the best savings rate in town (so savers move to it), within SAV_SPREAD of its mortgage rate; the founder banks there.
+    const bs = bankList().filter(b => b !== f);
+    newBankState(f, Math.round(Math.max(RATE_MIN + RATE_STEP, Math.min(...bs.map(b => b.rate - (b.lam || 0)))) * 100) / 100, 0);   // the lowest rate in town before any price of scarce money (it has money to lend)
+    f.sav = Math.max(0, Math.min(f.rate - SAV_SPREAD, Math.max(...bs.map(b => b.sav)) + SAV_GAP));   // enough above the best for savers to move
+    S.rate = Math.min(S.rate, f.rate);
+    f.res += t.cost; f.eq += t.cost; S.startCosts += t.cost; S.bankStarts = (S.bankStarts || 0) + 1; S.lastBankStart = S.day;
+    switchBank(c, f);
+  } else {
+  if (t.loan > 0) {
+    const bank = S.firms[t.bk];
+    const l = { id: S.bl.length, f: fi, g, ci: c.id - 1, bk: bank.id, bal: t.loan, amt: t.loan, rate: t.rate, pay: t.pay, pd: t.o.pd, m: t.o.m, peak: !!t.o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
+    S.bl.push(l); f.loan = l.id; bank.res -= t.loan; S.bizLent += t.loan; signLoan(bank, t.o, t.loan, BL_MONTHS);   // lent straight to the builder
+  }
+  // The cost buys its premises (see spaceOptions: a lease's first month, a building, or a lot and its first buildings from
+  // the builder) and its machines (from manufacturing), split by how much each matters in the industry.
+  const sp = t.space, cm = t.base - Math.round(t.base * capShare(g));
+  f.cash += t.cost - sp.cb;
+  if (sp.kind === "lease") leaseLot(f, sp.lot, sp.up);
+  else if (sp.kind === "buy") { sellProp(sp.lot, sp.up, f); S.lots[sp.lot].biz.occ = f.id; S.lots[sp.lot].biz.vac = -1; syncKb(f); }
+  else { if (!buyLot(f, sp.lot)) throw new Error("startup lot"); orderBuildings(f, sp.cb, t.builder); }
+  budgetMachines(f, cm); S.startCosts += t.cost;
+  }
+  f.cost = t.cost; f.sp = Math.max(1, Math.round(t.cost / f.shares));   // first share price: what went into it
+  f.ev0 = g === BANK ? null : bizProfitMonth(g, true);                // what its founder expected it to earn a month, before the track record's scaling
+  if (c.job >= 0) { c.switches++; settleJob(c); }
+  f.hr = avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays its industry's going rate
+  c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++;   // (no pay was posted to a founder)
+  return f;
+}
+// An industry's technology: its open businesses' tech weighted by their workers' output units (plain average when nobody works).
+function indTech(g) {
+  const fs = openFirms(g); if (!fs.length) return null;
+  let s = 0, n = 0; for (const c of S.cit) if (c.job >= 0 && S.firms[c.job].g === g) { const e = eff(c, g); s += S.firms[c.job].tech * e; n += e; }
+  return n > 0 ? s / n : fs.reduce((a, f) => a + f.tech, 0) / fs.length;
+}
+// Share of all workers' output units sent to research (payroll is split by output units).
+function rsAvg() {
+  let s = 0, n = 0; for (const c of S.cit) if (c.job >= 0) { const f = S.firms[c.job], e = eff(c, f.g); s += f.rs * e; n += e; }
+  return n > 0 ? s / n : 0;
+}
+// Research (constants and rules: see RS_MAX). Uses its own random stream (S.rrng) so the rest of the run's draws don't move.
+function researchDay() {
+  const X = params.research, keep = 1 - 1 / (RD_MEM * 365);
+  if (!X) { for (const f of S.firms) f.rs = 0; return; }
+  for (let g = 0; g < NG; g++) { S.rd.exp[g] *= keep; S.rd.val[g] *= keep; }
+  // Each business's share of its industry's workforce (in output units). Effort = √(its researchers as a share of the
+  // industry's workforce, ÷ RS_MAX): diminishing returns, and an industry's progress depends on how much of its labor
+  // researches, not on how many businesses it's split into.
+  const units = S.firms.map(() => 0), indUnits = IND.map(() => 0);
+  for (const c of S.cit) if (c.job >= 0) { const f = S.firms[c.job], e = eff(c, f.g); units[f.id] += e; indUnits[f.g] += e; }
+  const best = IND.map((_, g) => Math.max(1, ...openFirms(g).map(f => f.tech))), diffuse = 1 - Math.pow(1 - RD_DIFFUSE, 1 / 365);
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    const g = f.g, pay = IND[g].rd, share = indUnits[g] > 0 ? units[f.id] / indUnits[g] : 0;
+    f.rdExp *= keep; f.rdVal *= keep;
+    if (!pay) { f.rs = 0; continue; }
+    // Effort today, in "full-effort years" (the whole industry researching RS_MAX of its time = 1 a year). Earned: a
+    // breakthrough's gain on all of its output for RD_HORIZON years.
+    const effort = Math.sqrt(f.rs * share / RS_MAX);
+    f.rdExp += effort / 365; S.rd.exp[g] += effort / 365;
+    if (effort > 0 && S.rrng() < RD_P * pay * X * effort / 365) {
+      const gain = RD_GAIN_LO + (RD_GAIN_HI - RD_GAIN_LO) * S.rrng(), val = gain * RD_HORIZON;
+      f.tech *= 1 + gain; f.rdHits++; S.breakthroughs++;
+      f.rdVal += val; S.rd.val[g] += val;
+    }
+    if (f.tech < best[g]) f.tech += (best[g] - f.tech) * diffuse;   // copying the industry's best
+    // Once a year (on its founding date): estimate what research earns per full-effort year from its own record, shrunk
+    // toward its industry's (shrunk toward a guess of RD_PRIOR), and move toward the share that earns the most net of the
+    // output it gives up: earned × √(rs × share / RS_MAX) − rs is highest at rs = earned² × share / (4 RS_MAX).
+    if (S.day > f.founded && (S.day - f.founded) % 365 === 0) {
+      const ind = (S.rd.val[g] + RD_SHRINK_I * RD_PRIOR) / (S.rd.exp[g] + RD_SHRINK_I), est = (f.rdVal + RD_SHRINK_F * ind) / (f.rdExp + RD_SHRINK_F);
+      const want = Math.min(RS_MAX, est * est * share / (4 * RS_MAX));
+      f.rs = Math.round(Math.max(0, Math.min(RS_MAX, f.rs + Math.max(-RS_STEP, Math.min(RS_STEP, want - f.rs)))) * 1000) / 1000;
+      f.rdEst = est;
+    }
+  }
+}
+
+// Selling a business as a going concern (see "8. Closing"). Its owner-operator (f.founder) has left it
+// with nobody working and it can't hire, so before it closes they offer their whole stake to someone who
+// would run it: a citizen who's been earning little (the people who'd otherwise open a business), for whom
+// running it pays more than they make now. Asking price: what the market counts the stake as worth (last
+// year's dividends ÷ the yield buyers want, plus its cash; fundPS). Each buyer offers up to what they can
+// pay from cash and savings plus the most the bank would lend them on the startup-loan terms; the seller
+// takes the best offer that covers the stake's cash (closing would pay them that anyway). The proceeds pay
+// off the seller's loan on it first; any loan left over stays theirs (they keep paying it), the rest is
+// theirs. Returns the buyer, or null.
+function maxOffer(c, ask, f, earnMonth, essDay, books, pm) {
+  const fin = p => financeTerms(c, p, f.g, earnMonth, essDay, pm, RESALE * capVal(f), books);
+  const t = fin(ask);
+  if (t.ok) return ask;
+  for (let k = 0, p = Math.floor(ask * 0.85); k < 8 && p > t.own; k++, p = Math.floor(p * 0.85)) if (fin(p).ok) return p;   // a smaller loan is less risky
+  return Math.min(t.own, ask);                                         // cash only
+}
+function sellBusiness(f, essDay) {
+  const seller = f.founder ? S.cit[f.founder - 1] : null, h = seller && holdOf(seller, f);
+  if (!h || !(f.lastWk > 0)) return null;
+  const floor = Math.max(1, Math.ceil((cashPS(f) + RESALE * capVal(f) / f.shares) * h.shares)), ask = Math.max(floor, Math.round(fundPS(f) * h.shares)), earnMonth = f.lastWk * 30 / 7, low = params.startupDays || 30;
+  const pays = c => c.job < 0 ? 0 : S.firms[c.job].weeklyWage || 0;
+  let c = null, price = 0;
+  const books = bookMap(), pm = divYear(f) * h.shares / 12;             // what the stake has paid its owner a month (besides their pay)
+  for (const b of S.cit) {
+    if (b === seller || !inWorkforce(b) || b.lowDays < low || (b.job >= 0 && S.firms[b.job].founder === b.id) || !(f.lastWk > pays(b))) continue;
+    const p = maxOffer(b, ask, f, earnMonth, essDay, books, pm);
+    if (p >= floor && p > price) { c = b; price = p; }
+  }
+  if (c) {
+    const t = financeTerms(c, price, f.g, earnMonth, essDay, pm, RESALE * capVal(f));
+    if (t.loan > 0) { S.firms[t.bk].res -= t.loan; c.cash += t.loan; }
+    if (!payOut(c, price)) throw new Error("buyer short");
+    let rest = price;
+    if (f.loan != null) {                                               // pay off the seller's loan first
+      const l = S.bl[f.loan], x = Math.min(rest, l.bal);
+      S.firms[l.bk].res += x; l.bal -= x; rest -= x; S.saleRepaid += x; l.sold = S.day;
+      if (l.bal <= 0) endBizLoan(l); else f.loan = null;                // what's left stays the seller's own loan
+    }
+    seller.cash += rest;
+    moveShares(f, seller.id - 1, c.id - 1, h.shares);
+    if (t.loan > 0) {
+      const l = { id: S.bl.length, f: f.id, g: f.g, ci: c.id - 1, bk: t.bk, bal: t.loan, amt: t.loan, rate: t.rate, pay: t.pay, pd: t.o.pd, m: t.o.m, due: S.day + 30, missed: 0, closed: false, start: S.day, buy: true };
+      S.bl.push(l); f.loan = l.id; S.bizLent += t.loan; signLoan(S.firms[t.bk], t.o, t.loan, BL_MONTHS);
+    }
+    if (f.starter == null) f.starter = f.founder;
+    f.founder = c.id; f.opSince = S.day; f.soldDay = S.day; f.soldFor = price; f.vacant = 0; f.left = false; f.handedOff = null;
+    if (c.job >= 0) { c.switches++; settleJob(c); }
+    c.job = f.id; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; S.bizSales++;
+  }
+  return c;
+}
+/* ---- Ages, households, births and deaths ----
+   Citizens are never removed: the dead stay in S.cit (c.dead) with nothing left, so every index (c.id - 1, h.ownerC,
+   loan.ci, owners' ci) stays valid; S.live lists the living. A household is a head (c.with < 0, their own home or none)
+   plus everyone whose `with` chain leads to them: their children under 18 and grown children not yet moved out. */
+const ageOf = c => (S.day - c.born) / 365;
+const isMinor = c => S.day - c.born < ADULT * 365;
+const isAdult = c => !c.dead && !isMinor(c);
+const inWorkforce = c => !c.dead && !c.retired && !isMinor(c);             // can work: adults not retired
+function headOf(c) { let x = c; for (let n = 0; x.with >= 0 && n < 8; n++) x = S.cit[x.with]; return x; }
+const dwelling = c => headOf(c).home;                                    // the home they live in (-1: none)
+const adultsLive = () => S.live.filter(c => !isMinor(c));
+// Who pays for their shopping: a child, or a grown child at home without a job, is paid for by whoever they live with.
+function payerOf(c) { let x = c; for (let n = 0; x.with >= 0 && (isMinor(x) || x.job < 0) && n < 8; n++) x = S.cit[x.with]; return x; }
+// Dependents each payer buys for, in adult-equivalents (a child CHILD_NEED, a grown child at home without a job 1).
+function countDeps() {
+  const d = new Array(S.cit.length).fill(0);
+  for (const c of S.live) { const p = payerOf(c); if (p !== c) d[p.id - 1] += isMinor(c) ? CHILD_NEED : 1; }
+  S.depN = d;
+}
+const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
+// How much faster extras grow for whoever pays for them: their cash and savings over RICH_DAYS of the household's essentials.
+const richOf = (pay, essDay) => Math.min(RICH_CAP, Math.max(0.5, (pay.cash + pay.dep) / Math.max(1, RICH_DAYS * essDay * (1 + depsOf(pay)))));
+const mortality = c => (MORT_M + MORT_A * Math.exp(MORT_B * ageOf(c))) / 365;   // chance of dying today
+function childTalent(p, r) {                                             // regresses halfway toward the median of 1
+  const z = Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+  return Math.min(3, Math.max(0.35, Math.exp(TALENT_RHO * Math.log(p.talent) + Math.sqrt(1 - TALENT_RHO * TALENT_RHO) * TALENT_SD * z)));
+}
+function nameFor(r) { return S.names.size < FIRST.length * 26 * 0.8 ? randName(r, S.names) : randName(r, new Set()) + " " + (S.cit.length + 1); }
+function bear(p) {
+  const r = S.lrng, c = newCitizen(S.cit.length, nameFor(r), -1, 0);
+  c.born = S.day; c.par = p.id - 1; c.with = p.id - 1; c.cashHist = [0];
+  c.taste = IND.map(() => 0.5 + r());
+  c.want = IND.map((g, k) => k === H ? r() * 40 : g.shop === false || k === REP ? 0 : -50 + r() * 80);
+  c.talent = childTalent(p, r); c.incRing.fill(0); c.inc = 0;
+  c.bk = p.bk; c.debtBk = p.bk; S.cit.push(c); S.live.push(c); S.births++;
+  return c;
+}
+function retire(c) {
+  if (c.job >= 0) { const f = S.firms[c.job]; if (f.founder === c.id) f.left = true; settleJob(c); c.job = -1; }
+  c.retired = true; c.retiredDay = S.day; c.lowDays = 0;
+}
+// Who takes in a child whose guardian died: an adult brother or sister (one already in the same home first, then the
+// eldest), then a grandparent, then an aunt or uncle, otherwise a random household with a home.
+function guardianFor(m, gone) {
+  const ok = x => x && !x.dead && x !== gone && !isMinor(x);
+  const kidsOf = pi => S.live.filter(x => x.par === pi);
+  const home = gone ? dwelling(gone) : -1;
+  if (m.par >= 0) {
+    const sib = kidsOf(m.par).filter(x => x !== m && ok(x)).sort((a, b) => (dwelling(a) === home && home >= 0 ? 0 : 1) - (dwelling(b) === home && home >= 0 ? 0 : 1) || a.born - b.born || a.id - b.id)[0];
+    if (sib) return sib;
+    const par = S.cit[m.par];
+    if (par.par >= 0) {
+      if (ok(S.cit[par.par])) return S.cit[par.par];
+      const aunt = kidsOf(par.par).filter(x => x !== par && ok(x)).sort((a, b) => a.born - b.born || a.id - b.id)[0];
+      if (aunt) return aunt;
+    }
+  }
+  const hs = S.live.filter(x => ok(x) && x.with < 0 && x.home >= 0);
+  const pool = hs.length ? hs : S.live.filter(ok);
+  return pool.length ? pool[Math.floor(S.lrng() * pool.length)] : null;
+}
+// A death. Debts are paid from the estate first (business loans, then the bank's debt, then unpaid rent; shares are
+// sold if cash and savings don't cover it); what's still owed is written off. Homes pass to heirs with their mortgages.
+// Everything else (cash, savings, shares, rent owed to them) is split equally among their children; with none, their
+// parent; then their brothers and sisters; with no family at all, every living adult. A child's share goes to whoever
+// takes them in. The eldest grown child living with them takes over the home (its lease, or as owner if they inherit it).
+function die(d, essDay) {
+  const di = d.id - 1;
+  const h0 = d.with < 0 && d.home >= 0 ? S.houses[d.home] : null;
+  d.dead = true; d.died = S.day; S.live = S.live.filter(x => x !== d);
+  S.deathsN++; S.deaths.push({ day: S.day, age: (S.day - d.born) / 365 });
+  if (d.job >= 0) { const f = S.firms[d.job]; if (f.founder === d.id) f.left = true; settleJob(d); d.job = -1; }
+  // The household they headed (or children they looked after while living with someone else).
+  const members = S.live.filter(x => x.with === di);
+  const grown = members.filter(x => !isMinor(x)).sort((a, b) => a.born - b.born || a.id - b.id);
+  const newHead = h0 ? grown[0] || null : null;
+  if (h0 && h0.ownerC !== di) {                                        // renting: the eldest grown child keeps the lease, or it ends
+    if (h0.owed > 0 && h0.ownerC >= 0) { addRentDebt(d, S.cit[h0.ownerC], h0.owed); h0.owed = 0; }
+    if (newHead) { h0.occ = newHead.id - 1; newHead.home = h0.id; newHead.with = -1; } else evict(h0);
+  } else if (h0) { h0.occ = -1; h0.vacantSince = S.day; h0.rentAsk = Math.round(S.mkt.rent * rentF(h0)); if (newHead) newHead.with = -1; }   // owned: see the homes below
+  d.home = -1;
+  for (const x of grown) if (x !== newHead) x.with = newHead ? newHead.id - 1 : d.with;
+  for (const m of members) if (isMinor(m)) { const g = guardianFor(m, d); m.with = g ? g.id - 1 : -1; }
+  // Debts, from the estate.
+  for (const l of S.bl) if (!l.closed && l.ci === di) {
+    const x = Math.min(l.bal, d.cash + Math.min(d.dep, S.firms[d.bk].res));
+    if (x > 0 && payOut(d, x)) { S.firms[l.bk].res += x; l.bal -= x; }
+    if (l.bal > 0) bizDefault(l); else endBizLoan(l);
+  }
+  if (owes(d) > 0) collect(d, d.cash + Math.min(d.dep, S.firms[d.bk].res));
+  if (owes(d) > 0 && d.hold.length) { const fund = stockFund(); for (const st of d.hold.slice()) { if (owes(d) <= 0) break; const got = forceSell(d, S.firms[st.f], essDay, fund); if (got > 0) collect(d, got); } }
+  if (d.debt > 0) { const prin = d.debt - d.debtInt, biz = Math.min(d.debtBiz, prin); if (biz > 0) { S.bb.wo += Math.min(1, biz / Math.max(1, d.bizDefAmt)); S.bizWritten += biz; } bankLoss(S.firms[d.debtBk], prin, biz); S.estateLoss += prin; }
+  wipeRentDebt(d); d.debt = 0; d.debtInt = 0; d.debtBiz = 0; d.bizDefAmt = 0;
+  // Heirs; a child's share goes to whoever looks after them.
+  const alive = x => x && !x.dead;
+  let heirs = S.live.filter(x => x.par === di);
+  if (!heirs.length && d.par >= 0 && alive(S.cit[d.par])) heirs = [S.cit[d.par]];
+  if (!heirs.length && d.par >= 0) heirs = S.live.filter(x => x.par === d.par);
+  if (!heirs.length) { heirs = shuffledOrder(S.live.length, S.lrng).map(i => S.live[i]).filter(x => !isMinor(x)); S.noHeirs++; }
+  else heirs.sort((a, b) => a.born - b.born || a.id - b.id);
+  const to = heirs.map(x => isMinor(x) && x.with >= 0 ? S.cit[x.with] : x).filter(x => alive(x) && !isMinor(x));
+  d.heirs = heirs.length;
+  if (to.length) {
+    const n = to.length, split = amt => to.map((_, j) => Math.floor(amt / n) + (j < amt % n ? 1 : 0));
+    split(d.cash).forEach((x, j) => { to[j].cash += x; }); d.cash = 0;
+    split(d.dep).forEach((x, j) => moveDep(d, to[j], x));   // savings go to each heir's own bank (through the banks if it's another)
+    if (d.ra > 0) { for (const r of to) r.ra += d.ra / n; d.ra = 0; }   // retirement account: into each heir's own (locked until they retire)
+    for (const st of d.hold.slice()) { const f = S.firms[st.f]; split(st.shares).forEach((q, j) => moveShares(f, di, to[j].id - 1, q)); }
+    for (const t of S.cit) for (const e of t.rentTo.slice()) if (e.ci === di) {   // rent owed to them
+      t.rentTo = t.rentTo.filter(x => x !== e); d.rentClaim -= e.amt;
+      split(e.amt).forEach((q, j) => { if (!q) return; const r = to[j], x = t.rentTo.find(y => y.ci === r.id - 1); if (x) x.amt += q; else t.rentTo.push({ ci: r.id - 1, amt: q }); r.rentClaim += q; });
+    }
+    // Homes, with their mortgages: the one they lived in to the grown child taking over the household if they're an heir,
+    // then each to whoever has been left the least home equity so far.
+    const eq = to.map(() => 0), mine = S.houses.filter(h => !h.gone && h.ownerC === di).sort((a, b) => (b === h0) - (a === h0) || houseValue(b) - houseValue(a) || a.id - b.id);
+    for (const h of mine) {
+      let j = h === h0 && newHead ? to.indexOf(newHead) : -1;
+      if (j < 0) j = eq.indexOf(Math.min(...eq));
+      const r = to[j], val = houseValue(h) - (h.loan != null ? S.loans[h.loan].bal : 0);
+      eq[j] += val; h.ownerC = r.id - 1; if (h.loan != null) S.loans[h.loan].ci = r.id - 1;
+      if (h === h0 && r === newHead) { h.occ = r.id - 1; r.home = h.id; r.with = -1; }
+    }
+    for (const f of S.firms) if (!f.closed && f.founder === d.id) { const o = f.owners.find(o => to.some(r => r.id - 1 === o.ci)); if (o) { if (f.starter == null) f.starter = f.founder; f.founder = o.ci + 1; f.inherited = S.day; } }
+  }
+  for (const L of S.lots) if (L.own === di) L.own = to.length ? to[0].id - 1 : -1;   // empty lots: to the eldest heir (none: back to the builders' land)
+  if (to.length) for (const L of S.lots) if (L.biz && L.biz.oc === di) L.biz.oc = to[0].id - 1;   // business property: to the eldest heir (none: stays theirs, like their homes)
+  for (const o of S.hq) if (o.ci === di && to.length) o.ci = to[0].id - 1;           // and a rebuild they'd paid for
+  S.estates++;
+  countDeps();
+}
+// A grown child, else a parent, with a home of their own (the best off of them), or null.
+function familyWithHome(c) {
+  const ci = c.id - 1, ok = x => x !== c && !x.dead && !isMinor(x) && x.with < 0 && x.home >= 0;
+  const by = a => a.sort((x, y) => y.cash + y.dep - x.cash - x.dep || x.id - y.id)[0] || null;
+  return by(S.live.filter(x => x.par === ci && ok(x))) || (c.par >= 0 && ok(S.cit[c.par]) ? S.cit[c.par] : null);
+}
+// Each day: deaths, retirements, births (their own random stream, S.lrng).
+function lifeDay(essDay) {
+  const r = S.lrng;
+  for (const c of S.live.slice()) if (r() < mortality(c)) die(c, essDay);
+  for (const c of S.live) {
+    if (c.retired || S.day - c.born < RETIRE * 365) continue;
+    if (S.day - c.born >= RETIRE_LATE * 365 || c.cash + c.dep + stocksOf(c) + raValue(c) >= RETIRE_YEARS * Math.max(0, 365 * (essDay * (1 + depsOf(c)) + housingCost(c) / 30) - penYear(c))) retire(c);   // pension and retirement account count
+  }
+  // Family takes them in: a homeless adult, or a retiree renting who can't cover next month's rent, moves in with a
+  // grown child (or a parent) who has a home. Their own children come with them; the household they join pays for a
+  // retiree's goods (see payerOf).
+  for (const c of S.live) {
+    if (c.with >= 0 || isMinor(c)) continue;
+    const h = c.home >= 0 ? S.houses[c.home] : null;
+    if (h && !(c.retired && h.ownerC !== c.id - 1 && c.cash + c.dep < housingCost(c) + (h.owed || 0))) continue;
+    const fam = familyWithHome(c); if (!fam) continue;
+    if (h) { if (h.owed > 0 && h.ownerC >= 0) addRentDebt(c, S.cit[h.ownerC], h.owed); h.occ = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = Math.round(S.mkt.rent * rentF(h)); c.home = -1; }
+    c.with = fam.id - 1; c.movedIn = S.day; S.movedIn++;
+  }
+  const p = params.birthRate / REPLACE / ((FERT_HI - FERT_LO) * 365);
+  for (const c of S.live.slice()) { const a = S.day - c.born; if (a >= FERT_LO * 365 && a < FERT_HI * 365 && dwelling(c) >= 0 && r() < p) bear(c); }
+  countDeps();
+}
+/* ---- Pensions and retirement accounts (see DECISIONS, "Pensions and retirement savings") ----
+   One pooled fund, "Retirement funds" (S.cit[S.trust], a non-person record: dead, never in S.live), holds the cash and
+   shares behind every employer pension fund and every personal retirement account. Each of those owns units of it
+   (f.pen.u, c.ra; S.ru = all units). Units are bought and redeemed at market value (cash + shares at today's prices);
+   for the money check they count at book value (cash + shares' slice of business cash), so finWorth still adds up to
+   all money. The pool buys shares across the whole market (weighted by market value) with cash above its cash target
+   and sells when below it, through the daily auctions; dividends flow to it like to any owner.
+   - Employer pensions (defined benefit): a business that offers one pays part of each payday's wages into its fund:
+     the cost of this period's accrual plus a tenth a year of any shortfall (nothing while 25%+ overfunded; at most 25%
+     of wages). Each worker earns PEN_ACC (1.5%) of final pay per year of service there, theirs at once, kept after
+     leaving, paid monthly from 65 (once retired) by that employer's fund. A business decides once a year (and on day 0):
+     it offers one if its staff value it at least as much as it costs, and stops if they value it under 90% of the cost.
+   - Retirement accounts (401(k)-like): workers put a share of each paycheck in (none for ~30% of people, 2-10% for the
+     rest, more the better paid; not while in debt or short of a month's costs), locked until they retire at 65+, then
+     drawn down monthly (balance ÷ months left to age 90, at least 3 years). Passed to heirs at death (into their own
+     accounts); not touched by bankruptcy or estate debts. */
+const PEN_ACC = 0.015, PEN_LIFE = 82, PEN_SAFE_LIFE = 95, PEN_IMPAT = 0.01, PEN_ON = 1.05, PEN_OFF = 0.9, PEN_AMORT = 10, PEN_MAXC = 0.25, PEN_HOLIDAY = 1.25,
+  TRUST_CASH = 0.002, TRUST_BUY = 0.5, TRUST_MAXP = 2, TRUST_OVER = 0.05, RA_NONE = 0.3, RA_LO = 0.02, RA_HI = 0.10, RA_MAX = 0.15, RA_END = 90;
+const ann = (n, r) => n <= 0 ? 0 : (1 - Math.pow(1 + r, -n)) / r;                       // value of 1 a year for n years
+// Value today, per $1 of yearly pay, of one year's pension accrual for someone this age: an annuity from 65 to `life`, discounted at r.
+const penRate = (age, r, life) => PEN_ACC * ann(life - Math.max(RETIRE, age), r) * Math.pow(1 + r, -Math.max(0, RETIRE - age));
+// To the worker: they'd have to self-insure to 95 and value money now a little more (PEN_IMPAT) than the fund does.
+// To the fund: it pays to an average lifespan (82) and earns what share buyers expect.
+const penValue = c => penRate(ageOf(c), reqYield() + PEN_IMPAT, PEN_SAFE_LIFE);
+const penCost = c => penRate(ageOf(c), reqYield(), PEN_LIFE);
+const penOn = f => !!(f.pen && f.pen.on);
+const offerValue = (c, f, wage) => wage * (penOn(f) ? 1 + penValue(c) : 1);           // what a job paying `wage` a week is worth to c
+const trustC = () => S.cit[S.trust];
+const penBen = e => PEN_ACC * e.yrs * e.pay * e.cut;                                     // yearly benefit, cents
+const penYear = c => c.pens.reduce((a, e) => a + penBen(e), 0);
+const navBook = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + shareBook(trustC())) / S.ru : 1;     // cents per unit
+const navMkt = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + stocksOf(trustC())) / S.ru : 1;
+const raValue = c => (c.ra || 0) * navMkt();
+const penUnits = () => S.firms.reduce((a, f) => a + (f.pen ? f.pen.u : 0), 0);
+function buyUnits(amt) { const n = amt / navMkt(); trustC().cash += amt; S.ru += n; return n; }
+// Redeem up to `units` (as far as the pool's cash goes). Returns [cents paid, units used].
+function sellUnits(units) {
+  if (!(units > 0)) return [0, 0];
+  const t = trustC(), nav = navMkt(), want = Math.floor(units * nav + 1e-6);   // (+1e-6: units = cents ÷ nav can land a hair under, which lost a cent)
+  if (want > t.cash) withdraw(t, want - t.cash);                                         // from its bank savings
+  const amt = Math.max(0, Math.min(t.cash, want)), used = Math.min(units, amt / nav);
+  t.cash -= amt; S.ru = Math.max(0, S.ru - used); return [amt, used];
+}
+// Each person's own contribution habit, fixed by seed and id (no random draws): 0 for RA_NONE of people, else RA_LO-RA_HI.
+function raBase(c) {
+  let x = (S.seed * 2654435761) ^ (c.id * 40503) ^ 0x7e7;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
+  const u = (x >>> 0) / 4294967296;
+  return u < RA_NONE ? 0 : RA_LO + (RA_HI - RA_LO) * (u - RA_NONE) / (1 - RA_NONE);
+}
+// Pension liabilities per business: what its fund owes (every living member's benefit as an annuity from 65 to PEN_LIFE, discounted at reqYield).
+function penLiab() {
+  const L = new Float64Array(S.firms.length), r = reqYield();
+  for (const c of S.live) if (c.pens.length) { const k = penRate(ageOf(c), r, PEN_LIFE) / PEN_ACC; for (const e of c.pens) L[e.f] += penBen(e) * k; }
+  return L;
+}
+// Once a year (and on day 0): offer a pension if the staff value it at least as much as it costs.
+function penDecide(f) {
+  if (f.closed) return;
+  const staff = S.cit.filter(c => c.job === f.id); if (!staff.length) return;
+  let v = 0, k = 0; for (const c of staff) { const w = eff(c, f.g); v += penValue(c) * w; k += penCost(c) * w; }
+  const ratio = k > 0 ? v / k : 0;
+  if (!penOn(f) && ratio >= PEN_ON) { f.pen = f.pen || { on: false, u: 0, since: 0 }; f.pen.on = true; f.pen.since = S.day; S.penStarts++; }
+  else if (penOn(f) && ratio < PEN_OFF) { f.pen.on = false; S.penStops++; }
+  f.penRatio = ratio;
+}
+// Payday: what a business pays into its fund on top of `wages` (the accruals happen in payWorker).
+function penContrib(f, staff, wages, L) {
+  if (!f.pen) return 0;
+  const yr = 365 / params.payday;
+  const nc = penOn(f) ? staff.reduce((a, c) => a + penCost(c) * (c.lastPayDay === S.day ? c.lastPay : 0), 0) : 0;   // this period's accrual
+  const A = f.pen.u * navMkt();
+  if (L > 0 && A >= PEN_HOLIDAY * L) return 0;
+  return Math.max(0, Math.min(Math.floor(wages * PEN_MAXC), Math.floor(nc + Math.max(0, L - A) / (PEN_AMORT * yr))));
+}
+function retIncome(c, amt, kind) {
+  if (amt <= 0) return;
+  c.cash += amt; addInc(c, amt);
+  if (kind === "pen") { c.penGot = (c.penGot || 0) + amt; S.penDay += amt; } else { c.raGot = (c.raGot || 0) + amt; S.raDay += amt; }
+}
+// Monthly: pensions paid to retirees by each employer's fund, retirement accounts drawn down, funds of closed businesses
+// with nobody left to pay folded into the pool. Yearly per business: the pension decision.
+function retireDay() {
+  for (const f of S.firms) if (!f.closed && S.day > f.founded && (S.day - f.founded) % 365 === 0) penDecide(f);
+  if (S.day % 30) return;
+  let out = 0;
+  for (const c of S.live) {
+    if (!c.retired) continue;
+    for (const e of c.pens) {
+      const f = S.firms[e.f], due = Math.round(penBen(e) / 12) + e.owed;
+      if (due <= 0) continue;
+      out += due;
+      const [amt, used] = sellUnits(Math.min(f.pen.u, due / navMkt()));
+      f.pen.u = Math.max(0, f.pen.u - used);
+      e.owed = f.closed && f.pen.u <= 1e-9 ? 0 : Math.min(due - amt, Math.round(penBen(e)));   // an empty fund of a closed business pays nothing more
+      retIncome(c, amt, "pen");
+    }
+    if (c.ra > 0) {
+      const months = Math.max(36, (RA_END - ageOf(c)) * 12), want = c.ra / months;
+      out += want * navMkt();
+      const [amt, used] = sellUnits(want); c.ra = Math.max(0, c.ra - used);
+      retIncome(c, amt, "ra");
+    }
+  }
+  S.penOutM = 0.8 * S.penOutM + 0.2 * out;
+  // A closed business's fund with no living members left: its units are cancelled, so the rest of the pool shares what's left.
+  const live = new Set(); for (const c of S.live) for (const e of c.pens) live.add(e.f);
+  for (const f of S.firms) if (f.closed && f.pen && f.pen.u > 0 && !live.has(f.id)) { S.ru = Math.max(0, S.ru - f.pen.u); f.pen.u = 0; }
+}
+// A business closing: a surplus goes to its owners (as far as the pool's cash goes today); a shortfall cuts every
+// member's benefit pro rata. The fund carries on paying its members.
+function penClose(f) {
+  if (!f.pen) return;
+  f.pen.on = false;
+  const L = penLiab()[f.id], A = f.pen.u * navMkt();
+  if (A > L) { const [amt, used] = sellUnits((A - L) / navMkt()); f.pen.u = Math.max(0, f.pen.u - used); f.cash += amt; f.pen.surplus = amt; }
+  else if (L > 0) { const k = A / L; for (const c of S.live) for (const e of c.pens) if (e.f === f.id) e.cut *= k; f.pen.cutTo = k; }
+  f.pen.closedL = L; f.pen.closedA = A;
+}
+// The pool's daily trading: cash above its reserve (a month of payouts, at least 0.2% of its value) buys shares across the
+// market by market value (half the excess a day, up to 5% over the price), skipping any priced over TRUST_MAXP× what its dividends and cash are worth;
+// below half the reserve, it sells a slice of every holding a little under the price.
+function trustTrade(bids, asks, open, fund) {
+  const t = trustC(), sv = stocksOf(t), T = Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + sv), S.penOutM));
+  // Its cash sits in the bank (so the bank can lend it) and comes out for payouts and share purchases.
+  if (t.cash > 0) deposit(t, t.cash);
+  if (!open.length) return;
+  const avail = t.cash + Math.min(t.dep, S.firms[t.bk].res);
+  if (avail > T + MIN_ORDER) {
+    const spend = (avail - T) * TRUST_BUY, cap = open.reduce((a, f) => a + f.sp * f.shares, 0);
+    for (const f of open) {
+      if (f.sp > TRUST_MAXP * fund[f.id]) continue;
+      const lim = Math.round(f.sp * (1 + TRUST_OVER)), q = Math.floor(spend * f.sp * f.shares / cap / lim);
+      if (q > 0) bids.get(f.id).push({ ci: S.trust, lim, qty: q });
+    }
+  } else if (avail < 0.5 * T && sv > 0) {
+    const need = (T - avail) * 0.5;
+    for (const h of t.hold) {
+      const f = S.firms[h.f], lim = Math.max(1, Math.round(f.sp * (1 - MOVE_CAP / 5))), q = Math.min(h.shares, Math.ceil(need * f.sp * h.shares / sv / lim));
+      if (q > 0 && asks.has(f.id)) asks.get(f.id).push({ ci: S.trust, k: "trust", lim, qty: q });
+    }
+  }
+}
+function makeTrust() {
+  const t = newCitizen(S.cit.length, "Retirement funds", -1, 0);
+  t.dead = true; t.trust = true; t.retired = true; t.born = -1e7; t.incRing.fill(0); t.inc = 0; t.cashHist = [0];
+  t.bk = t.debtBk = bankList().sort((a, b) => b.res - a.res || a.id - b.id)[0].id;
+  S.trust = S.cit.length; S.cit.push(t);
+  Object.assign(S, { ru: 0, penOutM: 0, penDay: 0, raDay: 0, penStarts: 0, penStops: 0, raIn: 0 });
+  for (const f of S.firms) penDecide(f);
+}
+/* ---- Natural disasters: random, unlikely events that destroy capital (see DECISIONS, "Natural disasters") ----
+   Three kinds, each rate scaled by the "Disasters" setting (params.disasters: 0 off, 0.3 rare, 1 normal, 3 frequent):
+   - House fire: one random home burns down; about DIS_FIRE of homes a year.
+   - Storm/flood: about every DIS_STORM_YRS years; a cluster of neighboring lots on the map (radius DIS_R_LO-DIS_R_HI lots):
+     each home in it is destroyed (10-30% of the cluster, drawn per storm) or loses 25-60% of its condition; a quarter of
+     the businesses lose their stock and close for 7-30 days.
+   - Earthquake: about every DIS_QUAKE_YRS years; every home loses 8-25% of its condition and DIS_QUAKE_RAZE of them are destroyed;
+     every business loses its stock, closes for 14-60 days and may lose up to 5% of its technology.
+   A destroyed home goes through the same teardown as one that decayed to 0 (the occupant moves out, the mortgage closes
+   and its balance becomes the borrower's debt: no insurance). Its lot is free for the builders. Damaged homes' owners
+   keep wanting repairs until the home is back to its old condition. Nothing here creates or destroys money: homes,
+   stock and technology are what is lost. Its own random stream (S.dis.rng), so Off is exactly the same run as before. */
+const DIS_FIRE = 0.003, DIS_STORM_YRS = 20, DIS_QUAKE_YRS = 100, DIS_R_LO = 3, DIS_R_HI = 5, DIS_QUAKE_RAZE = 0.03, DIS_STORM_BIZ = 0.25;
+function disState() {
+  return S.dis || (S.dis = { rng: mulberry32((S.seed * 40503) ^ 0xd15a57e2), log: [], rubble: {}, fires: 0, storms: 0, quakes: 0, razed: 0, hurt: 0 });
+}
+function clearHouse(h) {                                               // the building is gone (worn out or destroyed); the lot stays its owner's
+  if (h.loan != null) { S.firms[S.loans[h.loan].bk].bx.ended += S.loans[h.loan].bal; closeLoan(S.loans[h.loan], 0); }
+  evict(h); h.gone = true; h.sale = null; h.dmgTo = null; S.demolished++;
+  if (h.occ >= 0) S.cit[h.occ].home = -1;
+  lotHandover(h);
+}
+function razeHouse(h) {                                                // destroyed by a disaster
+  clearHouse(h);
+  const D = disState(); D.rubble[h.lot] = S.day; D.razed++;
+}
+function hurtHouse(h, share) {                                         // lose a share of its condition; repairs are wanted back up to the old level
+  if (h.dmgTo == null) h.dmgTo = h.cond;
+  h.cond = Math.max(1, h.cond * (1 - share)); disState().hurt++;
+}
+function hurtFirm(f, days, techLoss, capLoss = 0) {         // capLoss: share of its buildings and machines destroyed (no insurance)
+  if (capLoss > 0) { const v = (f.kb * kPrices().b + capValM(f)) * capLoss; for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u *= 1 - capLoss; f.km *= 1 - capLoss; syncKb(f); S.kLostDis += v; disState().capLost = (disState().capLost || 0) + v; }   // buildings it uses (a leased one is its landlord's loss)
+  f.stock = 0; f.darkUntil = Math.max(f.darkUntil || 0, S.day + days);
+  if (techLoss > 0) f.tech = Math.max(1, f.tech * (1 - techLoss));
+}
+// The three events. Each returns its log entry { day, kind, x, y, destroyed, damaged, firms, loss } (loss: home value lost, cents).
+function disasterHit(kind, homes, x, y, fate) {   // fate(h) -> share of its condition to lose, or -1 to destroy
+  const D = disState(), val = () => liveHouses().reduce((a, h) => a + houseValue(h), 0), v0 = val();
+  let destroyed = 0, damaged = 0;
+  for (const h of homes) { const p = fate(h); if (p < 0) { razeHouse(h); destroyed++; } else { hurtHouse(h, p); damaged++; } }
+  const e = { day: S.day, kind, x, y, destroyed, damaged, firms: 0, loss: v0 - val() };
+  D.log.push(e); return e;
+}
+function disFire(h) {
+  const e = disasterHit("fire", [h], h.x, h.y, () => -1); disState().fires++; return e;
+}
+function bizFire(i) {
+  const P = S.lots[i].biz, f = P.occ >= 0 ? S.firms[P.occ] : null, v = propVal(i), D = disState();
+  bizRaze(i);
+  const e = { day: S.day, kind: "fire", x: i % MAP_W, y: Math.floor(i / MAP_W), destroyed: 0, damaged: 0, firms: f ? 1 : 0, loss: v - propVal(i), biz: f ? f.name : "empty business building" };
+  D.log.push(e); D.fires++; return e;
+}
+function disStorm(cx, cy, R, q) {
+  const D = disState(), r = D.rng, homes = liveHouses().filter(h => (h.x - cx) ** 2 + (1.5 * (h.y - cy)) ** 2 <= R * R);
+  const e = disasterHit("storm", homes, Math.round(cx), Math.round(cy), () => r() < q ? -1 : 0.25 + 0.35 * r());
+  // Business buildings in the cluster: q of them destroyed (as homes), the rest lose 10-30% (worse with longer closures),
+  // their business's machines too; each business hit closes for 7-30 days.
+  const hit = new Map();
+  for (const i of bizLotIdx()) {
+    const P = S.lots[i].biz; if ((i % MAP_W - cx) ** 2 + (1.5 * (Math.floor(i / MAP_W) - cy)) ** 2 > R * R) continue;
+    const d = 7 + Math.floor(r() * 24), s = 0.1 + 0.2 * (d - 7) / 23;
+    if (P.u > 0 && r() < q) { const f = P.occ >= 0 ? S.firms[P.occ] : null; bizRaze(i); if (f && !hit.has(f.id)) { hit.set(f.id, 0); e.firms++; } continue; }
+    if (P.occ < 0) { S.kLostDis += P.u * S.mkt.bld * s; P.u *= 1 - s; continue; }
+    if (!hit.has(P.occ)) { hit.set(P.occ, 1); hurtFirm(S.firms[P.occ], d, 0, s); e.firms++; }
+  }
+  D.storms++; return e;
+}
+function disQuake() {
+  const D = disState(), r = D.rng;
+  const e = disasterHit("quake", liveHouses(), null, null, () => r() < DIS_QUAKE_RAZE ? -1 : 0.08 + 0.17 * r());
+  for (const f of S.firms) if (!f.closed && f.g !== BANK) { const d = 14 + Math.floor(r() * 47), t = 0.05 * r(); hurtFirm(f, d, t, 0.05 + 3 * t); e.firms++; }   // 5-20% of its capital
+  for (const i of bizLotIdx()) { const P = S.lots[i].biz; if (P.occ < 0) { const s = 0.05 + 0.15 * r(); S.kLostDis += P.u * S.mkt.bld * s; P.u *= 1 - s; } }   // empty business buildings too
+  D.quakes++; return e;
+}
+function disasterDay() {
+  const m = params.disasters;
+  for (const h of S.dis ? S.houses : []) {                              // repair rush: owners keep buying repairs until the home is back where it was
+    if (h.gone || h.dmgTo == null) continue;
+    if (h.cond >= h.dmgTo) h.dmgTo = null;
+    else if (h.ownerC >= 0) { const c = S.cit[h.ownerC]; if (c.want) c.want[REP] = Math.max(c.want[REP], 100); }   // (an owner who died with no adult heir has no wants)
+  }
+  if (!(m > 0)) return;
+  const D = disState(), r = D.rng, live = liveHouses();
+  const a = r(), b = r(), c = r(), p = r(), q = r(), u = r(), w = r();          // the same draws every day, used or not
+  const bl = bizLotIdx().filter(i => S.lots[i].biz.u >= BIZ_EMPTY_U), nb = live.length + bl.length;   // any building can burn: homes and business buildings
+  if (nb && a < nb * DIS_FIRE / 365 * m) { const k = Math.floor(p * nb); if (k < live.length) disFire(live[k]); else bizFire(bl[k - live.length]); }
+  if (b < m / (DIS_STORM_YRS * 365)) disStorm(p * MAP_W, q * MAP_H, DIS_R_LO + (DIS_R_HI - DIS_R_LO) * u, 0.1 + 0.2 * w);
+  if (c < m / (DIS_QUAKE_YRS * 365)) disQuake();
+}
+// 7. Startups, for the day (see tick): the industry that draws a newcomer and the first would-be founder who can pay.
+// Founders refused a loan, counted once per person a year (S.blRejected counts every day's repeat ask).
+function refusedOnce(c) { const y = Math.floor(S.day / 365); if (c.rejY !== y) { c.rejY = y; S.blRejPeople = (S.blRejPeople || 0) + 1; } }
+// Saving up to start a business (see DECISIONS, "Fixed money stock"). A would-be founder a bank turns down, or one who'd
+// rather save than borrow at the rate offered, sets a target (c.goal: money on hand, cash and savings, by GOAL_DAYS) and
+// cuts their everyday spending to GOAL_SPEND of what's left after housing, with nothing drawn from savings, banking the
+// difference (the daily savings step banks pocket cash over what they keep). Until they reach it they ask a bank only every
+// GOAL_ASK days, not daily; they give up after GOAL_DAYS. The target is the smallest share of the cost (GOAL_STEPS) they'd need to put in for a bank to make
+// a loan that still pays at its rate, plus the month of costs they keep; the whole cost if none would.
+const GOAL_DAYS = 3 * 365, GOAL_SPEND = 0.5, GOAL_STEPS = [0.25, 0.5, 0.75], GOAL_WAIT = 12;
+// What they'd save a month by cutting back (cents): GOAL_SPEND of income after housing, less essentials, is what's left to spend.
+const saveMonth = (c, essDay) => Math.max(0, (1 - GOAL_SPEND) * Math.max(0, incMonth(c) - housingCost(c) - bizPayOf(c)));
+const saving = c => c.goal && S.day < c.goal.until && cashAvail(c) < c.goal.amt;
+// Someone saving asks a bank again only every GOAL_ASK days (terms change: a richer prize, a bank with money to lend).
+const GOAL_ASK = 30, asksToday = c => !saving(c) || S.day - (c.goal.asked ?? c.goal.start) >= GOAL_ASK;
+function goalFor(c, g, t, essDay) {
+  const keep = 30 * essDay + housingCost(c), H = ENTRY_YEARS * 365;
+  let own = t.cost;
+  for (const k of GOAL_STEPS) {
+    const o = Math.round(k * t.cost); if (o <= t.own) continue;
+    const q = bizQ(c, t.cost - o, RESALE * t.cost, g, t.earnMonth, t.pm, o); q.buf = 0;
+    const ok = bankList().some(b => { const x = offerFrom(b, q); return x && t.pm / 30 * H >= t.cost + loanInterest(t.cost - o, x.r, H); });
+    if (ok) { own = o; break; }
+  }
+  return own + keep;
+}
+function startGoal(c, g, amt) { if (!c.goal || S.day >= c.goal.until || c.goal.g !== g) { c.goal = { g, amt, start: S.day, until: S.day + GOAL_DAYS }; S.goals = (S.goals || 0) + 1; } }
+// Waiting beats borrowing now when a year of saving (saveMonth × GOAL_WAIT) cuts the interest over ENTRY_YEARS by more than
+// the profit given up meanwhile (at the rate offered; a smaller loan would usually be offered less).
+function waitBetter(c, t, essDay) {
+  if (!(t.loan > 0) || !t.o) return false;
+  const H = ENTRY_YEARS * 365, cut = Math.min(t.loan, saveMonth(c, essDay) * GOAL_WAIT);
+  return cut > 0 && loanInterest(t.loan, t.o.r, H) - loanInterest(t.loan - cut, t.o.r, H) > t.pm * GOAL_WAIT;
+}
+function startupsDay(avgWage, essDay) {
+  const P = params;
+  // An industry draws newcomers when it's turning shoppers away or its workers earn
+  // ENTRY_PAY× the average wage (high prices = high profits). Pick the best-paying one.
+  const turned = IND.map((_, g) => openFirms(g).reduce((a, f) => a + f.short, 0));
+  const topPay = IND.map((_, g) => Math.max(0, ...openFirms(g).map(f => f.weeklyWage || 0)));
+  // Not while running a business of their own (a founder's low early pay doesn't send them off to open another).
+  const candidates = S.cit.filter(c => inWorkforce(c) && c.lowDays >= P.startupDays && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
+  // Banking draws a newcomer when borrowers have been turned away for lack of reserves or equity on most days lately
+  // (S.ratEma: a ~90-day average of days with any turned away, over BANK_ENTRY_RAT), or when the gap between
+  // the cheapest mortgage and the best savings rate is BANK_ENTRY_SPREAD points or more (fat margins), or bank pay is high.
+  // At most one new bank a year (BANK_GAP days).
+  const bs = bankList(), bankDraw = S.day - (S.lastBankStart ?? -1e9) >= BANK_GAP && (S.ratEma > BANK_ENTRY_RAT || Math.min(...bs.map(b => b.rate)) - Math.max(...bs.map(b => b.sav)) >= BANK_ENTRY_SPREAD);
+  const draws = x => x === BANK ? bankDraw || topPay[x] > avgWage * ENTRY_PAY : turned[x] > 0 || topPay[x] > avgWage * ENTRY_PAY;
+  // High profits draw newcomers too: an industry where a newcomer's expected profit over ENTRY_YEARS (an equal share of
+  // the units wanted, just under the cheapest price, at the industry's costs and going pay) beats the startup cost plus
+  // the interest on its loan (see entryView). Anyone in the workforce may open there, not only the low-paid (longest
+  // low-paid first, then the lowest paid), if they can pay for it (own money and a loan if a bank will lend). The best
+  // return goes first; at most one newcomer per industry every ENTRY_LAG days. A newcomer pays at least one full-time worker however little it sells, so a small market needs a
+  // higher price to draw one.
+  const gain = IND.map((_, x) => { const v = entryView(x); return v && v.need > 0 && v.profitH > v.need && !openFirms(x).some(f => S.day - f.founded < ENTRY_LAG) ? v.profitH / v.need : 0; });
+  let g = -1, gb = -1, gp = -1;
+  for (let x = 0; x < NG; x++) if (openFirms(x).length < MAX_FIRMS) {
+    if (x !== BANK && gain[x] > 1 && (gp < 0 || gain[x] > gain[gp])) gp = x;
+    if (!draws(x)) continue;
+    if (x !== BANK && candidates.length && (g < 0 || topPay[x] > topPay[g])) g = x;
+    if (x === BANK) gb = x;
+  }
+  let pool = candidates;
+  if (gp >= 0) { g = gp; pool = founderPool(Infinity); }
+  // A bank needs its founder's own money; if nobody low-paid can put it up, the best other industry gets its chance as before.
+  let opened = false;
+  // A bank takes a lot of money to start, so its founder is anyone in the workforce who can put it up (richest first),
+  // not only the low-paid.
+  const bankers = gb < 0 ? [] : S.live.filter(c => inWorkforce(c) && owes(c) <= 0 && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id).slice(0, 5);
+  if (gb >= 0 && (g < 0 || topPay[gb] > topPay[g] || bankDraw)) for (const c of bankers) {
+    const t = startupTerms(c, gb, avgWage, essDay);
+    if (!t || !t.ok) continue;
+    foundBusiness(c, gb, t); opened = true; break;
+  }
+  // Someone saving up asks only every GOAL_ASK days until they reach their target; whoever has reached one asks first.
+  if (!opened && g >= 0) for (const [i, c] of pool.filter(asksToday).sort((a, b) => !!b.goal - !!a.goal).entries()) {
+    const t = startupTerms(c, g, avgWage, essDay);
+    if (!t) break;                                                   // no builder to fit out the premises
+    if (c.goal) c.goal.asked = S.day;
+    if (!t.ok) { if (pool === candidates || i < ENTRY_POOL) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay)); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
+    if (waitBetter(c, t, essDay)) { S.waitSave = (S.waitSave || 0) + 1; startGoal(c, g, cashAvail(c) + saveMonth(c, essDay) * GOAL_WAIT); continue; }
+    c.goal = null; foundBusiness(c, g, t); break;
+  }
+}
+function tick() {
+  const rng = S.rng, P = params; S.day++;
+  disasterDay();
+  // 1. Wants grow; some people fall sick.
+  //    Extras (anything not essential) grow faster for people with more cash than they
+  //    need, so savings get spent instead of piling up forever.
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);   // groceries, power, a day's rent
+  // 0. Deaths, retirements, births.
+  lifeDay(essDay);
+  const slot = S.day % INC_DAYS;
+  for (const c of S.live) { c.inc -= c.incRing[slot]; c.incRing[slot] = 0; }   // income older than INC_DAYS drops out
+  const ownedCount = new Array(S.cit.length).fill(0); for (const h of S.houses) if (!h.gone && h.ownerC >= 0) ownedCount[h.ownerC]++;
+  // Better technology makes more of a good per worker; people want more of it in proportion (yesterday's industry
+  // tech level), so the extra output is bought rather than leaving workers idle. Repairs and homes are tied to the homes.
+  const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
+  for (const c of S.live) {
+    if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; } else if (inWorkforce(c)) c.idleDays++;
+    // Children need CHILD_NEED of an adult's goods (classes in full); extras grow with the cash of whoever pays for them.
+    const pay = payerOf(c), kid = isMinor(c);
+    const rich = richOf(pay, essDay);
+    for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * techW[g] * (kid && g !== EDU ? CHILD_NEED : 1));
+    const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
+    c.want[REP] = owned ? Math.min(200, c.want[REP] + REPAIR_RATE * owned * P.wantMult) : 0;
+    if (!owned) c.repFund = 0;                                         // no home left to repair: what was set aside is ordinary money
+    c.want[B] = dwelling(c) >= 0 ? 0 : 100;     // housing: met while they (or their household) have a home
+    // Savings: keep some living costs (for the whole household they pay for) in pocket, bank the rest, top up from savings.
+    // How much: a month's at a 2% savings rate, less when savings pay more (cashKeep).
+    const keep = Math.round(cashKeep(S.firms[c.bk].sav) * (essDay * (1 + depsOf(c)) + housingCost(c) / 30));
+    if (c.cash > 2 * keep) deposit(c, c.cash - keep);
+    else if (c.cash < keep && c.dep > 0) withdraw(c, Math.round(keep * 1.5) - c.cash);
+    if (rng() < P.sick / 100) c.want[H] = Math.min(200, c.want[H] + 80);
+  }
+  // 2. Production, per business. Unsold stock spoils at its industry's rate: services lose
+  //    all unused capacity, durable goods keep. A part-finished unit carries over.
+  const effSum = new Array(S.firms.length).fill(0), counts = new Array(S.firms.length).fill(0);
+  for (const c of S.cit) if (c.job >= 0) { effSum[c.job] += eff(c, indOf(c)); counts[c.job]++; }
+  // A day's work: each worker earns their hourly pay for HOURS_DAY hours, paid on payday (see 5). Big Mac index: the
+  // posted rate a 1.0× worker gets, weighted by headcount.
+  for (const c of S.cit) if (c.job >= 0) { const f = S.firms[c.job]; c.acc += hourly(c, f) * HOURS_DAY; c.accH += HOURS_DAY; S.bmP += f.hr; S.bmH++; }
+  for (const L of S.lots) if (L.biz) L.biz.u *= 1 - DEP_B / 365;     // business buildings wear, used or empty
+  syncAllKb();
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    f.km *= 1 - DEP_M / 365;                                           // wear and tear (buildings: on their lots, above)
+    if (effSum[f.id] > 0) f.kx = capMult(f, effSum[f.id]);
+    f.kxs = f.kxs ? f.kxs + (f.kx - f.kxs) / 30 : f.kx;              // ~30-day average, for costing (see unitPay)
+    f.made = f.darkUntil > S.day ? 0 : effSum[f.id] * IND[f.g].per * f.tech * f.kx * (1 - f.rs); f.stock = Math.max(f.stock * (1 - IND[f.g].spoil), f.stock % 1) + f.made; f.sold = 0; f.short = 0; f.lost = 0;
+    if (f.g === B) f.yEma = (1 - REV_EMA) * f.yEma + REV_EMA * f.made * S.mkt.bld;   // builders' sales are lumpy: value built instead
+    f.revY += ((f.g === B ? f.yEma : f.revEma) - f.revY) / REV_Y_DAYS;
+    if (f.bo.length) deliverOrders(f);
+  }
+  S.pmY += (cents(indPrice(MFG)) - S.pmY) / REV_Y_DAYS;
+  buyMachines();                                                       // businesses buy the machines they budgeted for, before shoppers
+  // 3. Shopping, in a random order each day, in two rounds. First everyone buys the essentials they need (want at
+  //    BUY_AT or more: up to one unit a pass) from the cash, then savings, of whoever pays for them,
+  //    whatever the budget, so a household feeds everyone before anyone buys extras. Then everything else, in passes
+  //    that each buy one unit of a good, from a daily budget that spreads their means over the days until payday. Later
+  //    passes buy past the basic threshold, so cheap goods sell more (demand responds to price). Shoppers buy from the
+  //    cheapest business that has stock; if every one is sold out, each business they could have paid counts them as turned away.
+  const gIdx = IND.map((_, g) => g);
+  const byInd = IND.map((_, g) => openFirms(g).filter(f => !(f.darkUntil > S.day)));   // a business closed for repairs sells nothing
+  const isEss = g => IND[g].kind === "Essential";
+  // Daily budget: average income over the last INC_DAYS days less rent or mortgage (and business-loan) payments, plus a small daily draw on
+  // savings above a cushion of CUSHION_DAYS of essentials (for the household). People live mostly on what
+  // they earn and keep a rainy-day fund instead of spending their savings down; retirees keep a
+  // smaller cushion (RET_CUSHION days) and live off their savings. One budget per payer: a parent's
+  // covers what they buy for their children too. Essentials come out of it first.
+  const budgets = new Map();
+  const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = saving(p) ? Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), Math.floor(GOAL_SPEND * Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30))) : Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), Math.floor(Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30) + Math.max(0, p.cash + p.dep - (p.repFund || 0) - (p.goal && S.day < p.goal.until ? p.goal.amt : 0) - (p.retired ? RET_CUSHION : CUSHION_DAYS) * essDay * (1 + depsOf(p))) * DRAW)); budgets.set(p, b); } return b; };
+  // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
+  // counts the turned-away if `count`.
+  const buy = (c, pc, g, any, count) => {
+    let f = null;
+    for (const x of byInd[g]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
+    if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && (any || cents(x.price) <= budgetOf(pc)));
+      // Turned away: only shoppers who could have bought it (extras must fit the budget); for pricing, each counts as 1/k of a
+      // lost sale at each of the k businesses they could have paid. A shopper turned away again before their want has grown
+      // by another unit's worth (RELIEF) since they were last counted is asking for the same unit, not a new one: a sick
+      // person turned away for a week is one lost visit, not seven (groceries, wanted about daily, still count daily).
+      const ms = c.miss || (c.miss = {}), fresh = ms[g] == null || c.want[g] >= ms[g] + RELIEF;
+      for (const x of could) { x.short++; if (fresh) x.lost += 1 / could.length; }
+      if (could.length && fresh) ms[g] = c.want[g]; } return false; }
+    const p = cents(f.price);
+    if (c !== pc && !isMinor(c) && canPay(c, p)) pc = c;              // a grown-up living with family spends their own money first
+    const budget = budgetOf(pc);
+    if (!any && p > budget) return false;
+    if (p > pc.cash) withdraw(pc, p - pc.cash);                     // short of cash: from savings
+    if (p > pc.cash) return false;
+    pc.cash -= p; budgets.set(pc, budget - p); pc.spent += p; addOut(p); f.cash += p; f.totalSales += p; S.sp += p; f.stock -= 1; f.sold++;
+    S.gdpD[g === REP ? "rep" : "cons"] += p;                         // GDP: a final sale to a household
+    c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF); if (c.miss) c.miss[g] = null;   // served: a new turn-away is a new lost sale
+    if (g === EDU) c.classes++;
+    if (g === REP) { const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (h) h.cond = Math.min(100, h.cond + REPAIR_PTS); }
+    c.log.unshift({ day: S.day, g, p, f: f.id }); if (c.log.length > 40) c.log.pop();
+    return true;
+  };
+  const shopOrder = shuffledOrder(S.cit.length, rng);
+  // Repairs (see DECISIONS, "Repairs from savings"): an owner pays for the repairs their homes need out of cash and savings
+  // (keeping a month of costs), not out of the day's spending money, as long as a repair adds more to the home's value than
+  // it costs; short of the money, they borrow it against the home (repairLoan) if a repair is worth its price plus the
+  // interest, at the price their bank puts on them. Borrowed money (c.repFund) goes only to repairs.
+  const repairs = (c, pc) => {
+    if (c !== pc || c.want[REP] < BUY_AT) return;
+    const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (!h || h.cond >= 100) return;
+    let f = null; for (const x of byInd[REP]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
+    const p = f ? cents(f.price) : cents(indPrice(REP)); if (p > repairValue(h)) return;
+    const cushion = 30 * essDay * (1 + depsOf(c)), fund = () => Math.min(c.repFund || 0, cashAvail(c)), own = () => cashAvail(c) - (c.repFund || 0) - p >= cushion;
+    if (f && fund() < p && !own() && !c.repTry) { c.repTry = S.day; repairLoan(c, h, p); }
+    for (let n = 0; n < PASS_AT.length && c.want[REP] >= BUY_AT && (fund() >= p || own()); n++) { const borrowed = fund() >= p; if (!buy(c, c, REP, true, n === 0)) break; if (borrowed) c.repFund -= p; }
+  };
+  for (const i of shopOrder) {
+    const c = S.cit[i];
+    if (c.dead) continue;
+    const pc = payerOf(c);
+    for (const g of gIdx) if (isEss(g)) for (let n = 0; n < PASS_AT.length && c.want[g] >= BUY_AT; n++) if (!buy(c, pc, g, true, n === 0)) break;
+    if (c.repTry && S.day - c.repTry >= 30) c.repTry = 0;                // asks a bank at most once a month
+    repairs(c, pc);
+  }
+  for (const i of shopOrder) {
+    const c = S.cit[i];
+    if (c.dead) continue;
+    const pc = payerOf(c);
+    for (let pass = 0; pass < PASS_AT.length; pass++) {
+      const order = gIdx.slice().sort((a, b) => c.want[b] * IND[b].w - c.want[a] * IND[a].w);
+      for (const g of order) if (IND[g].shop !== false && c.want[g] >= PASS_AT[pass] && !(isEss(g) && c.want[g] >= BUY_AT)) buy(c, pc, g, false, pass === 0);
+    }
+  }
+  // 3b. Housing market, rent, mortgages, savings.
+  housingDay(essDay);
+  bizPropDay(essDay);                                                  // business rents, empty business buildings, conversions
+  // 4. Prices. Every business that sells to shoppers prices for the most profit (see "Pricing" and priceWeek): it counts
+  //    the units wanted each day (sold + turned away), and once a week, on its own weekday, sets its price, the output it
+  //    wants and lets go of workers it doesn't need. Builders price homes at market value (and let a worker go after
+  //    "Builder layoffs after" days with no work); banks set their own rates.
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    if (f.vacant || f.darkUntil > S.day) { f.pw = { q: 0, d: 0, out: 0, s: 0 }; continue; }   // looking for staff, or closed for repairs: holds its price
+    if (IND[f.g].shop === false) {
+      if (f.g === B && f.slow) f.slowDays++; else f.slowDays = 0;
+      if (f.g === B && P.layoffDays && f.slowDays >= P.layoffDays) {
+        const staff = S.cit.filter(c => c.job === f.id);
+        if (staff.length > 1) layOff(staff.reduce((a, b) => eff(b, f.g) < eff(a, f.g) || (eff(b, f.g) === eff(a, f.g) && b.id > a.id) ? b : a), f);
+        f.slowDays = 0;
+      }
+      continue;
+    }
+    f.pw.q += f.sold + f.lost; f.pw.d++; f.pw.s += f.lost; if (f.stock < 1) f.pw.out++;
+    { const x = f.sold + f.lost; f.qv += ((x - f.qd) ** 2 - f.qv) / 30; f.qd += (x - f.qd) / 30; }   // units wanted a day: ~30-day average and variance
+    if ((S.day + f.id) % 7 === 0) priceWeek(f, S.cit.filter(c => c.job === f.id));
+  }
+  // 5. Payday: each business pays its workers for the hours they put in since the last payday (accrued daily at its
+  //    hourly rate × their productivity, see payWorker), from its cash, then a wage loan; past that it pays what it can
+  //    and lets workers go (least productive first, keeping one) until the payroll fits. Then its pension contribution.
+  //    What's left, beyond PAY_RESERVE of a payroll kept in hand, is the owners' profit: a share is kept back, part is
+  //    reinvested, the rest paid as dividends.
+  if (S.day % P.payday === 0) {
+    const penL = penLiab();
+    let aw = 0, an = 0; for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { aw += f.weeklyWage; an++; }
+    const avgWk = an ? aw / an : 0;
+    for (const f of S.firms) {
+      if (f.closed) continue;
+      if (f.g === BANK) {                                              // a bank first keeps some of its earnings as equity (staff or not);
+        bankEquityPayday(f);                                           // what it earned for pay and profit since last payday (a day, smoothed)
+        f.bkInc = (f.bkInc ?? Math.max(0, f.cash) / P.payday) * 0.75 + 0.25 * Math.max(0, f.cash - (f.cashAfter || 0)) / P.payday;
+      }
+      const staff = S.cit.filter(c => c.job === f.id);
+      if (!staff.length) { f.payPerWorker = null; if (!f.vacant) f.weeklyWage = null; f.cashAfter = f.g === BANK ? f.cash : fLiq(f); f.payShort = false; continue; }   // dormant: nothing paid out (one looking for staff still shows what it paid)
+      if (f.cls.length) coPayDay(f);                                   // company loans are paid before wages and dividends
+      const owed = staff.map(c => Math.max(0, Math.floor(c.acc))), due = owed.reduce((a, b) => a + b, 0);
+      const liq = () => f.g === BANK ? f.cash : fLiq(f), pay = x => { if (f.g === BANK) f.cash -= x; else fPay(f, x); };   // a business pays from its till, then its savings
+      let avail = Math.max(0, liq() - f.pre - f.mBud);
+      if (avail < due) avail += wageLoan(f, due - avail);
+      const k = avail >= due ? 1 : avail / due;
+      let wages = 0;
+      staff.forEach((c, i) => { const amt = k < 1 ? Math.floor(owed[i] * k) : owed[i]; pay(amt); payWorker(f, c, amt, c.accH, avgWk, essDay); c.acc = k < 1 ? 0 : c.acc - owed[i]; c.accH = 0; wages += amt; });
+      if (f.ev0 != null && !f.suDone) f.suW = (f.suW || 0) + wages;     // for the startup track record
+      f.payShort = k < 1; f.payK = k; if (k < 1) { f.losing = true; S.payShorts = (S.payShorts || 0) + 1; f.unpaid = (f.unpaid || 0) + due - wages; }
+      if (k < 1) {                                                     // couldn't make payroll: let people go until it fits what it could pay
+        const keep = staff.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
+        let cost = due;
+        for (const c of keep) { if (cost <= avail || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
+      }
+      // Pension: the business pays into its fund on top of wages (see penContrib), as far as its spare cash goes.
+      const pc = Math.min(penContrib(f, staff, wages, penL[f.id]), Math.max(0, liq() - f.pre - f.mBud));
+      if (pc > 0) { pay(pc); f.pen.u += buyUnits(pc); f.pen.paidIn = (f.pen.paidIn || 0) + pc; }
+      // Cash raised by selling new shares (f.fund) isn't paid out as dividends: it is released over FUND_PAYDAYS paydays
+      // (it can pay wages meanwhile). Builders get paid in lumps when a house sells, so they pay out at most the value of
+      // what their workers built this period less wages (at least BUILD_PAYOUT of their spare cash).
+      f.fund = Math.max(0, Math.min(f.fund - Math.ceil(f.fund / FUND_PAYDAYS), liq() - f.pre - f.mBud));
+      const spare = Math.max(0, liq() - f.fund - f.pre - f.mBud - PAY_RESERVE * wages - bizRentOf(f));   // keeps PAY_RESERVE of a payroll and a month's rent in hand first
+      const built = f.g === B ? staff.reduce((a, c) => a + S.mkt.bld * IND[B].per * f.tech * f.kx * (1 - f.rs) * eff(c, B), 0) * P.payday : 0;
+      const div = f.g === B ? Math.floor(Math.min(spare * (1 - P.buffer / 100), Math.max(spare * BUILD_PAYOUT, built - wages))) : Math.floor(spare * (1 - P.buffer / 100));
+      const inv = invest(f, div);                                      // capital comes out of profit (retained earnings)
+      payOwners(f, div - inv); pay(div - inv);
+      const now = S.cit.filter(c => c.job === f.id);
+      f.weeklyWage = now.length ? now.reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK / now.length : f.weeklyWage;   // what a worker here earns a week at today's rate
+      f.payPerWorker = f.weeklyWage * P.payday / 7; f.lastWk = f.weeklyWage; f.wagesPaid = wages; f.profitPaid = div; f.cashAfter = liq();
+    }
+  }
+  retireDay();
+  debtDay(essDay);
+  bizLoanDay();
+  banksDay();                                                          // interbank market, failures, savings rates, savers switching
+  // 5b. Stock market: one call auction per business.
+  stockDay(essDay);
+  // 5c. Research: breakthroughs, rivals copying, and once a year each business resets how much it researches.
+  researchDay();
+  // 6. Job market. Everyone knows every open job. A business has openings when it's short-handed (turning shoppers
+  //    away, or nobody working; a builder below its crew size). The unemployed apply to the best-paying one every day.
+  //    Every day, each worker with a job compares it with their own last 30 days of pay (pay30) and applies with the
+  //    daily chance jobHop gives for that raise, counted against their pay × (1 + loyalty). A business hires up to
+  //    HIRE_CAP a day, most productive applicants first. The rest are turned down.
+  for (const x of counts.keys()) { counts[x] = 0; effSum[x] = 0; }
+  for (const c of S.cit) if (c.job >= 0) { counts[c.job]++; effSum[c.job] += eff(c, indOf(c)); }
+  // Posted pay: its hourly rate × their productivity there, for a 40-hour week (what they will be paid). A pension is worth
+  // penValue(c) of a year's pay per year worked there to this person (more the older they are).
+  const posted = (c, f) => f.hr * prodRel(c, f.g) * HOURS_WEEK;
+  const expected = (c, f) => offerValue(c, f, posted(c, f));
+  // A builder with its full crew isn't hiring, so job seekers try the next-best opening instead.
+  // A business losing money (see "Hourly rates") or that couldn't make its last payroll doesn't add workers it can't pay.
+  // Others hire the workers their weekly decision called for (f.hireN, see "Pricing"); before their first decision, enough
+  // to make what they make plus their share of the shoppers turned away today.
+  const capNow = f => effSum[f.id] * outPer(f);
+  const wantN = f => f.hireN ?? (counts[f.id] ? Math.ceil(Math.max(0, f.made + f.lost - capNow(f)) / (capNow(f) / counts[f.id]) - 1e-9) : 1);
+  const hiring = S.firms.filter(f => !f.closed && (counts[f.id] === 0 || (f.g === B ? (!f.losing || f.workPays) && (f.crew || 0) > counts[f.id] : f.g !== BANK && !f.payShort && wantN(f) > 0)));
+  const apps = S.firms.map(() => []);
+  // Their own job: the last 30 days' pay here (before the first paycheck, what it posts). A founder gives their own
+  // business a year (FOUNDER_DAYS) before looking around, then counts their dividends too.
+  const mineOf = c => {
+    const f = S.firms[c.job];
+    if (f.founder === c.id && S.day - (f.opSince ?? f.founded) < FOUNDER_DAYS) return Infinity;
+    const p = pay30(c), w = p != null ? offerValue(c, f, p) : c.offerAt != null && c.offerSince === c.jobSince ? c.offerAt : expected(c, f);   // before the first paycheck: what they were offered
+    if (f.founder !== c.id) return w;
+    const h = holdOf(c, f);
+    return w == null ? null : w + (h ? divYear(f) * h.shares * 7 / 365 : 0);
+  };
+  if (hiring.length) for (const c of S.cit) {
+    if (!inWorkforce(c)) continue;                                     // children, retirees and the dead don't look for work
+    const mine = c.job < 0 ? 0 : mineOf(c);
+    if (mine === Infinity) continue;
+    let best = null, bestPay = 0;
+    for (const f of hiring) { if (f.id === c.job) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
+    if (!best) continue;
+    if (takesJob(c, mine, bestPay, rng)) apps[best.id].push(c);
+  }
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    // Builders hire up to their crew size; others enough workers (at their average output) to make what they want.
+    const need = f.g === B ? Math.max(0, (f.crew || 0) - counts[f.id]) : f.g === BANK || !counts[f.id] ? 0 : wantN(f);
+    f.openings = Math.min(HIRE_CAP, counts[f.id] === 0 ? Math.max(1, need) : need);
+    f.applicants = apps[f.id].length; f.hired = 0;
+    apps[f.id].sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
+    for (const c of apps[f.id]) {
+      if (f.hired < f.openings) {
+        if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; }
+        settleJob(c); c.job = f.id; c.jobSince = S.day; c.offerAt = expected(c, f); c.postAt = posted(c, f); c.offerSince = S.day; f.hired++;
+      } else { c.turnedDown++; f.tdw++; }
+    }
+    if (hiring.includes(f) && f.hired < f.openings) f.unf++;           // still short-handed after today's hiring
+    if (f.hireN != null) f.hireN = Math.max(0, f.hireN - f.hired);
+  }
+  undercutDay();                                                      // people out of work offer to work for less
+  // Hourly rates, once a week (never twice within 7 days), from the job market only. A business short of workers on
+  // HR_SHORT+ days of the week, or that lost a worker to a better job while its sales still cover a raise, raises its
+  // rate by HR_STEP (at least to 80% of what a 1.0x worker's output is worth an hour when short), capped at HR_MAX x the
+  // larger of that and its industry's average. One that turned away HR_PLENTY+ applicants, or got offers from people
+  // asking less, cuts by one step. Losing money is not a reason to cut: a business losing money raises its price (if its
+  // customers bear it), makes less and lays off (see "Pricing"), or closes. Every worker's pay moves with it.
+  if (S.day % 7 === 0) {
+    const town = avgHr() || 0, crew = S.firms.map(() => []);
+    for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
+    for (const f of S.firms) {
+      if (f.closed) continue;
+      const st = crew[f.id], units = st.reduce((a, c) => a + prodRel(c, f.g), 0);
+      const short = f.unf >= HR_SHORT, plenty = !short && (f.tdw >= HR_PLENTY || f.bids > 0);
+      // What a 1.0× worker's output sells for an hour at today's price (short of workers, it sells all it makes).
+      const val = f.g === BANK ? 0 : IND[f.g].per * f.tech * f.kx * (1 - f.rs) * (f.g === B ? S.mkt.bld : cents(f.price)) / seasoned(f.g) / HOURS_DAY;
+      const pay7 = st.reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK;
+      let rev7 = 7 * (f.g === B ? f.yEma : f.g === BANK ? (f.bkInc ?? bankNet(f)) : f.revEma);   // its sales, smoothed over about a month
+      if (short) rev7 = Math.max(rev7, val * units * HOURS_WEEK);
+      // Losing money: its sales don't cover its pay, loan payments and the wear on its buildings and machines (or it couldn't
+      // make its last payroll; that counts until the next payday). Not a reason to cut pay; a builder losing money doesn't hire.
+      const net7 = rev7 - (coPayOf(f) + bizRentOf(f)) * 7 / 30 - (capValB(f) * DEP_B + capValM(f) * DEP_M) * 7 / 365, losing = f.payShort || (st.length > 0 && net7 < pay7);
+      // What its sales pay a 1.0x worker an hour (1 − OWNER_SHARE of them, as under profit sharing): short of workers, of
+      // what a worker's output sells for today; otherwise of its sales over the last month or so; with nobody working and
+      // nothing to sell, its industry's going rate (or the town's). A raise goes at least to 80% of that, at most HR_MAX ×
+      // the larger of it and the industry's rate.
+      const ind = avgHr(f.g), sales = units > 0 && rev7 > 0 ? (1 - OWNER_SHARE) * rev7 / (units * HOURS_WEEK) : 0;
+      const ref = short && val > 0 ? (1 - OWNER_SHARE) * val : units > 0 ? sales : ind || town;
+      let hr = f.hr;
+      const up = short || (f.quits > 0 && f.hr * HR_STEP <= ref);       // losing workers to better jobs: raises only while its sales pay for it
+      if (up) hr = Math.min(HR_MAX * Math.max(ref, ind || 0), Math.max(hr * HR_STEP, 0.8 * ref));
+      else if (plenty) hr /= HR_STEP;                                   // more people want the job than it needs
+      if (up && hr < f.hr) hr = f.hr;                                   // at its ceiling: holds
+      hr = Math.max(1, hr);
+      if (hr !== f.hr && S.day - f.hrDay >= 7) { f.hr = hr; f.hrDay = S.day; }
+      f.losing = losing;
+      f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0;
+    }
+  }
+  // 7. Startups. Someone who has earned little for a while (unemployed, or under half the
+  //    average wage) can open their own business in an industry that's turning shoppers
+  //    away, without being hired. It costs IND[g].capWk weeks of the average wage (premises and
+  //    equipment), paid to the builders as a sale. They pay what they can from cash and savings,
+  //    keeping a month of costs, and borrow the rest from the bank if it will lend (see bizLoanDay).
+  //    They own all of it and start just under the industry's cheapest price.
+  //    At most one a day, and at most MAX_FIRMS businesses per industry.
+  for (const x of counts.keys()) counts[x] = 0;
+  for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
+  let wSum = 0, wN = 0;
+  for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { wSum += f.weeklyWage * counts[f.id]; wN += counts[f.id]; }
+  const avgWage = wN ? wSum / wN : 0;
+  for (const c of S.cit) {
+    if (!inWorkforce(c)) { c.lowDays = 0; continue; }
+    const mine = c.job < 0 ? 0 : S.firms[c.job].weeklyWage;
+    if (c.job < 0 || (mine != null && mine < avgWage * LOW_PAY)) c.lowDays++; else c.lowDays = 0;
+  }
+  if (P.startupDays) startupsDay(avgWage, essDay);
+  // 8. Closing: a business with nobody working closes if its industry has another open one.
+  //    Its cash goes to its owners as a final dividend. Before that:
+  //    - Handing off: if it was paying at least HANDOFF_PAY × the average wage, it stays open up to VACANT_DAYS
+  //      looking for staff (offering what it paid). An owner-operator who left for another job (f.left)
+  //      keeps their shares, dividends and loan; whoever it hires runs it.
+  //    - Selling: otherwise its owner-operator sells it to someone who'll run it (sellBusiness).
+  for (const f of S.firms) {
+    if (f.closed) continue;
+    // A business that has had no premises for BIZ_GRACE days (evicted, or its leased building burned, and nothing it can
+    // afford since) closes: its workers are let go (not the last in its industry, which never closes: it keeps looking).
+    const noSpace = f.g !== BANK && f.noSp > BIZ_GRACE && openFirms(f.g).length >= 2;
+    if (noSpace) { for (const c of S.cit) if (c.job === f.id) layOff(c, f); S.noSpaceClosed++; }
+    if (S.cit.some(c => c.job === f.id)) {
+      if (f.left && !f.handedOff && holdOf(S.cit[f.founder - 1], f)) { S.handoffs++; f.handedOff = S.day; }   // its owner-operator left for another job; it carries on
+      f.left = false;
+      f.vacant = 0; continue;
+    }
+    if (openFirms(f.g).length < 2 || f.g === BANK) continue;          // a bank closes only by failing (see bankFail)
+    if (!noSpace && f.lastWk >= avgWage * HANDOFF_PAY && (f.vacant || 0) < VACANT_DAYS) { f.vacant = (f.vacant || 0) + 1; continue; }
+    if (!noSpace && sellBusiness(f, essDay)) continue;
+    f.left = false; f.vacant = 0;
+    const heir = bizHeir(f);
+    fDrawAll(f);                                                       // its savings first, as far as its bank can pay (they pay its loans before its property is sold)
+    closeCapital(f, heir);                                             // machines sold secondhand or scrapped; buildings and land to the heir or sold; company loans repaid or written off
+    penClose(f);                                                       // its pension fund: surplus to the owners, or benefits cut pro rata
+    fDrawAll(f); closeDeposits(f);                                     // its savings come out (what its bank's vault can't pay goes to its owners' savings)
+    if (f.loan != null) { const l = S.bl[f.loan], x = Math.max(0, Math.min(l.bal, f.cash)); if (x > 0) { f.cash -= x; S.firms[l.bk].res += x; l.bal -= x; S.bizCollat = (S.bizCollat || 0) + x; } }   // its capital (sold above) and cash back the founder's loan: the bank is paid first
+    if (f.cash > 0) payOwners(f, f.cash);
+    if (f.loan != null) callBizLoan(S.bl[f.loan], essDay);            // closed with the loan unpaid: they pay what they can, the rest is their debt
+    for (const h of S.houses) if (h.ownerF === f.id) { h.ownerF = -1; h.ownerC = heir; }   // its unsold homes
+    f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
+    for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
+  }
+  suRecordDay();                                                       // startups that closed or turned ENTRY_YEARS: how they did
+  firmBankDay();                                                       // businesses bank what's above their working cash
+  for (const c of S.live) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
+  recordHistory();
+}
+
+// Two values for a citizen's shares. Book value (shareBook): their stake in the cash their
+// businesses are holding (the bank's also counts interest it's owed but hasn't collected).
+// Book values add up to all business cash, so finWorth (which uses book value) sums to all
+// money: that's the money check. Market value (shareValue): shares × today's share price, what
+// they'd fetch at today's price. That's what net worth, inequality and the tables show; it
+// doesn't add up to any amount of money (a share price is an opinion about future dividends).
+function shareBook(c) { let v = 0; for (const h of c.hold) v += cashPS(S.firms[h.f]) * h.shares; return v; }
+function shareValue(c) { return stocksOf(c); }
+function homeValue(c) { return homesOf(c).reduce((a, h) => a + houseValue(h), 0) + lotsLand(c); }   // homes, and any empty lot they hold
+const realEstate = c => homeValue(c) + propsOfC(c);                    // plus business buildings they own (land included)
+// Money they hold or are owed (cash, savings, shares at book value, unpaid rent owed to them) minus what they owe
+// (mortgages, business loans, leftover debt, unpaid rent to a past landlord). Rent claims cancel out across citizens.
+function finWorth(c) { return c.trust ? penUnits() * navBook() : c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - bizLoanOf(c) - c.debt - c.rentDebt + c.ra * navBook(); }
+function netWorth(c) { return c.trust ? penUnits() * navMkt() : finWorth(c) - shareBook(c) + shareValue(c) + realEstate(c) + c.ra * (navMkt() - navBook()); }   // shares and retirement accounts at market price
+// The pool's row (S.cit[S.trust]) stands for the employer pension funds: their units, so the totals still add up.
+const stakePct = (f, n) => { const p = n / f.shares * 100; return p >= 10 ? Math.round(p) : +p.toFixed(1); };
+function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares / S.firms[b.f].shares - a.shares / S.firms[a.f].shares).map(h => `${S.firms[h.f].name} ${stakePct(S.firms[h.f], h.shares)}%`).join(", ") : null; }
+
+function gini(vals) {
+  const x = vals.slice().sort((a, b) => a - b), n = x.length, sum = x.reduce((a, b) => a + b, 0);
+  if (!sum) return 0;
+  let acc = 0; for (let i = 0; i < n; i++) acc += (2 * (i + 1) - n - 1) * x[i];
+  return acc / (n * sum);
+}
+
+function recordHistory() {
+  const h = S.hist, counts = workerCounts(), live = S.live, adults = live.filter(c => !isMinor(c));
+  { const t = live.filter(c => c.job >= 0).map(c => S.day - c.jobSince).sort((a, b) => a - b); h.tenure.push(t.length ? t[t.length >> 1] : 0); }   // median days in the current job
+  h.unemp.push(live.filter(c => c.job < 0 && inWorkforce(c)).length);   // adults under retirement without a job
+  // Population: people alive, births and deaths so far, age groups, median age, households.
+  { const ag = [0, 0, 0, 0], ages = live.map(c => S.day - c.born).sort((a, b) => a - b);
+    for (const a of ages) ag[a < ADULT * 365 ? 0 : a < 40 * 365 ? 1 : a < RETIRE * 365 ? 2 : 3]++;
+    h.pop.push(live.length); h.birthCum.push(S.births); h.deathCum.push(S.deathsN);
+    h.ag0.push(ag[0]); h.ag18.push(ag[1]); h.ag40.push(ag[2]); h.ag65.push(ag[3]); h.medAge.push(ages.length ? ages[Math.floor(ages.length / 2)] / 365 : null); }
+  h.firms.push(openFirms().length);
+  for (let g = 0; g < NG; g++) {
+    h.price[g].push(g === B ? S.mkt.price / 100 : g === BANK ? bankList().reduce((a, b) => a + b.rate, 0) / Math.max(1, bankList().length) : indPrice(g)); h.workers[g].push(counts[g]);
+    // Industry wage: weekly wage per worker averaged over its businesses' workers.
+    let s = 0, n = 0;
+    for (const f of openFirms(g)) { const w = S.cit.filter(c => c.job === f.id).length; if (f.weeklyWage != null && w) { s += f.weeklyWage * w; n += w; } }
+    h.wage[g].push(n ? s / n : null);
+  }
+  const cc = S.cit.reduce((s, c) => s + (c.trust ? 0 : c.cash), 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);   // the retirement pool's cash is in its own chart
+  h.citCash.push(cc); h.firmCash.push(fc);
+  h.deps.push(S.cit.reduce((s, c) => s + c.dep, 0) + firmDeps()); h.vault.push(vaultTotal());
+  h.rent.push(S.mkt.rent / 100); h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
+  // Homeowners: % of households (adults with a home of their own or none) living in a home they own. Homeless: people,
+  // children included, whose household has no home.
+  const heads = adults.filter(c => c.with < 0); h.heads.push(heads.length);
+  h.own.push(heads.length ? Math.round(heads.filter(c => homeStatus(c) === "Owns").length / heads.length * 1000) / 10 : 0); h.homeless.push(live.filter(c => dwelling(c) < 0).length);
+  { const nw = adults.map(netWorth); h.gini.push(gini(nw));
+    // Top 10% of adults' share of all net worth, in %; Gini of each adult's income over the last INC_DAYS days. (Children own nothing.)
+    const tot = nw.reduce((a, b) => a + b, 0), top = nw.slice().sort((a, b) => b - a).slice(0, Math.max(1, Math.round(adults.length / 10))).reduce((a, b) => a + b, 0);
+    h.top10.push(tot > 0 ? top / tot * 100 : 0); h.giniInc.push(gini(adults.map(c => c.inc))); h.bkCum.push(S.bankruptcies); }
+  h.index.push(S.idx); h.trades.push(S.tradesDay); h.vol.push(S.volDay);
+  // Saving rate: share of the last ~30 days' income not spent. Blank until a full window exists.
+  h.flowInc.push(S.fi); h.flowOut.push(S.fo); S.fi = 0; S.fo = 0;
+  const n = h.flowInc.length;
+  const win = Math.max(1, Math.round(SAVE_DAYS / params.payday)) * params.payday;   // whole pay periods, or paydays alias into the average
+  let si = 0, so = 0; if (n > win) for (let i = n - win; i < n; i++) { si += h.flowInc[i]; so += h.flowOut[i]; }
+  h.save.push(si > 0 ? (1 - so / si) * 100 : null);
+  // Money velocity: yearly spending on goods, services and rent (each firm's daily sales plus rent paid; no home sales,
+  // share trades or loans: those swap assets) divided by all money, over the same whole-pay-period window.
+  h.spend.push(S.sp); S.sp = 0;
+  let sp = 0; if (n > win) for (let i = n - win; i < n; i++) sp += h.spend[i];
+  h.vel.push(n > win ? sp / win * 365 / S.total : null);
+  // Total market value of every standing home and of every open business (share price x shares), in cents.
+  h.homesVal.push(liveHouses().reduce((a, x) => a + houseValue(x), 0));
+  { let l = 0, b = 0; for (const x of liveHouses()) { l += landOf(x); b += bldOf(x); } S.lots.forEach((L, i) => { if (L.own >= 0) l += lotLand(i); });   // land under homes and lots waiting to be rebuilt or sold
+    h.landVal.push(Math.round(l)); h.bldVal.push(Math.round(b)); }
+  h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
+  h.netWorth.push(S.cit.reduce((a, c) => a + (c.trust ? 0 : netWorth(c)), 0));   // all citizens' market-value net worth, in cents
+  // Retirement savings: personal accounts and employer pension funds at market value; businesses offering a pension and
+  // the share of workers at one; what retirees got today from pensions, their accounts and everything else (dividends,
+  // rent, interest), per retiree, kept as running totals so the chart can show the past year's.
+  { const nav = navMkt(), open = openFirms().filter(f => f.g !== BANK), wk = live.filter(c => c.job >= 0), ret = live.filter(c => c.retired);
+    h.raVal.push(live.reduce((a, c) => a + c.ra, 0) * nav); h.pfVal.push(penUnits() * nav);
+    h.penBiz.push(open.length ? open.filter(penOn).length / open.length * 100 : 0); h.penCov.push(wk.length ? wk.filter(c => penOn(S.firms[c.job])).length / wk.length * 100 : 0);
+    const slot = S.day % INC_DAYS, all = ret.reduce((a, c) => a + c.incRing[slot], 0), n = Math.max(1, ret.length), cum = a => a.length ? a[a.length - 1] : 0;
+    h.retPen.push(cum(h.retPen) + S.penDay / n); h.retRA.push(cum(h.retRA) + S.raDay / n); h.retOth.push(cum(h.retOth) + Math.max(0, all - S.penDay - S.raDay) / n);
+    S.penDay = 0; S.raDay = 0; }
+  h.bmPay.push(S.bmP); h.bmHead.push(S.bmH); S.bmP = 0; S.bmH = 0;
+  for (let g = 0; g < NG; g++) h.tech[g].push(indTech(g));   // technology per industry (1 = day 0)
+  h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());
+  h.rate.push(S.rate); h.bizRate.push(bizRateAvg());
+  // Each bank's mortgage and savings rates (null while it isn't open), and the interbank rate.
+  { const n = h.rate.length; for (const b of S.firms) if (b.g === BANK && (!b.closed || h.bkRate[b.id])) {
+      const r = h.bkRate[b.id] || (h.bkRate[b.id] = new Array(n - 1).fill(null)), v = h.bkSav[b.id] || (h.bkSav[b.id] = new Array(n - 1).fill(null));
+      r.push(b.closed ? null : b.rate); v.push(b.closed ? null : b.sav); }
+    h.ibRate.push(S.ib ? S.ib.rate : null); }
+  { let vb = 0, vm = 0; for (const f of S.firms) if (!f.closed) { vb += capValB(f); vm += f.km * (S.pmY || kPrices().m); }   // business capital, dollars (chart: machines at their 180-day average price, so it doesn't jump with the daily price)
+    h.capB.push(vb / 100); h.capM.push(vm / 100); S.invCum += S.invDay; S.invDay = 0; h.invCum.push(S.invCum / 100); }                   // %/yr on new mortgages; average business-loan offer
+  recordCpi(h);
+  recordBigMac(h);
+  recordGdp(h);
+}
+
+// Consumer price index: fixed-basket (Laspeyres), 100 on day 0. The basket is every shopped good
+// (all industries except Construction and Banking: homes are assets, not consumption) plus rent.
+// Quantities are measured over the first CPI_WIN days (spending on each good, or rent paid, divided by
+// its average price over those days) and then frozen, so the index only moves with prices. Days 0-59
+// are filled in once the basket exists. Prices are each industry's output-weighted average and the
+// market rent (both already in the price history).
+const CPI_WIN = 60, CPI_GOODS = IND.map((g, k) => k).filter(k => IND[k].shop !== false);
+function cpiSeries(h, key) { return key === "rent" ? h.rent : h.price[key]; }
+function cpiAt(h, i) {
+  let num = 0, den = 0;
+  for (const k of [...CPI_GOODS, "rent"]) {
+    const a = cpiSeries(h, k), q = S.cpiQ[k]; if (!(q > 0)) continue;
+    let p = NaN; for (let j = i; j >= 0 && !(p > 0); j--) p = a[j];   // an industry with no open business keeps its last price
+    num += q * p; den += q * a[0];
+  }
+  return den > 0 ? 100 * num / den : 100;
+}
+function recordCpi(h) {
+  const i = h.cpi.length;
+  if (i === 0) { h.cpi.push(100); return; }
+  if (i < CPI_WIN) { h.cpi.push(null); return; }
+  if (i === CPI_WIN) {
+    const mean = a => { let s = 0, n = 0; for (let j = 1; j <= i; j++) if (a[j] > 0) { s += a[j]; n++; } return n ? s / n : NaN; };
+    const q = {}, fin = v => Number.isFinite(v) ? v : 0;
+    for (const g of CPI_GOODS) q[g] = fin(S.firms.reduce((a, f) => f.g === g ? a + f.totalSales : a, 0) / mean(h.price[g]));
+    q.rent = fin(S.cit.reduce((a, c) => a + c.rentPaid, 0) / mean(h.rent));
+    S.cpiQ = q; S.cpiPop = h.pop.slice(1, i + 1).reduce((a, b) => a + b, 0) / i;   // people the basket fed, on average
+    for (let j = 1; j < i; j++) h.cpi[j] = cpiAt(h, j);
+  }
+  h.cpi.push(cpiAt(h, i));
+}
+// "Big Mac index": hours a 1.0x worker (the "Productivity" column's 1.00x) must work to buy one week of the
+// average citizen's goods and rent, in the CPI basket's quantities, at that day's prices. A 1.0x worker earns the
+// business's posted hourly rate (f.hr), so hours = basket cost ÷ the average posted rate, weighted by headcount
+// (recorded daily; averaged over the last BM_WIN days, since a rate moves at most once a week).
+const BM_WIN = 7;
+function bigMacAt(h, i) {
+  let P = 0, H = 0; for (let j = Math.max(1, i - BM_WIN + 1); j <= i; j++) { P += h.bmPay[j]; H += h.bmHead[j]; }
+  if (!(H > 0 && P > 0)) return null;
+  const hr = P / H;                                                // cents an hour for a 1.0x worker
+  let cost = 0;
+  for (const k of [...CPI_GOODS, "rent"]) {
+    const a = cpiSeries(h, k), q = S.cpiQ[k]; if (!(q > 0)) continue;
+    let p = NaN; for (let j = i; j >= 0 && !(p > 0); j--) p = a[j];
+    cost += q * p;
+  }
+  cost *= 7 / CPI_WIN / (S.cpiPop || N_CIT);                       // one week for the average person (children included) when the basket was set
+  return cost / hr;
+}
+function recordBigMac(h) {
+  const i = h.bigmac.length;
+  if (i < CPI_WIN) { h.bigmac.push(null); return; }
+  if (i === CPI_WIN) for (let j = 1; j < i; j++) h.bigmac[j] = bigMacAt(h, j);
+  h.bigmac.push(bigMacAt(h, i));
+}
+/* ---- GDP (expenditure side): final spending only, in cents a day (see DECISIONS, "GDP") ----
+   cons: everything households buy from businesses but repairs (rep); rent: rent paid to landlords; imp: the rent an
+   owner-occupier would pay for their own home (market rent for that home, a day's worth); home: new homes and rebuilds
+   finished today, at the cost of a building (S.mkt.bld a unit; the land under them is not produced, so it's left out);
+   bizB / mach: business buildings delivered and machines bought (investment). Home resales, share trades, loans, interest
+   and secondhand capital only swap existing things or money and are not counted. Real GDP is in day-0 dollars (÷ CPI/100;
+   the CPI's first 60 days are filled in once its basket exists, so real GDP's are too). */
+const gdpZero = () => ({ cons: 0, rep: 0, rent: 0, home: 0, bizB: 0, mach: 0 });
+const cpiOr100 = (h, i) => h.cpi[i] > 0 ? h.cpi[i] : 100;
+function recordGdp(h) {
+  const d = S.gdpD, P = h.gdpParts; let imp = 0;
+  for (const x of liveHouses()) if (x.occ >= 0 && x.occ === x.ownerC) imp += S.mkt.rent * rentF(x) / 30;
+  const parts = { ...d, imp: Math.round(imp) }; let tot = 0;
+  for (const k in P) { P[k].push(Math.round(parts[k])); tot += Math.round(parts[k]); }
+  h.gdp.push(tot); h.gdpReal.push(tot * 100 / cpiOr100(h, h.gdp.length - 1)); S.gdpD = gdpZero();
+  const i = h.gdp.length - 1;
+  if (i === CPI_WIN) for (let j = 1; j < i; j++) h.gdpReal[j] = h.gdp[j] * 100 / cpiOr100(h, j);   // the CPI was just filled in back to day 1
+}
+// Yearly rate at day i: the last 30 days (fewer at the start; day 0 has no spending) × 365 ÷ days, in dollars; pc: per person alive.
+function gdpYear(arr, i, pc) {
+  const j0 = Math.max(1, i - 29); if (i < 1) return null;
+  let s = 0; for (let j = j0; j <= i; j++) s += pc ? arr[j] / Math.max(1, S.hist.pop[j]) : arr[j];
+  return s / (i - j0 + 1) * 365 / 100;
+}
+// Share of the day-0 basket's cost held by each good (and rent): what the index weights come to.
+function cpiWeights() {
+  const h = S.hist, q = S.cpiQ; if (!q) return null;
+  const w = {}; let t = 0;
+  for (const k of [...CPI_GOODS, "rent"]) { w[k] = q[k] * cpiSeries(h, k)[0]; t += w[k]; }
+  for (const k in w) w[k] /= t;
+  return w;
+}
+// Inflation over the past year, in percent (null until a year of index exists).
+function inflation(i) { const c = S.hist.cpi; return i >= 365 && c[i] != null && c[i - 365] != null ? (c[i] / c[i - 365] - 1) * 100 : null; }
+
+function workerCounts() { const a = new Array(NG).fill(0); for (const c of S.cit) if (c.job >= 0) a[indOf(c)]++; return a; }
+function topWant(c) {
+  let best = -1, bv = 0;
+  for (let g = 0; g < NG; g++) { const v = c.want[g] * IND[g].w; if (c.want[g] >= BUY_AT && v > bv) { bv = v; best = g; } }
+  return best < 0 ? null : IND[best].wantLabel || IND[best].good;
+}
