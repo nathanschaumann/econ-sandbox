@@ -944,7 +944,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const r = S.firms[addFirm(newFirm(0, "Shell farm", f.price * 100, null, S.day))]; r.hr = f.hr; r.tech = f.tech;
       const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
       settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);
-      const x = Math.round(r.hr * HOURS_WEEK * 30), o = S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; r.cash += y; }   // payroll cash (money just moves)
+      const lt = cheapLot(); let need = Math.round(r.hr * HOURS_WEEK * 30) + (lt >= 0 ? Math.round(lotValue(lt)) : 0);
+      for (const o of S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (need <= 0) break; const y = Math.min(need, o.cash); o.cash -= y; r.cash += y; need -= y; }
+      if (lt >= 0) buyLot(r, lt); }   // payroll cash and the price of a lot for its premises, from the richest (money just moves)
     const shells = openFirms(0).filter(x => x !== f); believe(f);
     let ok = true, threat = 0, limited = 0, full = true; const m0 = money();
     for (let d = 0; d < 140; d++) { for (const r of shells) { r.price = 100 * f.price; r.stock = 0; } tick(); if (money() !== S.total) ok = false;

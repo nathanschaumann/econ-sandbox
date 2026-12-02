@@ -218,6 +218,9 @@ choices; those are settled unless he reopens them.
   average of price ÷ replacement cost (2 sales' worth of 1 beside them; none: the replacement cost, since business
   buildings are capital). A bare business lot is valued like any empty lot. Owners' books, forced-sale prices, market rent
   and startups' "cheapest premises" (lease, buy, or an empty lot at the going price plus building) all use these values.
+- **Business market rent** (2026-12-02): value × (investors' required yield + the building's yearly wear share) ÷ 12.
+  (It was homes' rent per dollar of value; with homes valued from their own sales that ratio swung far from business
+  values and sent business rents soaring.)
 
 ## Stock market, pensions, research, disasters
 - **Stock market** (Nathan asked for one): shares per business (1,000 at opening), one daily call auction per
@@ -262,28 +265,30 @@ choices; those are settled unless he reopens them.
   Never loosen a check that describes intended behaviour; change the fixture.
 
 ## Results: 16 seeds × 20 years (scripts/full.sh, years 1-20 means)
-Run 2026-12-02 on this branch; the sim is main's (same seed, identical history), and every number matches main's table
-from commit a489eff.
+Run 2026-12-02. "Main" = main before the no-land-estimate change (commit a489eff); "Now" = this branch.
 
-| Measure | Value |
-|---|---|
-| Collapses (180+ days over 20% unemployed) | 0 |
-| Money adds up every day, every run | yes |
-| Unemployment | 5.42% |
-| Weekly wage | $4,635 |
-| Hours to buy the basket | 89 |
-| CPI path, years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 |
-| Homeless (year 20) | 10.2 (5.9) |
-| Homeowners (year 20) | 49% (32%) |
-| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% |
-| Startups / closures a year | 5.8 / 4.7 |
-| Refusals a year (people) | 152 (45) |
-| Startup profit a month: raw estimate / as seen / earned | $20,291 / $7,761 / $2,356 |
-| Banks at reserve floor (first / second / newer) | 96 / 99 / 99% |
-| Bank failures per seed | 5.6 |
-| Business space leased / empty buildings | 45% / 1.7 |
-| Real GDP per capita, year 20 | $13,158 |
-| Gini / open businesses / layoffs a year / missed payrolls a year | 0.726 / 29.9 / 235 / 436 |
+| Measure | Main | Now |
+|---|---|---|
+| Collapses (180+ days over 20% unemployed) | 0 | 1 (seed 1: 564 days) |
+| Money adds up every day, every run | yes | yes |
+| Unemployment | 5.42% | 6.33% |
+| Weekly wage | $4,635 | $4,259 |
+| Hours to buy the basket | 89 | 106 |
+| CPI path, years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 | 1,693 / 2,421 / 2,293 / 1,643 / 1,150 |
+| Homeless (year 20) | 10.2 (5.9) | 19.4 (30.6) |
+| Homeowners (year 20) | 49% (32%) | 49% (29%) |
+| Homes built a year / home sales a year / empty lots | 0.72 / 6.1 / 70.3 | 0.32 / 13.3 / 82.8 |
+| Average home condition, year 20 | 53.5 | 36.2 |
+| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% | 8.8 / 13.5 / 17.8% |
+| Company-loan defaults per loan-year | 0.089 | 0.195 |
+| Startups / closures a year | 5.8 / 4.7 | 5.6 / 4.9 |
+| Refusals a year (people) | 152 (45) | 137 (39) |
+| Startup profit a month: raw estimate / as seen / earned | $20,291 / $7,761 / $2,356 | $20,034 / $7,172 / $1,210 |
+| Banks at reserve floor (first / second / newer) | 96 / 99 / 99% | 96 / 99 / 99% |
+| Bank failures per seed | 5.6 | 10.4 |
+| Business space leased / empty buildings | 45% / 1.7 | 46% / 3.2 |
+| Real GDP per capita, year 20 | $13,158 | $9,866 |
+| Gini / open businesses / layoffs a year / missed payrolls a year | 0.726 / 29.9 / 235 / 436 | 0.712 / 28.2 / 247 / 389 |
 
 ## Open questions
 - **Early overshoot and slump.** The start's spare money drives prices up ~10-18× in two years (most of the CPI path),
@@ -294,7 +299,13 @@ from commit a489eff.
   scales it down but slowly.
 - **Banks sit at their reserve floor almost every day** (first bank 96%, others 99% of bank-days): the fixed money stock
   at work. Nathan's bar (high use of scarce money, a healthy town) is met.
-- **Homelessness and ownership:** homeowners fall to ~1/3 of households by year 20; builders often can't build because
-  the best free lot's land is under 10% of the building.
+- **Home values sit below building cost (2026-12-02, the cause of most of the "Now" column's losses).** Valued from
+  sales, a home is worth what buyers can pay, and the town's fixed money (about 20 days of everyone's income) can't pay
+  building cost for many homes after the early price rise. So repairs and new homes rarely pay: condition falls, burned
+  homes stay empty lots, homelessness rises. Main hid this by pricing homes at building cost plus land. Open: whether
+  that is the intended lesson, or whether building cost should fall with what buyers can pay.
+- **Company-loan defaults and bank failures doubled** with the change; not yet traced (business property values are not
+  the cause: tested).
+- **Homelessness and ownership:** homeowners fall to under 1/3 of households by year 20.
 - **Inequality:** Gini ~0.7+.
-- **Bank failures:** ~5.6 per seed over 20 years; the bank count sits at the cap.
+- **Bank failures:** ~10 per seed over 20 years (5.6 on main); the bank count sits at the cap.

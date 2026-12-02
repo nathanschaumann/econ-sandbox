@@ -1719,7 +1719,9 @@ const LOT_U = 4, BIZ_GRACE = 30, BIZ_LIST = 60, BIZ_CONVERT = 365, BIZ_ADD = 0.5
 const bizLotIdx = () => { const a = []; for (let i = 0; i < S.lots.length; i++) if (S.lots[i].biz) a.push(i); return a; };
 const propRepl = lot => S.lots[lot].biz.u * S.mkt.bld + lotValue(lot);   // replacement cost: build it again on an empty lot bought at the going price
 const propVal = lot => S.lots[lot].biz.u < BIZ_EMPTY_U ? propRepl(lot) : propRepl(lot) * S.mkt.bq;   // cents
-const bizRentMkt = lot => Math.max(1, Math.round(S.mkt.rent * propVal(lot) / S.mkt.price));   // priced like a home: the homes' rent per dollar of value
+// Market rent: what an owner needs to earn the investors' required yield on its value and cover the building's wear. (It used to
+// be the homes' rent per dollar of value; homes are now valued from their own sales, which can sit far from business values.)
+const bizRentMkt = lot => Math.max(1, Math.round(propVal(lot) * (reqYield() + DEP_B * Math.min(1, S.lots[lot].biz.u * S.mkt.bld / Math.max(1, propVal(lot)))) / 12));
 const propOwner = P => P.of >= 0 ? S.firms[P.of] : P.oc >= 0 ? S.cit[P.oc] : null;
 const propOwnerName = P => P.of >= 0 ? S.firms[P.of].name : P.oc >= 0 ? S.cit[P.oc].name : null;
 const freeCash = f => Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0));   // till, then savings (as far as its bank can pay)
