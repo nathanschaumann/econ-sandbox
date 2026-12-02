@@ -9,6 +9,7 @@ if (process.argv[4]==='--short') {
   console.log('seeds',R.length,'x',YRS,'yrs | collapses (>=180 days over 20% unemployed):',R.filter(r=>r.worst>=180).length,'| money adds up:',R.every(r=>r.bad===0)?'yes, every day':'NO ('+R.reduce((a,r)=>a+r.bad,0)+' bad days)');
   console.log('unemployment',f2(m('u'))+'% (worst day',f1(Math.max(...R.map(r=>r.maxU)))+'%) | CPI',f1(m('cpi')),'| homeless',f2(m('hl')),'| owners',f1(m('own'))+'%','(end',f1(m('own20'))+'%)');
   console.log('loan rates: mortgages',avgRate('m'),'| founders',avgRate('b'),'| companies',avgRate('c'),'| startups/yr',f2(m('startYr')),'closures/yr',f2(m('closeYr')),'| bank failures/seed',f1(m('fails')));
+  console.log('homes built/yr',f2(m('builtYr')),'(rebuilds',f2(m('rebuiltYr'))+') | home sales/yr',f1(m('salesYr')),'| empty lots (avg)',f1(m('emptyLots')),'| real GDP/person yr'+YRS+' $',(R.reduce((a,r)=>a+(r.gdpPc||0),0)/R.length).toFixed(0));
   process.exit(0);
 }
 console.log('n',R.length,'collapses(>=180d over 20%)',R.filter(r=>r.worst>=180).length,'money bad days',R.reduce((a,r)=>a+r.bad,0));
@@ -37,5 +38,6 @@ if (R[0].CP) { console.log('CPI path (mean of seeds): '+[365,730,1825,3650,7300]
  console.log('startups (3 yrs or closed): n',n,'closed within 3y',cl,'| expected $/month',(ex/n/100).toFixed(0),'realised',(re/n/100).toFixed(0),'| sum realised/expected',(re/ex).toFixed(2),'median ratio',(med(rat)||0).toFixed(2));
  console.log('repairs: loans/seed',m('repL').toFixed(0),'lent $/seed',(m('repLent')/100).toFixed(0),'declined for cost/seed',m('repDecl').toFixed(0),'avg home condition yr'+YRS,m('cond').toFixed(1)); }
 
+console.log('homes built/yr',f2(m('builtYr')),'(rebuilds',f2(m('rebuiltYr'))+') | home sales/yr',f1(m('salesYr')),'| empty lots (avg)',f1(m('emptyLots')));
 {const ls=R.filter(r=>r.X&&r.X.leaseShare!=null); console.log('business spaces leased (share of occupied lot-days)',(100*ls.reduce((a,r)=>a+r.X.leaseShare,0)/ls.length).toFixed(0)+'%','| empty business buildings (avg)',(ls.reduce((a,r)=>a+r.X.vacant,0)/ls.length).toFixed(1),'| real GDP per capita yr'+YRS+' $',(R.reduce((a,r)=>a+(r.gdpPc||0),0)/R.length).toFixed(0));
  const n=R.reduce((a,r)=>a+r.su.n,0); console.log('startup expected (as founders saw it, scaled by the record) $/month',(R.reduce((a,r)=>a+(r.su.expS||0),0)/n/100).toFixed(0)); }

@@ -1310,29 +1310,75 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.stormRazesBizBuilding = !!P && P.u === 0 && P.of === own0 && P.oc === oc0 && S.kLostDis > lost0 && f.darkUntil > S.day && (leased0 ? P.occ === -1 : P.occ === f.id) && money(); }
     params.disasters = 0; });
   // Land and location.
-  sec(["centralLandWorthMore","landCentreVsEdge","homeValueIsLandPlusBuilding","landSurvivesFire","poorOwnerSellsLot","richOwnerRebuilds","rebuildDays","kidsGetBedrooms","permitsCapRespected","permitsStrictBuilt","landLongRun","landShareNow","homeColumns","bizPropColumns","permitSetting"], () => { params.disasters = 0; const perm0 = params.permits, essOf = () => cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  sec(["noLandEstimate","homeValueFromComps","centralHomesWorthMore","homeCentreVsEdge","saleMovesValues","distressedSaleIgnored","repairAddsCompGap","builderBuildsWhenItPays","lotBidBreaksEven","lotValueFromSalesAndBids","bizPropertyFromComps","lotSurvivesFire","poorOwnerSellsLot","richOwnerRebuilds","rebuildDays","kidsGetBedrooms","permitsCapRespected","permitsStrictBuilt","valuesLongRun","homeColumns","bizPropColumns","mapNoLandView","permitSetting"], () => { params.disasters = 0; const perm0 = params.permits, essOf = () => cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     reset(7); for (let d = 0; d < WARM; d++) tick();
-    // Lots near the town centre are worth more than lots at the edge.
-    const near = [...S.lots.keys()].filter(i => lotDist(i) < 0.3), far = [...S.lots.keys()].filter(i => lotDist(i) > 0.7), avg = a => a.reduce((t, i) => t + lotLand(i), 0) / a.length;
-    out.centralLandWorthMore = near.length > 3 && far.length > 3 && avg(near) > 1.5 * avg(far); out.landCentreVsEdge = +(avg(near) / avg(far)).toFixed(2);
-    out.homeValueIsLandPlusBuilding = liveHouses().every(h => Math.abs(houseValue(h) - landOf(h) - bldOf(h)) < 1e-6 && landOf(h) > 0 && bldOf(h) > 0);
-    // A fire destroys the building, not the land. The poorest owner-occupier can't rebuild: they sell the lot to a builder
-    // for its land value (paying their debts with it first). The richest rebuilds: the builder is paid up front and puts
+    // Nathan (2026-12-02): no land estimate anywhere; homes valued as a whole from comparable sales.
+    out.noLandEstimate = ["lotLand", "landOf", "bldOf", "landSale", "landDay", "DEV_MARGIN"].every(n => { try { return typeof eval(n) === "undefined"; } catch (e) { return true; } })
+      && S.mkt.land == null && S.hist.landVal == null && S.hist.bldVal == null;
+    let m = S.mkt; const fx = (u, w, x) => Math.exp(m.th[1] * Math.log(u) + m.th[2] * Math.log(w) - m.th[3] * x);
+    out.homeValueFromComps = liveHouses().every(h => Math.abs(houseValue(h) - m.price * fx(homeUnits(h), S.lots[h.lot].w, 1 - h.cond / 100)) < 1e-6 * houseValue(h) + 1e-6)
+      && Math.abs(m.price - Math.round(12 * m.rent * Math.exp(m.th[0]))) <= 1;
+    // The same home near the centre is worth more than at the edge (comparables adjust for location).
+    { const near = [...S.lots.keys()].filter(i => lotDist(i) < 0.3), far = [...S.lots.keys()].filter(i => lotDist(i) > 0.7), v = i => valueAt({ lot: i, bed: 2, q: 1 }, 100), avg = a => a.reduce((t, i) => t + v(i), 0) / a.length;
+      out.centralHomesWorthMore = near.length > 3 && far.length > 3 && avg(near) > 1.2 * avg(far); out.homeCentreVsEdge = +(avg(near) / avg(far)).toFixed(2); }
+    // A sale above the fit raises every home's value (the level moves COMP_GAIN of the way); a sale at the fit leaves it.
+    { const sv = JSON.stringify([m.th, m.sig, m.price]), nC = S.comps.length, h = liveHouses()[0], v0 = houseValue(h), h2 = liveHouses()[1], w0 = houseValue(h2);
+      compSale(h, Math.round(v0)); const same = Math.abs(houseValue(h2) / w0 - 1) < 1e-4;
+      compSale(h, Math.round(houseValue(h) * 1.5)); const up = houseValue(h2) / w0;
+      out.saleMovesValues = same && Math.abs(Math.log(up) - COMP_GAIN * Math.log(1.5)) < 1e-3 && S.comps.length === nC + 2;
+      [m.th, m.sig, m.price] = JSON.parse(sv); S.comps.length = nC; }
+    // A sale by an owner under pressure (in debt or broke) is not a comparable; an ordinary sale is. (Fixture: the buyers get
+    // the price from the richest others; the town is rebuilt afterwards.)
+    { const nC = S.comps.length, h = liveHouses().find(x => x.ownerC >= 0 && x.loan == null && x.occ !== x.ownerC) || liveHouses().find(x => x.ownerC >= 0 && x.loan == null);
+      const give = (c, x) => { for (const o of S.live.filter(o => o !== c && !isMinor(o)).sort((a, b) => b.cash - a.cash)) { if (x <= 0) break; const y = Math.min(o.cash, x); o.cash -= y; c.cash += y; x -= y; } };
+      const b1 = S.live.filter(c => !isMinor(c) && c.id - 1 !== h.ownerC)[0], p1 = Math.round(houseValue(h) * 0.5); give(b1, p1);
+      const th0 = m.th[0]; h.distress = true; transfer(h, b1.id - 1, p1, 0, false, null);
+      const ignored = S.comps.length === nC && m.th[0] === th0 && !h.distress;
+      const b2 = S.live.filter(c => !isMinor(c) && c !== b1)[1], p2 = Math.round(houseValue(h)); give(b2, p2); transfer(h, b2.id - 1, p2, 0, false, null);
+      out.distressedSaleIgnored = ignored && S.comps.length === nC + 1 && money();
+      reset(7); for (let d = 0; d < WARM; d++) tick(); m = S.mkt; }
+    // A repair adds the gap between good-repair and run-down comparable homes (the comparables' condition adjustment).
+    { const h = liveHouses().find(x => x.cond < 90); out.repairAddsCompGap = !!h && Math.abs(repairValue(h) - houseValue(h) * (Math.exp(m.th[3] * REPAIR_PTS / 100) - 1)) < 1e-6 * houseValue(h) && (m.th[3] <= 0 || repairValue(h) > 0); }
+    // Builders build where a new home sells for more than its full cost (building, the lot if bought, interest, risk, profit).
+    { const sv = JSON.stringify([m.th, m.price]), u = 1, k = buildK();
+      const free = [...S.lots.keys()].filter(i => !S.lots[i].biz && S.lots[i].own < 0 && !S.lots[i].ord && !liveHouses().some(h => h.lot === i));
+      const eq = free.every(i => Math.abs(buildMargin(i, u, S.lots[i].paid) - (newHomePrice(i, u) * (1 - m.risk) - (m.bld * u + S.lots[i].paid) * (1 + k))) < 1);
+      m.price = Math.round(5 * m.bld); const hi = freeLot(u), hiPays = hi >= 0 && buildMargin(hi, u, S.lots[hi].paid) >= 0; m.price = Math.round(0.5 * m.bld); const lo = freeLot(u);
+      out.builderBuildsWhenItPays = free.length > 0 && eq && hiPays && lo === -1;
+      // A builder's bid for a lot is the price at which building on it just breaks even.
+      m.price = Math.round(3 * m.bld); out.lotBidBreaksEven = free.every(i => Math.abs(buildMargin(i, u, lotBid(i, u))) < 1e-6 * m.bld);
+      // Empty lots: no sales yet = the builders' bid (never below zero); a sale pulls the going price toward it.
+      { const LC = S.lotComps.splice(0); lotValues(); const i = free[0], bid0 = Math.max(0, lotBid(i, S.bplanU || 1)), a = lotValue(i);
+        lotSale(i, Math.round(a + 10 * m.bld)); lotValues(); const b = lotValue(i);
+        out.lotValueFromSalesAndBids = Math.abs(a - bid0) < 1 && b > a + m.bld && b < a + 10 * m.bld;
+        S.lotComps = LC; S.lotSales--; }
+      [m.th, m.price] = JSON.parse(sv); lotValues(); }
+    // Business property: replacement cost (building at today's cost on an empty lot at the going price) times the recent
+    // sales' price ÷ replacement cost (none: 1).
+    { const i = bizLotIdx().find(i => S.lots[i].biz.u >= 1), P = S.lots[i].biz, B0 = S.bizComps.splice(0), q0 = m.bq;
+      m.bq = 1; const r = P.u * m.bld + lotValue(i), noSales = Math.abs(propVal(i) - r) < 1e-6 * r;
+      S.bizComps.push({ day: S.day, q: 1.5 }); compDay(); const withSale = m.bq > 1 && m.bq < 1.5 && Math.abs(propVal(i) - r * m.bq) < 1e-6 * r;
+      S.bizComps = B0; m.bq = q0; compDay();
+      out.bizPropertyFromComps = noSales && withSale; }
+    // A fire destroys the home; the owner keeps the empty lot, valued like any empty lot. The poorest owner-occupier can't
+    // rebuild: they sell the lot to a builder at the builders' bid (paying their debts with it first). The richest rebuilds: the builder is paid up front and puts
     // the same home back for them, without a permit.
     params.disasters = 1;
     const oo = liveHouses().filter(h => h.ownerC >= 0 && h.occ === h.ownerC), wealth = c => c.cash + c.dep - owes(c);
     const liq = c => c.cash + c.dep - owes(c) - loanOf(c);   // (finWorth would also move with their shares in the builder that paid)
-    { const h = oo.slice().sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], land0 = landOf(h), fw0 = liq(c);
+    { const h = oo.slice().sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], fw0 = liq(c);
       disFire(h); const L = S.lots[h.lot];
-      out.landSurvivesFire = h.gone && L.own === c.id - 1 && Math.abs(lotLand(h.lot) - land0) < 1 && Math.abs(homeValue(c) - homesOf(c).reduce((a, x) => a + houseValue(x), 0) - land0) < 1;
+      S.mkt.price = Math.max(S.mkt.price, Math.round(3 * S.mkt.bld)); lotValues();   // fixture: homes selling well above cost, so builders bid for lots
+      const land0 = Math.round(lotBid(h.lot, S.bplanU || 1));
+      out.lotSurvivesFire = h.gone && L.own === c.id - 1 && Math.abs(homeValue(c) - homesOf(c).reduce((a, x) => a + houseValue(x), 0) - lotValue(h.lot)) < 1 && lotValue(h.lot) > 0;
       const spare = c.cash + c.dep - 30 * essOf() * (1 + depsOf(c));
       // Fixture: a builder only buys a lot with cash it has not already been paid for work (f.cash - f.pre); if the town's
       // builders are short on this day, the richest citizens invest the difference in the best-off one (money just moves).
-      { const bs = openFirms(B).sort((a, b) => (b.cash - b.pre) - (a.cash - a.pre) || a.id - b.id); let need = Math.round(lotLand(h.lot)) - (bs[0].cash - bs[0].pre);
+      { const bs = openFirms(B).sort((a, b) => (b.cash - b.pre) - (a.cash - a.pre) || a.id - b.id); let need = land0 - (bs[0].cash - bs[0].pre);
         for (const r of S.live.filter(x => x !== c).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { if (need <= 0) break; const y = Math.min(need, cashAvail(r)); if (y > 0 && payOut(r, y)) { bs[0].cash += y; need -= y; } } }
       lotDecide(h.lot, essOf());
-      out.poorOwnerSellsLot = (owes(c) > 0 || spare < bldOf({ ...h, cond: 100 })) && L.own === -1 && L.paid === Math.round(land0) && Math.abs(liq(c) - fw0 - L.paid) <= 1 && money(); }
+      out.poorOwnerSellsLot = (owes(c) > 0 || spare < S.mkt.bld * homeUnits(h)) && land0 > 0 && L.own === -1 && L.paid === land0 && Math.abs(liq(c) - fw0 - L.paid) <= 1 && money(); }
     { const h = oo.filter(x => !x.gone && ageOf(S.cit[x.ownerC]) < 60 && owes(S.cit[x.ownerC]) <= 0).sort((a, b) => cashAvail(S.cit[b.ownerC]) - owes(S.cit[b.ownerC]) - cashAvail(S.cit[a.ownerC]) + owes(S.cit[a.ownerC]))[0], c = S.cit[h.ownerC], ci = c.id - 1, lot = h.lot, bed = h.bed, q = h.q, d0 = S.day, rb0 = S.rebuilds;
       { let need = Math.round(1.05 * S.mkt.bld * BED_UNITS[bed - 1] * QUAL_UNITS[q]) + 30 * essOf() * (1 + depsOf(c)) + 100 - cashAvail(c);   // fixture: enough spendable money to rebuild
         for (const o of S.cit.slice().sort((x, y) => y.cash - x.cash)) { if (need <= 0) break; if (o === c) continue; const y = Math.min(o.cash, need); o.cash -= y; c.cash += y; need -= y; } }
@@ -1360,11 +1406,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     { params.disasters = 1; reset(3); let bad = 0;
       for (let d = 0; d < 365 * 10; d++) { tick(); if (!money()) bad++; }
       const H = S.hist;
-      out.landLongRun = bad === 0 && H.landVal.every(v => Number.isFinite(v) && v > 0) && H.bldVal.every(v => Number.isFinite(v) && v > 0) && liveHouses().every(h => h.bed >= 1 && h.bed <= 4 && h.q >= 0 && h.q <= 3)
-        && S.lots.every(L => L.own < 0 || !S.cit[L.own].dead) && Math.abs(S.lotWt.reduce((a, b) => a + b, 0) / S.lotWt.length - 1) < 1e-9;
-      out.landShareNow = +(H.landVal.at(-1) / (H.landVal.at(-1) + H.bldVal.at(-1))).toFixed(2);
+      out.valuesLongRun = bad === 0 && H.homesVal.every(v => Number.isFinite(v) && v > 0) && liveHouses().every(h => h.bed >= 1 && h.bed <= 4 && h.q >= 0 && h.q <= 3 && houseValue(h) > 0)
+        && S.lotV.every(v => Number.isFinite(v) && v >= 0) && bizLotIdx().every(i => Number.isFinite(propVal(i)) && propVal(i) >= 0)
+        && S.lots.every(L => L.own < 0 || !S.cit[L.own].dead) && m.th.every(Number.isFinite) && S.mkt.price > 0;
       params.disasters = 0; }
-    out.homeColumns = !!(tHome.colMap.land && tHome.colMap.bldg && tHome.colMap.beds && tHome.colMap.qual);
+    out.homeColumns = !tHome.colMap.land && !tHome.colMap.bldg && !!(tHome.colMap.value && tHome.colMap.beds && tHome.colMap.qual);
+    out.mapNoLandView = ![...document.querySelectorAll("#segMapLabel button")].some(b => /land/i.test(b.textContent + b.dataset.v)) && !MINIS.some(c => c.id === "landbld");
     out.bizPropColumns = ["prop", "pval", "brent"].every(id => tInd.colMap[id] && tInd.visCols().includes(tInd.colMap[id]));
     out.permitSetting = PARAM_DEFS.some(d => d.id === "permits"); });
   // Several banks: two on day 0; a new bank founded with its owner's money as equity; borrowers go to the

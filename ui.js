@@ -688,9 +688,6 @@ const MINIS = [
   { id: "ages", title: "Age groups", full: true, tip: "How many people are children (0-17), young adults (18-39), older workers (40-64) and 65 or older. Children live with a parent and don't work; most people retire at 65.",
     series: [{ d: () => S.hist.ag0, name: "0-17" }, { d: () => S.hist.ag18, name: "18-39" }, { d: () => S.hist.ag40, name: "40-64" }, { d: () => S.hist.ag65, name: "65+" }], fmt: v => fmtNum(v), int: true, lo: 0, legend: true,
     extra: d => S.hist.medAge[d] != null ? `<br><span style="opacity:.7">Median age ${S.hist.medAge[d].toFixed(1)}</span>` : "" },
-  { id: "landbld", title: "Land vs buildings", full: true, tip: "What all homes are worth, split into their land and their buildings. A building wears out, needs repairs and can burn down; the land under it doesn't, and it's worth more near the town centre and in nicer neighbourhoods. Land prices come from what buyers pay for homes beyond what the building would cost to put up today, so they rise when homes are scarce (a growing town, strict Building permits) and fall when homes sit unsold.",
-    series: [{ d: () => S.hist.landVal.map(v => v / 100), name: "Land" }, { d: () => S.hist.bldVal.map(v => v / 100), name: "Buildings" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
-    extra: d => { const l = S.hist.landVal[d], b = S.hist.bldVal[d]; return l + b > 0 ? `<br><span style="opacity:.7">Land is ${Math.round(100 * l / (l + b))}% of home values. In total so far: ${fmtNum(S.built)} homes built, ${fmtNum(S.rebuilds)} rebuilt by their owners, ${fmtNum(S.lotSales)} empty lots sold to builders</span>` : ""; } },
   { id: "capital", title: "Business capital", full: true, tip: "What all businesses' buildings and machines would cost to replace today, after wear and tear, and what they spent on new ones in the past 365 days (startups included). Buildings come from the builders and last decades (about 3% wears out a year); machines come from manufacturers and wear out about 10% a year. Businesses buy more when the extra output is worth more than the interest and wear; storms and earthquakes destroy some.",
     series: [{ d: () => S.hist.capB, name: "Buildings" }, { d: () => S.hist.capM, name: "Machines" }, { d: () => perYear(S.hist.invCum), name: "Bought in the past year" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
     extra: () => `<br><span style="opacity:.7">Today: ${fmtC(coLoanTotal(), 0)} owed on business loans for capital; ${fmtC(S.kScrap, 0)} scrapped and ${fmtC(S.kLostDis, 0)} destroyed by disasters since day 0</span>` },
@@ -758,7 +755,7 @@ function drawMini(m) {
   if (m.ref != null) { const y = Math.round(py(m.ref)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  if (m.id === "own" || m.id === "homeless" || m.id === "landbld") disMarks(ctx, area, px, i0, i1);
+  if (m.id === "own" || m.id === "homeless") disMarks(ctx, area, px, i0, i1);
   for (let k = ds.length - 1; k >= 0; k--) line(ctx, ds[k], i0, i1, px, py, MINI_COLS[k]);
   const labs = ds.map((dd, k) => dd[i1] == null ? null : [m.fmt(dd[i1]), py(dd[i1])]).filter(Boolean).sort((a, b) => a[1] - b[1]);
   for (let j = 1; j < labs.length; j++) if (labs[j][1] - labs[j - 1][1] < 13) labs[j][1] = labs[j - 1][1] + 13;
@@ -1163,8 +1160,8 @@ const tInd = new DataTable({
     { id: "rs",      label: "Research",            type: "num",  w: 64,  get: r => r.f.g === BANK ? null : r.f.rs * 100, fmt: v => fmtNum(v, 1) + "%", tip: "Share of its payroll (its workers' time) spent on research instead of producing. It learns how much from what its past research earned: more when breakthroughs paid back the lost output, less when they didn't. Up to 30%." },
     { id: "tech",    label: "Tech",                type: "num",  w: 56,  get: r => r.f.tech, fmt: v => v.toFixed(2) + "×", tip: "Its technology: output per worker vs day 0 (1.00×). Each research breakthrough adds 5-15% for good; behind its industry's best, it copies about 10% of the gap a year. New businesses start at their industry's average." },
     { id: "kb",      label: "Buildings",           type: "num",  w: 84,  get: r => r.f.g === BANK ? null : capValB(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What the buildings it owns would cost to put up again today, after wear (about 3% a year). Leased ones are its landlord's. More building space per worker raises output, by less each time." },
-    { id: "prop",    label: "Property",            type: "text", w: 74,  get: r => r.f.g === BANK ? null : tenure(r.f) || "None", tip: "Owned: it owns its building and land. Leased: it rents them from a landlord. Both: some of each. None: it has lost its space and is looking for some." },
-    { id: "pval",    label: "Property value",      type: "num",  w: 100, get: r => r.f.g === BANK || !(ownedProp(r.f) > 0) ? null : ownedProp(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "The land and buildings it owns, at today's land price and cost to build. Counted in its value. Blank if it leases." },
+    { id: "prop",    label: "Property",            type: "text", w: 74,  get: r => r.f.g === BANK ? null : tenure(r.f) || "None", tip: "Owned: it owns its building and lot. Leased: it rents them from a landlord. Both: some of each. None: it has lost its space and is looking for some." },
+    { id: "pval",    label: "Property value",      type: "num",  w: 100, get: r => r.f.g === BANK || !(ownedProp(r.f) > 0) ? null : ownedProp(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What the property it owns is worth: like recent sales of business property, or (none lately) what it would cost to buy an empty lot and put the buildings up again. Counted in its value. Blank if it leases." },
     { id: "brent",   label: "Rent per month",      type: "num",  w: 76,  get: r => r.f.g === BANK || !(bizRentOf(r.f) > 0) ? null : bizRentOf(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What it pays its landlord a month for the space it leases. Blank if it owns. Paid a month ahead; it resets to the market rent each month." },
     { id: "km",      label: "Machines",            type: "num",  w: 84,  get: r => r.f.g === BANK ? null : capValM(r.f) / 100, fmt: v => fmtUSD(v, 0), tip: "What its machines and equipment would cost to buy new today, after wear and tear (about 10% a year). Bought from manufacturers. A business buys more when the extra output is worth more than the interest and wear, paying from its owners' share of payday first and borrowing the rest." },
     { id: "sold",    label: "Sold today",          type: "num",  w: 60,  get: r => r.f.sold, tip: "Units bought today." },
@@ -1257,16 +1254,14 @@ const tHome = new DataTable({
     { id: "status", label: "Status",         type: "text", w: 120, get: h => houseStatus(h), tip: "For sale, rented, lived in by its owner, or empty." },
     { id: "owner",  label: "Owner",          type: "text", w: 120, get: h => ownerName(h), drill: h => h.ownerC >= 0 && (setTab("cit"), openDetail(h.ownerC + 1)), tip: "Who owns it. A builder owns a new home until it sells. Click to open the owner." },
     { id: "occ",    label: "Lives here",     type: "text", w: 90,  get: h => h.occ >= 0 ? S.cit[h.occ].name : null, drill: h => h.occ >= 0 && (setTab("cit"), openDetail(h.occ + 1)), tip: "Who lives in it. Blank if empty. Click to open them." },
-    { id: "value",  label: "Value",          type: "num",  w: 84,  get: h => houseValue(h) / 100, fmt: v => fmtUSD(v, 0), tip: "Market value: its land plus its building." },
-    { id: "land",   label: "Land value",     type: "num",  w: 80,  get: h => landOf(h) / 100, fmt: v => fmtUSD(v, 0), tip: "What the lot alone is worth. More near the town centre and in nicer neighbourhoods. It doesn't wear out and survives a fire or storm. It rises when homes are scarce and falls when they sit unsold." },
-    { id: "bldg",   label: "Building value", type: "num",  w: 84,  get: h => bldOf(h) / 100, fmt: v => fmtUSD(v, 0), tip: "What the house itself is worth: today's cost to build one like it (bigger and nicer cost more), less wear. A quarter of it is left at condition 0, when it's torn down." },
+    { id: "value",  label: "Value",          type: "num",  w: 84,  get: h => houseValue(h) / 100, fmt: v => fmtUSD(v, 0), tip: "Market value: what recent sales of comparable homes say it would sell for, allowing for its size, quality, location and condition." },
     { id: "beds",   label: "Size",           type: "num",  w: 60,  get: h => h.bed, fmt: v => `${v} bed`, tip: "Bedrooms, 1 to 4. A household needs one for the adult who heads it, one for each other adult living there and one per two children. Bigger homes cost more to build and rent." },
     { id: "qual",   label: "Quality",        type: "num",  w: 70,  get: h => h.q, fmt: v => QUAL_NAMES[v], tip: "Basic, Standard, Good or Luxury. Nicer homes cost more to build and rent,." },
     { id: "ask",    label: "Asking price",   type: "num",  w: 84,  get: h => h.sale ? h.sale.ask / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What the seller wants. Starts 5% over value and drops 2% each week unsold." },
     { id: "rent",   label: "Rent per month", type: "num",  w: 76,  get: h => h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 100 : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk / 100 : null, fmt: v => fmtUSD(v, 0), tip: "The tenant's rent, or the asking rent if it's empty. Blank if the owner lives there." },
     { id: "owed",   label: "Rent owed", type: "num", w: 70, get: h => h.owed > 0 ? h.owed / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Unpaid rent the tenant is behind by. Blank if caught up." },
     { id: "ratio",  label: "Price ÷ yearly rent", type: "num", w: 80, get: h => { const r = h.occ >= 0 && h.occ !== h.ownerC ? h.rent : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk : S.mkt.rent * rentF(h); return r ? houseValue(h) / (r * 12) : null; }, fmt: v => v.toFixed(1), tip: "Value divided by a year of its rent (market rent if the owner lives there): years of rent to buy it." },
-    { id: "cond",   label: "Condition",      type: "num",  w: 70,  get: h => h.cond, fmt: v => fmtNum(v), tip: "0 to 100. Drops about 12 a year; each repair adds 1. Only the building wears: at 0 it's torn down and the owner keeps the land, to rebuild or sell." },
+    { id: "cond",   label: "Condition",      type: "num",  w: 70,  get: h => h.cond, fmt: v => fmtNum(v), tip: "0 to 100. Drops about 12 a year; each repair adds 1. At 0 it's torn down and the owner keeps the empty lot, to rebuild or sell." },
     { id: "loan",   label: "Mortgage left",  type: "num",  w: 84,  get: h => h.loan != null ? S.loans[h.loan].bal / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What its owner still owes the bank on it." },
     { id: "lsale",  label: "Last sold for",  type: "num",  w: 84,  get: h => h.lastSale != null ? h.lastSale / 100 : null, fmt: v => fmtUSD(v, 0), tip: "Price at its most recent sale. Blank if never sold." },
     { id: "lday",   label: "Last sold on day", type: "num", w: 70, get: h => h.lastSaleDay, tip: "Day of its most recent sale." },
@@ -1279,7 +1274,7 @@ const tHome = new DataTable({
 
 /* ---- Map: a top-down street map with a price tag on every home ---- */
 const cvMap = document.getElementById("cvMap");
-ui.mapLabel = lsGet("econ.mapLabel") || "value";
+ui.mapLabel = ["value", "rent"].includes(lsGet("econ.mapLabel")) ? lsGet("econ.mapLabel") : "value";
 let mapGeom = [], mapRuins = 0;
 const MAP_COL = { sale: "#d92d5b", rent: "#2a78d6", own: "#3f4a5c", empty: "#b9c0cc", biz: "#8b5cc4" };
 const lotAddr = lot => `${(lot % MAP_W + 1) * 10 + 100} ${STREETS[Math.floor(lot / MAP_W) % STREETS.length]} St`;
@@ -1304,17 +1299,9 @@ function drawMap() {
   // street names on the avenues' left
   ctx.font = '9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = "#9aa3b2"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
   for (let y = 0; y < MAP_H; y++) ctx.fillText(STREETS[y % STREETS.length] + " St", 3, y * rowH + rowH - 0.5);
-  // Every lot shaded by its land value (darker green = pricier land), and the town centre, where the businesses are.
-  { const ws = S.lotWt, lo = Math.log(Math.min(...ws)), hi = Math.log(Math.max(...ws)) + 1e-9;
-    for (let i = 0; i < ws.length; i++) { const t = (Math.log(ws[i]) - lo) / (hi - lo), lx = i % MAP_W, ly = Math.floor(i / MAP_W);
-      ctx.fillStyle = `rgba(46, 125, 50, ${(0.04 + 0.42 * t).toFixed(3)})`; ctx.fillRect(xOf(lx) + 1, ly * rowH + 1, cw - 2, rowH - 6); }
-    const ccx = xOf(TOWN_CX) + cw / 2, ccy = TOWN_CY * rowH + rowH / 2 - 4;
-    ctx.strokeStyle = "rgba(146, 64, 14, 0.55)"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.ellipse(ccx, ccy, cw * 1.1, rowH * 0.75, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; 
-    // legend, bottom right
-    const lw = 60, lx0 = w - lw - 34, ly0 = h - 14; ctx.textAlign = "right"; ctx.fillStyle = "#5b6472"; ctx.textBaseline = "middle"; ctx.fillText("Land value: low", lx0 - 4, ly0 + 4);
-    for (let k = 0; k < lw; k++) { ctx.fillStyle = `rgba(46, 125, 50, ${(0.04 + 0.42 * k / lw).toFixed(3)})`; ctx.fillRect(lx0 + k, ly0, 1, 8); }
-    ctx.textAlign = "left"; ctx.fillStyle = "#5b6472"; ctx.fillText("high", lx0 + lw + 4, ly0 + 4); }
+  // The town centre, where the businesses are.
+  { const ccx = xOf(TOWN_CX) + cw / 2, ccy = TOWN_CY * rowH + rowH / 2 - 4;
+    ctx.strokeStyle = "rgba(146, 64, 14, 0.55)"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.ellipse(ccx, ccy, cw * 1.1, rowH * 0.75, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   mapGeom = [];
   { const used = new Set(liveHouses().map(x => x.lot)); let n = 0;   // lots where a building was destroyed and nothing has been built since: shown for 3 years
     for (const i of bizLotIdx()) if (S.lots[i].biz.u >= BIZ_EMPTY_U) used.add(i);
@@ -1334,7 +1321,7 @@ function drawMap() {
     const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
     const amount = ui.mapLabel === "rent"
       ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * rentF(hs))
-      : ui.mapLabel === "land" ? landOf(hs) : (hs.sale ? hs.sale.ask : houseValue(hs));
+      : (hs.sale ? hs.sale.ask : houseValue(hs));
     const txt = kUSD(amount);
     const tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
     const hov = ui.mapHover === hs.id;
@@ -1353,7 +1340,7 @@ function drawMap() {
     const P = S.lots[i].biz, lx = i % MAP_W, ly = Math.floor(i / MAP_W), cx = xOf(lx) + cw / 2, cy = ly * rowH + rowH / 2 - 4;
     const fr = Math.min(1, Math.sqrt(P.u / LOT_U)), fw = cw * (0.3 + 0.55 * fr), fh = rowH * (0.25 + 0.4 * fr);
     if (P.u >= BIZ_EMPTY_U) { ctx.fillStyle = P.u > LOT_U ? "#a993c9" : "#d6cce6"; ctx.fillRect(cx - fw / 2, cy - fh * 0.62, fw, fh); }
-    const amount = ui.mapLabel === "rent" ? (P.occ < 0 ? P.rentAsk : P.of === P.occ ? bizRentMkt(i) : P.rent) : ui.mapLabel === "land" ? lotLand(i) : (P.sale ? P.sale.ask : propVal(i));
+    const amount = ui.mapLabel === "rent" ? (P.occ < 0 ? P.rentAsk : P.of === P.occ ? bizRentMkt(i) : P.rent) : (P.sale ? P.sale.ask : propVal(i));
     const txt = kUSD(amount), tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16, hov = ui.mapHover === "b" + i, empty = P.occ < 0;
     ctx.fillStyle = hov ? "#111827" : empty ? "#fff" : MAP_COL.biz;
     ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 2); ctx.fill();
@@ -1381,12 +1368,12 @@ cvMap.addEventListener("mousemove", e => {
   if (hit && typeof hit.id === "string") {
     const i = +hit.id.slice(1), P = S.lots[i].biz, f = P.occ >= 0 ? S.firms[P.occ] : null;
     const rentTxt = P.occ < 0 ? `Asking rent ${fmtC(P.rentAsk, 0)}/mo` : P.of === P.occ ? `Market rent ${fmtC(bizRentMkt(i), 0)}/mo (it pays none)` : `Rent ${fmtC(P.rent, 0)}/mo${P.owed > 0 ? ` · behind ${fmtC(P.owed, 0)}` : ""}`;
-    showChartTip(`<b>${esc(lotAddr(i))}</b> · ${f ? esc(f.name) + " (" + esc(IND[f.g].ind) + ")" : "empty business building"}<br>${esc(propStatus(P))}${P.occ < 0 ? ` · owner ${esc(propOwnerName(P) || DASH)}` : ""}<br>Value ${fmtC(propVal(i), 0)}${P.sale ? ` · asking ${fmtC(P.sale.ask, 0)}` : ""}<br>Land ${fmtC(lotLand(i), 0)} · building ${fmtC(P.u * S.mkt.bld, 0)} (${P.u.toFixed(1)} homes' worth)<br>${rentTxt}`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(lotAddr(i))}</b> · ${f ? esc(f.name) + " (" + esc(IND[f.g].ind) + ")" : "empty business building"}<br>${esc(propStatus(P))}${P.occ < 0 ? ` · owner ${esc(propOwnerName(P) || DASH)}` : ""}<br>Value ${fmtC(propVal(i), 0)}${P.sale ? ` · asking ${fmtC(P.sale.ask, 0)}` : ""}<br>Building ${P.u.toFixed(1)} homes' worth of space<br>${rentTxt}`, e.clientX, e.clientY);
     cvMap.style.cursor = f ? "pointer" : "";
   } else if (hit) {
     const h = S.houses[hit.id];
     const rentTxt = h.occ >= 0 && h.occ !== h.ownerC ? `Rent ${fmtC(h.rent, 0)}/mo` : h.occ < 0 && h.ownerC >= 0 ? `Asking rent ${fmtC(h.rentAsk, 0)}/mo` : "";
-    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}<br>Land ${fmtC(landOf(h), 0)} · building ${fmtC(bldOf(h), 0)}<br>${h.bed} bedroom${h.bed > 1 ? "s" : ""} · ${QUAL_NAMES[h.q]}${rentTxt ? "<br>" + rentTxt : ""}${h.owed > 0 ? `<br>Behind on rent: ${fmtC(h.owed, 0)}` : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}<br>${h.bed} bedroom${h.bed > 1 ? "s" : ""} · ${QUAL_NAMES[h.q]}${rentTxt ? "<br>" + rentTxt : ""}${h.owed > 0 ? `<br>Behind on rent: ${fmtC(h.owed, 0)}` : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
     cvMap.style.cursor = "pointer";
   } else { hideChartTip(); cvMap.style.cursor = ""; }
   drawMap();

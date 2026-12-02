@@ -104,8 +104,8 @@ choices; those are settled unless he reopens them.
   (would-be founders watch how a fresh one does).
 - **Startup cost** = premises + machines: `IND[g].capWk` weeks of the average wage (repair 4 … utility 40) × the
   "Startup costs" setting, split by the industry's capital weights; premises are the cheapest of leasing an empty
-  building, buying one, or buying a lot and building (`spaceOptions`). The cost goes to builders, manufacturers and
-  land sellers; nothing is lost. A lot bought from the builders' land pays its price to the builders' owners.
+  building, buying one, or buying an empty lot at the going price and building (`spaceOptions`). The cost goes to
+  builders, manufacturers and lot sellers; nothing is lost. A lot bought from the builders' land pays its price to the builders' owners.
 - **Founders learn from past startups** (`suTrack`): founders expected $18,370 a month and earned $195, so each
   startup's raw estimate is recorded and checked when it closes or turns 3; founders, banks and incumbents scale
   estimates by the average ratio (−1 to 2 each), shrunk toward 1 as if 10 startups had met expectations.
@@ -166,18 +166,39 @@ choices; those are settled unless he reopens them.
 - Homes start with random owners (Nathan's picks: Construction builds homes, the bank lends only its deposits).
   Monthly leases paid ahead; rent per home follows value; empty homes cut asking rent weekly. Tenants behind pay
   arrears first and are evicted at a full month behind (the arrears stay as debt).
-- **Land and location** (Nathan: land is limited, building is restricted, some places are worth more; land is a big
-  reason real home prices rise and wealth piles up in some families). Home value = land (land price × the lot's
-  location weight: central ~4× the edge, steepening as land gets scarcer) + building (building cost × size × quality ×
-  condition). Building cost follows the CPI; land moves with building cost between sales and 10% toward each sale's
-  land price. 176 lots.
-- **Building permits** (default 5 a year): cap homes put up for sale in any 365 days; builders also wait until the best
-  free lot's land is worth 10% of the building. Owners rebuild their own destroyed home without a permit.
+- **No land estimate anywhere** (Nathan, 2026-12-02: the town-wide land price only moved on sales and lagged the early
+  ~18× price rise, so builders' 10% land test blocked building on stale numbers; "with a home on it, only the land+home
+  price matters; without one, supply and demand set land"). Gone: the land price, "land moves with prices", the
+  land/building split of a home, and the 10% rule.
+- **Homes are valued as a whole from comparable sales**, for asking prices, mortgage collateral, net worth and the wealth
+  chart. Each arm's-length sale (not a foreclosure, not an owner in debt or broke selling under pressure) says
+  log(price ÷ a year's market rent) = level + β·log(size × quality units) + γ·log(location weight) − κ·wear + its surprise.
+  The level moves 15% of the way to each sale (a weighted average of recent sales; it stays put when nothing sells);
+  β, γ, κ are refitted daily on two years of sales, held near 0.55 / 0.45 / 0.6 until the sales say otherwise. Prices are
+  read against the market rent (the appraisers' "market conditions" adjustment): with ~6 sales a year, unadjusted prices
+  stayed at their day-0 dollars while everything else rose 18×. Day 0's opening prices count as the first sales.
+- **Buyers bid** (replaces "+2% per extra bidder, at most 10%", which can't lift prices that come only from sales): each has
+  a most they'd pay (a buyer moving in: down payment and a payment within the rent comparison; a landlord: spare cash and
+  shares, at most a 7% yield). The top bidder pays what the runner-up would (at least the ask); if they can't close, the next.
+- **Builders build when a new home would sell for more than its full cost**: the building (cost × units), the lot if they
+  bought it, interest on both for 180 days at the builders' loan rate, a normal profit (5%/yr over that rate) and price
+  risk (how far home prices have lately fallen over 180-day spans). The expected price is the comparables' value of that
+  new home on that lot. Lots builders paid for come first when they pay, then the best margin.
+- **Empty lots by supply and demand.** A builder's bid = the expected price of a new home there minus that full cost (the
+  lot price at which building just pays). Empty-lot sales (builders buying, businesses buying builders' land) are
+  comparables; an empty lot's value = recent empty-lot sales (against the market rent, adjusted for location) weighed with
+  the bid (2 sales' worth); no sales: the bid, never below zero. Owners of a lot (a destroyed home) sell to a builder at its
+  bid, and hold it while no builder bids. A builder's sale of a new home on undeveloped land pays the lot's part (its bid
+  at that price) to the builders' owners.
+- **Repairs** add the gap between good-repair and run-down comparable homes (κ): value × (e^(κ/100) − 1) a point.
+- **Disasters:** a destroyed home leaves an empty lot, valued like any empty lot.
+- **Building permits** (default 5 a year): cap homes put up for sale in any 365 days. Owners rebuild their own destroyed
+  home without a permit. 176 lots; location weights (centre ~4× the edge) are a lot's attribute that comparables adjust for.
 - **Builders** own undeveloped land (its sale pays their owners as dividends), build the size and quality the town is
   shortest of, hire a crew sized to the homes short (at most 10 in all), and rehire whenever paid work is waiting.
-- **Repairs:** condition drops ~12 a year; owners buy needed repairs from savings, or a repair loan, when a repair adds
-  more to the home's value than it costs. At condition 0 the building is torn down; the owner keeps the lot and rebuilds
-  if they can pay, else sells the lot to a builder at land value.
+- **Wear:** condition drops ~12 a year; owners buy needed repairs from savings, or a repair loan, when a repair adds more
+  to the home's value than it costs. At condition 0 the home is torn down; the owner keeps the lot and rebuilds if they
+  can pay, else sells it to a builder at its bid.
 - Sizes (1-4 bedrooms) and quality (Basic … Luxury); households need a bedroom for the head, each other adult and each
   two children.
 
@@ -189,9 +210,14 @@ choices; those are settled unless he reopens them.
 - **Business real estate** (Nathan: "add business real estate"). Every business but a bank stands on lots of the town
   grid (about 4 building units a lot); a lot holds a home or a business, never both. Day 0: businesses take the central
   lots, about half leasing from households. Tenants pay monthly rent a month ahead (evicted two months behind); owners
-  count the buildings and land in their books. Empty buildings ask the market rent, are listed after 60 days, and after
-  a year empty go to builders at land value. Nothing makes shoppers favour the centre, so new businesses take cheap edge
+  count the property they own in their books. Empty buildings ask the market rent, are listed after 60 days, and after
+  a year empty go to a builder at its bid. Nothing makes shoppers favour the centre, so new businesses take cheap edge
   lots.
+- **Business property values** (Nathan, 2026-12-02, same logic as homes): a property with a building = its replacement
+  cost (the building at today's cost on an empty lot at the going empty-lot price) × the recent business-property sales'
+  average of price ÷ replacement cost (2 sales' worth of 1 beside them; none: the replacement cost, since business
+  buildings are capital). A bare business lot is valued like any empty lot. Owners' books, forced-sale prices, market rent
+  and startups' "cheapest premises" (lease, buy, or an empty lot at the going price plus building) all use these values.
 
 ## Stock market, pensions, research, disasters
 - **Stock market** (Nathan asked for one): shares per business (1,000 at opening), one daily call auction per
@@ -215,10 +241,12 @@ choices; those are settled unless he reopens them.
 - **Hours to buy the basket** (Nathan's "Big Mac index"): a week of the average citizen's basket ÷ the headcount-weighted
   average posted rate of a 1.0× worker, 40-hour week.
 - **GDP** (expenditure side, yearly rate from the last 30 days, real = ÷ CPI): household purchases, rent and imputed
-  rent, new homes at building cost, business buildings when delivered, machines when bought. Out: resales, land,
+  rent, new homes at building cost, business buildings when delivered, machines when bought. Out: resales, lot sales,
   share trades, loans, interest, transfers, business rent.
 - **Saving rate** and **money velocity** use windows of whole pay periods so paydays don't alias into spikes; velocity
   divides by all money (the one fixed number).
+- **No land in the UI** (Nathan, 2026-12-02): no "Land value" map view or land shading, no "Land vs buildings" chart, no
+  land/building columns in Homes, no land value in the business-lot hover.
 - **UI decisions** (Nathan): charts instead of header chips ("pretty much all of this stuff at the top should be a
   graph not a chip"; only Day stays); prices as small multiples; no wellbeing score ("I don't care about well being
   score"); single-line text must fit at 1280 px.
@@ -268,5 +296,5 @@ from commit a489eff.
   at work. Nathan's bar (high use of scarce money, a healthy town) is met.
 - **Homelessness and ownership:** homeowners fall to ~1/3 of households by year 20; builders often can't build because
   the best free lot's land is under 10% of the building.
-- **Inequality:** Gini ~0.7+; land gains go to those who already own homes and builder shares.
+- **Inequality:** Gini ~0.7+.
 - **Bank failures:** ~5.6 per seed over 20 years; the bank count sits at the cap.
