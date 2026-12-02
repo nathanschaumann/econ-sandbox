@@ -857,13 +857,14 @@ function entryView(g) {
   const H = ENTRY_YEARS * 365, need = cost + loanInterest((1 - BL_DOWN) * cost, bizRate(g), H);
   const qE = p => Q * Math.min(10, Math.max(0.1, Math.pow(p / pRef, e))) / (n + 1);   // p: its own price, dollars
   const kSu = suTrack();                                              // how past startups did against what their founders expected
-  const gainAt = p => { const q = qE(UNDERCUT * p); return kSu * (q * UNDERCUT * p * 100 - Math.max(q, per) * mcE) * H - need; };
+  const rawAt = p => { const q = qE(UNDERCUT * p); return (q * UNDERCUT * p * 100 - Math.max(q, per) * mcE) * H; };   // before the track record
+  const gainAt = p => kSu * rawAt(p) - need;
   let pLim = Infinity, lo = mcE / 100 / UNDERCUT;
   if (Q > 0 && mcE > 0) for (let k = 0, p = lo; k < 200; k++, lo = p, p *= 1.05) if (gainAt(p) >= 0) {
     let a = lo, b = p; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; }
     pLim = b; break;
   }
-  return { g, n, Q, qE: qE(UNDERCUT * pMin), e, per, mcE, pMin, cost, need, profitH: gainAt(pMin) + need, pLim, gainAt,
+  return { g, n, Q, qE: qE(UNDERCUT * pMin), e, per, mcE, pMin, cost, need, profitH: gainAt(pMin) + need, rawH: rawAt(pMin), pLim, gainAt,
     canFund() {
       if (!EV_FUND || EV_FUND.S !== S || EV_FUND.day !== S.day) EV_FUND = { S, day: S.day, v: {} };
       if (EV_FUND.v[g] == null) { const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30); let ok = false;
@@ -1342,10 +1343,10 @@ function coQ(f, amt, n, coll) {
 // What a startup in g is expected to earn a month after paying its founder: entryView's profit at its planned price
 // (5% under the cheapest), cached for the day.
 let BP_CACHE = null;
-function bizProfitMonth(g) {
-  if (!BP_CACHE || BP_CACHE.S !== S || BP_CACHE.day !== S.day) BP_CACHE = { S, day: S.day, v: {} };
-  if (BP_CACHE.v[g] == null) { const v = entryView(g); BP_CACHE.v[g] = v ? v.profitH / (ENTRY_YEARS * 365) * 30 : 0; }
-  return BP_CACHE.v[g];
+function bizProfitMonth(g, raw) {   // raw: before the startup track record's scaling (what the record checks against)
+  if (!BP_CACHE || BP_CACHE.S !== S || BP_CACHE.day !== S.day) BP_CACHE = { S, day: S.day, v: {}, r: {} };
+  if (BP_CACHE.v[g] == null) { const v = entryView(g), k = 30 / (ENTRY_YEARS * 365); BP_CACHE.v[g] = v ? v.profitH * k : 0; BP_CACHE.r[g] = v ? v.rawH * k : 0; }
+  return raw ? BP_CACHE.r[g] : BP_CACHE.v[g];
 }
 // A loan signed: what it's expected to earn beyond what the money costs it (its savings or overnight rate, plus b.lam
 // while money is scarce) goes into the bank's rate test (b.rq.val: per dollar-year, × its expected life). Counting b.lam
@@ -2595,7 +2596,7 @@ function foundBusiness(c, g, t) {
   const cb = Math.round(t.cost * capShare(g)); orderBuildings(f, cb, t.builder); f.cash += t.cost - cb; budgetMachines(f, t.cost - cb); S.startCosts += t.cost;
   }
   f.cost = t.cost; f.sp = Math.max(1, Math.round(t.cost / f.shares));   // first share price: what went into it
-  f.ev0 = g === BANK ? null : bizProfitMonth(g);                      // what its founder expected it to earn a month (for the record)
+  f.ev0 = g === BANK ? null : bizProfitMonth(g, true);                // what its founder expected it to earn a month, before the track record's scaling
   if (c.job >= 0) { c.switches++; settleJob(c); }
   f.hr = avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays its industry's going rate
   c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++;   // (no pay was posted to a founder)
