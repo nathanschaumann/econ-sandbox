@@ -910,14 +910,14 @@ function newBankState(f, rate, sav) {
 }
 // One bank's book. c: optional cache of loans by bank, built once (bookAll).
 function bookOf(b) {
-  let D = 0, P = 0, M = 0, BL = 0, CL = 0, owe = 0, lent = 0;
+  let D = 0, P = 0, M = 0, BL = 0, CL = 0, owe = 0, lent = 0, U = 0;   // U: construction loans promised, not yet drawn
   for (const c of S.cit) { if (c.bk === b.id) D += c.dep; if (c.debt > 0 && c.debtBk === b.id) P += c.debt - c.debtInt; }
   for (const f of S.firms) if (f.dep > 0 && f.bk === b.id && f.g !== BANK) D += f.dep;   // business savings
   for (const l of S.loans) if (!l.closed && l.bk === b.id) M += l.bal;
   for (const l of S.bl) if (!l.closed && l.bk === b.id) BL += l.bal;
-  for (const l of S.cl) if (!l.closed && l.bk === b.id) CL += l.bal;
+  for (const l of S.cl) if (!l.closed && l.bk === b.id) { CL += l.bal; if (l.con && l.h == null && !l.seized) U += Math.max(0, l.lim - l.bal); }
   for (const x of S.ibl) { if (x.to === b.id) owe += x.amt; if (x.from === b.id) lent += x.amt; }
-  return { D, P, M, BL, CL, L: M + P + BL + CL, owe, lent };
+  return { D, P, M, BL, CL, L: M + P + BL + CL, owe, lent, U };
 }
 const bookMap = () => new Map(bankList().map(b => [b.id, bookOf(b)]));
 // Reserves other banks could lend b overnight: everything they hold above their own requirement.
@@ -927,7 +927,7 @@ const ibSpare = (b, books) => bankList().reduce((a, o) => a + (o === b ? 0 : Mat
 // afterwards, and its vault (plus what other banks could lend it overnight) still at RESERVE of its savings. out: money
 // its own saver is about to take out first.
 function canLend(b, amt, books, out = 0) {
-  const k = books.get(b.id), res = b.res - out;
+  const k = books.get(b.id), res = b.res - out;                       // (construction loans promised and not yet drawn are paid from the vault as drawn, like any withdrawal)
   return res >= amt && b.eq >= CAP_REQ * (k.L + amt) && res - amt + ibSpare(b, books) >= RESERVE * (k.D - out);
 }
 const cheapestBank = () => bankList().sort((x, y) => x.rate - y.rate || x.id - y.id)[0];
@@ -984,6 +984,8 @@ function offerFrom(b, q) {
 // bank that has the money (canLend). The bank whose acceptable offer was lowest but couldn't fund it counts it as turned
 // away (b.ratDay), which raises what its scarce money costs (b.lam, bankRateDay). Returns the offer, or null with q.why =
 // "risk" (no bank would lend at any rate), "price" (no offer they'd take) or "money" (no bank with the money).
+// Whether some bank would make loan q today (an offer and the money to lend it), without the side effects of asking.
+function wouldLend(q, books = bookMap()) { return bankList().some(b => { const o = offerFrom(b, q); return !!o && canLend(b, q.amt, books, 0); }); }
 function bestOffer(q, books, c = null, out = 0, accept = null) {
   let offers = bankList().map(b => offerFrom(b, q)).filter(Boolean);
   if (!offers.length) { q.why = "risk"; return null; }
@@ -1712,9 +1714,11 @@ function wageLoan(f, amt) {
 const CON_MONTHS = 12, CON_DAYS = 730;
 const conLoans = f => f.cls.map(id => S.cl[id]).filter(l => l.con);
 const conOwed = f => f.cls.reduce((a, id) => a + (S.cl[id].con ? S.cl[id].bal : 0), 0);
+// Still to be drawn on its construction loans: what the banks have promised for the home being built and not yet paid out.
+const conUndrawn = f => f.cls.reduce((a, id) => { const l = S.cl[id]; return a + (l.con && l.h == null && !l.seized ? Math.max(0, l.lim - l.bal) : 0); }, 0);
 function conQ(f, amt, V) {
   const age = S.day - f.founded, rec = f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1;
-  return { kind: "k", amt, n: CON_MONTHS, Y: V / CON_MONTHS, O: coPayOf(f) + conOwed(f) / CON_MONTHS, buf: Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)),
+  return { kind: "k", amt, n: CON_MONTHS, Y: V / CON_MONTHS, O: coPayOf(f) + (conOwed(f) + conUndrawn(f)) / CON_MONTHS, buf: Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)),
     hist: rec * (1 + Math.max(0, 1 - age / 365)), base: bizDefaultRate(f.g), biz: true, lgd: Math.max(LGD_MIN, (amt - FORE_REC * V) / amt * bizLGD()) };
 }
 function conLoan(f, amt, V, accept) {
@@ -1722,10 +1726,22 @@ function conLoan(f, amt, V, accept) {
   const o = bestOffer(conQ(f, amt, V), bookMap(), null, 0, accept); if (!o) return null;
   const b = o.b, old = conLoans(f).find(l => l.h == null && l.bk === b.id);   // a loan from the same bank on the home not yet finished is topped up (rate blended)
   let l = old;
-  if (old) { old.rate = Math.round((old.bal * old.rate + amt * o.r) / (old.bal + amt) * 100) / 100; old.bal += amt; old.amt += amt; old.pd = o.pd; old.m = o.m; }
-  else { l = { id: S.cl.length, f: f.id, g: f.g, bk: b.id, bal: amt, amt, rate: o.r, pay: 0, acc: 0, pd: o.pd, m: o.m, peak: !!o.peak, due: Infinity, missed: 0, closed: false, start: S.day, con: true, h: null }; S.cl.push(l); f.cls.push(l.id); }
-  b.res -= amt; f.cash += amt; S.coLent += amt; S.conLent = (S.conLent || 0) + amt; if (!old) S.conN = (S.conN || 0) + 1; signLoan(b, o, amt, CON_MONTHS);
+  if (old) { old.rate = Math.round((old.lim * old.rate + amt * o.r) / (old.lim + amt) * 100) / 100; old.lim += amt; old.pd = o.pd; old.m = o.m; }
+  else { l = { id: S.cl.length, f: f.id, g: f.g, bk: b.id, bal: 0, amt: 0, lim: amt, rate: o.r, pay: 0, acc: 0, pd: o.pd, m: o.m, peak: !!o.peak, due: Infinity, missed: 0, closed: false, start: S.day, con: true, h: null }; S.cl.push(l); f.cls.push(l.id); }
+  S.conCommit = (S.conCommit || 0) + amt; if (!old) S.conN = (S.conN || 0) + 1; signLoan(b, o, amt, CON_MONTHS);
   return l;
+}
+// A draw on its construction loans as the work is done: on payday, the share of the crew's pay that goes to its homes for
+// sale and its own money doesn't cover (want), from what the banks promised for the home being built, as far as their
+// vaults can pay. Returns the cents drawn.
+function conDraw(f, want) {
+  let got = 0;
+  for (const id of f.cls) {
+    const l = S.cl[id]; if (got >= want) break; if (!l.con || l.closed || l.seized || l.h != null) continue;
+    const b = S.firms[l.bk], x = Math.max(0, Math.min(want - got, l.lim - l.bal, b.res)); if (!(x > 0)) continue;
+    b.res -= x; f.cash += x; l.bal += x; l.amt += x; S.coLent += x; S.conLent = (S.conLent || 0) + x; got += x;
+  }
+  return got;
 }
 // The builder pays loan l off from its cash and savings (not customers' prepayments): principal to the bank's vault, then
 // interest to its income. write: what it can't pay is written off (a default). Returns what's still owed.
@@ -1757,6 +1773,7 @@ function conSold(l, price) {
 function conDay() {
   for (const l of S.cl) {
     if (l.closed || !l.con || l.seized) continue;
+    if (S.firms[l.f].closed && !(l.bal > 0)) { coEnd(l); continue; }   // a closed builder's promise never drawn: ends
     l.acc += l.bal * l.rate / 36500;
     if (S.day - l.start < CON_DAYS) continue;
     const f = S.firms[l.f], h = l.h != null ? S.houses[l.h] : null;
@@ -2163,14 +2180,17 @@ function buildPlans() {
     if (expU > 0) work.push([expU, f.bpc]);
     // Homes for sale are paid for until they sell: it plans only those whose crew cost its own spare money covers (cash
     // and savings not owed to customers or set aside for machines; what it has built already counts as paid).
-    const wRoom = f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0 ? Math.max(0, WAGE_LOAN_CAP * f.revY * 365 - f.cls.reduce((a, id) => a + (S.cl[id].wage ? S.cl[id].bal : 0), 0)) : 0;
-    let fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU), k = 0, specV = 0;
+    // (The wage loan counts only if a bank would make it today: planning crews on a loan banks refuse left builders
+    // missing payrolls.)
+    let wRoom = f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0 ? Math.max(0, WAGE_LOAN_CAP * f.revY * 365 - f.cls.reduce((a, id) => a + (S.cl[id].wage ? S.cl[id].bal : 0), 0)) : 0;
+    if (wRoom > 0 && !wouldLend(coQ(f, Math.round(wRoom), WAGE_LOAN_MONTHS, 0))) wRoom = 0;
+    let fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU) + conUndrawn(f), k = 0, specV = 0;   // (+ what its banks promised and it hasn't drawn)
     for (; k < permLeft; k++) {
       const K = buildK(ahead + k + 1), lot = freeLot(u, cu, K, taken); if (lot < 0) break;
       const V = newHomePrice(lot, u) * (1 - S.mkt.risk), v = (V / (1 + K) - S.lots[lot].paid) / u;   // what a unit earns in this home
       if (!(v >= cu)) break;
       if (cu * u * (k + 1) > fund) {                                   // its own money doesn't cover this home's crew: a construction loan on it, if a bank prices one it can take
-        const open = conLoans(f).reduce((a, l) => a + (l.h == null ? l.bal : 0), 0), need = Math.ceil(cu * u * (k + 1) - fund), yrs = K / buildRate();
+        const open = conLoans(f).reduce((a, l) => a + (l.h == null && !l.seized ? Math.max(l.bal, l.lim) : 0), 0), need = Math.ceil(cu * u * (k + 1) - fund), yrs = K / buildRate();
         if (!(cu < Infinity) || open + need > cu * u) break;          // on credit: the home being built, up to its crew cost
         if (!conLoan(f, need, V, o => (V / (1 + (o.r / 100 + REQ_PREMIUM) * yrs) - S.lots[lot].paid) / u >= cu)) break;
         fund += need;
@@ -2178,6 +2198,8 @@ function buildPlans() {
       taken.add(lot); work.push([u, v]); specV = v;
     }
     ahead += k; permLeft -= k;
+    // Promised more than this plan needs (its own money grew, or the plan shrank): the rest of the promise is let go.
+    if (cu < Infinity) { let x = Math.floor(fund - cu * u * k); for (const l of conLoans(f)) { if (!(x > 0)) break; if (l.h != null || l.seized) continue; const y = Math.min(x, l.lim - l.bal); if (y > 0) { l.lim -= y; x -= y; } } }
     work.sort((a, b) => b[1] - a[1]);
     let st = Math.max(0, f.stock);                                     // already built: does the first of the work
     for (const w of work) { const y = Math.min(st, w[0]); w[0] -= y; st -= y; }
@@ -2212,7 +2234,7 @@ function specBuild(f) {
   const lot = freeLot(u, 0); if (lot < 0) return false;
   f.stock -= u; const h = newHouse(lot, 100, S.day, f.plan.bed, f.plan.q); f.plan = null;
   h.ownerF = f.id; h.fresh = true; S.houses.push(h); list(h); S.built++; S.permitLog.push(S.day);
-  for (const l of conLoans(f)) if (l.h == null) l.h = h.id;
+  for (const l of conLoans(f)) if (l.h == null && !l.seized) { if (!(l.bal > 0)) { coEnd(l); continue; } l.h = h.id; l.lim = l.bal; }   // (the home is up: nothing more to draw; a promise never drawn ends)
   return true;
 }
 const RENT_STEP = 0.03;   // rents move a third of this a day (the shops' old daily price step)
@@ -3519,6 +3541,8 @@ function tick() {
       // A builder's prepaid orders pay the crew that builds them: the orders' share of its output (f.ordFrac) of this
       // payroll may come out of what customers prepaid (it is earned as it is built, see deliverOrders).
       if (f.g === B && f.pre > 0) avail = Math.max(0, Math.min(liq() - f.mBud, avail + Math.min(f.pre, Math.ceil(due * (f.ordFrac ?? 1)))));
+      // Its homes for sale's share of the payroll that its own money doesn't cover: drawn on its construction loans.
+      if (f.g === B && avail < due) avail += conDraw(f, Math.min(due - avail, Math.ceil(due * (1 - (f.ordFrac ?? 1)))));
       if (avail < due) avail += wageLoan(f, due - avail);
       const k = avail >= due ? 1 : avail / due;
       let wages = 0;
@@ -3685,7 +3709,8 @@ function tick() {
       f.vacant = 0; continue;
     }
     if (openFirms(f.g).length < 2 || f.g === BANK) continue;          // a bank closes only by failing (see bankFail)
-    if (!noSpace && f.lastWk >= avgWage * HANDOFF_PAY && (f.vacant || 0) < VACANT_DAYS) { f.vacant = (f.vacant || 0) + 1; continue; }
+    // (A builder holding customers' prepaid orders looks for a crew too, rather than closing on work it was paid for.)
+    if (!noSpace && (f.lastWk >= avgWage * HANDOFF_PAY || f.pre > 0) && (f.vacant || 0) < VACANT_DAYS) { f.vacant = (f.vacant || 0) + 1; continue; }
     if (!noSpace && sellBusiness(f, essDay)) continue;
     f.left = false; f.vacant = 0;
     const heir = bizHeir(f);

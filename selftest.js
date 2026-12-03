@@ -561,7 +561,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     S.rrng = rr; params.research = X0; });
   // Disasters. Off: none ever. A fire destroys exactly one home, its occupant moves out and the owner still owes the mortgage
   // (as debt); a storm hurts only homes inside its cluster; an earthquake hits every home and business; money is conserved through each.
-  sec(["disastersOffIsOff","fireDestroysOne","fireOccupantMoves","fireMortgageStillOwed","fireMoneyConserved","fireDebtPersists","stormOnlyInCluster","stormHitsBusinesses","closedBusinessMakesNothing","damagedHomesWantRepairs","stormMoneyConserved","townRebuilds","quakeHitsEverything","quakeMoneyConserved","disastersHappen"], () => { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
+  sec(["disastersOffIsOff","fireDestroysOne","fireOccupantMoves","fireMortgageStillOwed","fireMoneyConserved","fireDebtPersists","stormOnlyInCluster","stormHitsBusinesses","closedBusinessMakesNothing","damagedHomesWantRepairs","stormMoneyConserved","townRebuilds","townRebuildsCounts","quakeHitsEverything","quakeMoneyConserved","disastersHappen"], () => { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     params.disasters = 0; reset(7); for (let d = 0; d < 3000; d++) tick();
     out.disastersOffIsOff = !S.dis && S.demolished >= 0;
     reset(7); for (let d = 0; d < WARM; d++) tick(); params.disasters = 1;
@@ -583,13 +583,23 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.fireDebtPersists = c.debt > 0 || c.bks > 0 || (c.debtPaid || 0) - paid0 >= bal;   // still owed, wiped in bankruptcy, or paid off: never forgiven
     // Storm: only homes inside the cluster change; some destroyed, some damaged.
     reset(7); for (let d = 0; d < WARM; d++) tick(); params.disasters = 1;
-    const pre = new Map(S.houses.map(x => [x.id, x.cond])), n0 = liveHouses().length, built0 = S.built, cx = 8, cy = 5, R = 4;
+    const pre = new Map(S.houses.map(x => [x.id, x.cond])), n0 = liveHouses().length, built0 = S.built, reb0 = S.rebuilds, cx = 8, cy = 5, R = 4;
     const st = disStorm(cx, cy, R, 0.4);
     const inside = x => (x.x - cx) ** 2 + (1.5 * (x.y - cy)) ** 2 <= R * R;
     out.stormOnlyInCluster = S.houses.every(x => inside(x) || (x.gone === false && x.cond === pre.get(x.id)))
       && st.destroyed >= 1 && st.damaged >= 1 && n0 - liveHouses().length === st.destroyed && S.houses.filter(x => x.gone && !pre.has(x.id)).length === 0
       && S.houses.filter(x => !x.gone && x.cond < pre.get(x.id)).length === st.damaged && st.loss > 0;
     out.stormHitsBusinesses = st.firms > 0 && S.firms.some(f => f.darkUntil > S.day && f.stock === 0);
+    // (Fixture: rebuilding pays for the owners of the destroyed homes. Each living adult owner is given, from the richest
+    // others (money only moves), what clears their debts (a destroyed home's mortgage becomes debt) plus 1.5 times the
+    // cheapest builder's quote for the same home plus two months of essentials, so the case doesn't hang on whether the
+    // town's path left them able to pay. Their own choice still decides; the builders then build what was ordered.)
+    { const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+      const gather = (r, x) => { for (const o of S.live.filter(o => o !== r && !isMinor(o)).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { const need = x - cashAvail(r); if (need <= 0) break; const y = Math.min(need, Math.floor(cashAvail(o) / 2)); if (y > 0 && payOut(o, y)) r.cash += y; } };
+      for (const L of S.lots) { if (!(L.own >= 0) || L.ord) continue; const c = S.cit[L.own]; if (c.dead || isMinor(c) || c.rentDebt > 0) continue;
+        const u = BED_UNITS[L.bed - 1] * QUAL_UNITS[L.q], x = c.debt + Math.round(1.5 * bQuote(buildingSeller()) * u) + 60 * essDay * (1 + depsOf(c));
+        gather(c, x); if (c.debt > 0) collect(c, c.debt); } }
+    const owners = S.lots.filter(L => L.own >= 0 && !L.ord).length;
     const bDel0 = S.bDel, dark = S.firms.find(f => f.darkUntil > S.day); tick(); let crewMax = Math.max(0, ...S.firms.filter(f => f.g === B).map(f => f.crew || 0));
     out.closedBusinessMakesNothing = !!dark && dark.made === 0 && dark.stock === 0;
     const hurt = S.houses.find(x => !x.gone && x.dmgTo != null && x.ownerC >= 0);
@@ -598,6 +608,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.stormMoneyConserved = ok;
     // Builders now also build for businesses (their capital was hit too), so count both, in homes' worth of work.
     // At least 2 homes' worth of building in 1000 days, at least one of them a home (was 3 homes before capital: see DECISIONS).
+    out.townRebuildsCounts = { owners, built: S.built - built0, rebuilds: S.rebuilds - reb0, bizUnits: +(S.bDel - bDel0).toFixed(2), crewMax };
     out.townRebuilds = S.built >= built0 + 1 && S.built - built0 + S.bDel - bDel0 >= 2 && crewMax > 0;
     // Earthquake: every home loses condition (or is destroyed) and every business closes.
     reset(7); for (let d = 0; d < WARM; d++) tick(); params.disasters = 1;
@@ -829,6 +840,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const bf = openFirms(B).sort((a, b) => a.id - b.id)[0], staffN = () => S.cit.filter(c => c.job === bf.id).length;
     const buyer = openFirms().filter(f => f.g !== B && f.g !== BANK).sort((a, b) => b.cash - a.cash)[0];
+    // (No construction loans: whatever it owes on homes for sale is paid off with money moved to it from the richest
+    // citizens, so its payroll isn't fighting old debts the town's path happened to leave it.)
+    const gather = (r, x) => { for (const o of S.live.filter(o => o !== r).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { const need = x - cashAvail(r); if (need <= 0) break; const y = Math.min(need, cashAvail(o)); if (y > 0 && payOut(o, y)) r.cash += y; } };
+    for (const l of conLoans(bf).filter(l => !l.seized)) { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0], x = l.bal + Math.ceil(l.acc);
+      gather(r, x); if (!payOut(r, x)) throw new Error("fixture"); bf.cash += x; if (conRepay(l, bf, false) > 0) throw new Error("fixture: loan left"); }
+    if (conLoans(bf).some(l => !l.closed && !l.seized)) throw new Error("fixture: construction loans left");
     { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a))[0], x = Math.round(Math.min(12 * bQuote(bf), 0.5 * S.live.reduce((a, c) => a + cashAvail(c), 0)));   // (at most half the town's spendable money; the others' goes to them first: money just moves)
       for (const o of S.live.filter(o => o !== r).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { const need = x - cashAvail(r); if (need <= 0) break; const y = Math.min(need, cashAvail(o)); if (y > 0 && payOut(o, y)) r.cash += y; }
       if (!payOut(r, x)) throw new Error("fixture"); orderBuildings(buyer, x, bf);   // (from cash and savings: people bank most of their money)
@@ -979,7 +996,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   const rivalsAbove = f => { for (const r of openFirms(f.g)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; r.qd = 0; r.hr = f.hr; } };
   const startAtEntry = f => { const v = entryView(f.g); if (v && isFinite(v.pLim)) f.price = f.px.pc = PX_LIMIT * v.pLim; };
   // (A3) Nobody can pay for a rival: farms' record at the banks is so bad (fixture: a huge count of defaults) that no bank
-  // will lend for a farm at any rate, and opening one costs more than twice anyone's own money. Past the entry price it sees only a partial threat (ENTRY_P_LATER), so
+  // will lend for a farm at any rate, and opening one costs more than twice anyone's whole wealth. Past the entry price it sees only a partial threat (ENTRY_P_LATER), so
   // it keeps the full price and goes past 1.5× its marginal cost; no newcomer opens. Money adds up.
   sec(["barrierUnfunded","barrierUnfundedAbove15x","barrierUnfundedMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
     const gR = 0;
@@ -987,12 +1004,16 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     let n0; const f = openFirms(gR).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(gR).filter(x => x !== f);
     makeRoom(f); rivals.splice(0, rivals.length, ...openFirms(gR).filter(x => x !== f)); n0 = openFirms(gR).length;
-    const cx0 = params.startCostX, rich = Math.max(...S.cit.filter(inWorkforce).map(c => c.cash + c.dep));
-    params.startCostX = cx0 * Math.max(1, 2 * rich / (IND[gR].capWk * avgWageNow() * cx0));
+    // (Out of reach: opening one, even in leased premises (the cost less its buildings' share), costs more than twice what
+    // the richest would-be founder owns in all: cash, savings, shares and homes they could sell. A landlord selling a home
+    // once doubled someone's cash in a day.)
+    const worth = c => c.cash + c.dep + stocksOf(c) + homesOf(c).reduce((a, h) => a + houseValue(h), 0);
+    const cx0 = params.startCostX, outOfReach = () => cx0 * Math.max(1, 2 * Math.max(...S.cit.filter(inWorkforce).map(worth)) / ((1 - capShare(gR)) * IND[gR].capWk * avgWageNow() * cx0));
+    params.startCostX = outOfReach();
     const def0 = S.bb.def[gR], d0 = S.day;
     believe(f); startAtEntry(f);
     let ok = true, funded = 0, limited = 0; const threats = [], m0 = money(), ulog = [];
-    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; params.startCostX = cx0 * Math.max(1, 2 * Math.max(...S.cit.filter(inWorkforce).map(c => c.cash + c.dep)) / (IND[gR].capWk * avgWageNow() * cx0));   // (kept out of everyone's reach every day)
+    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; params.startCostX = outOfReach();   // (kept out of everyone's reach every day)
       rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
       const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } }
     out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length, log: ulog.join(" ") };
