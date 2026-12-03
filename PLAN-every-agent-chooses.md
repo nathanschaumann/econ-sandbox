@@ -9,7 +9,7 @@
 7. DONE 2026-12-02 (land): Buy vs rent (BUY_VS_RENT, HOME_STOCKS 0.5): compare full cost of owning with renting.
 8. DONE 2026-12-02 (land): New-bank capital target CAP_TARGET 12% and BANK_RETAIN (keep legal 8% minimum); new banks' savings rate (SAV_GAP ~2512): use existing banks' profit choice.
 9. DONE 2026-12-02 (land): Hiring cap HIRE_CAP 3; undercut steps UC_*: business values each worker's output; job seeker weighs lower wage vs more time without work.
-10. Pay (HR_STEP/HR_MAX triggers): pay up to the value of one more worker; keep rule that losses don't cut pay directly.
+10. DONE 2026-12-02 (land): Pay (HR_STEP/HR_MAX triggers): pay up to the value of one more worker; keep rule that losses don't cut pay directly.
 11. Stocks (INVEST_SHARE/BUY_SHARE 0.5, 1.3x take-profit, 95% rebalance): weigh expected return vs risk and cash needs.
 12. Founder saving GOAL_SPEND 0.5: weigh business's expected profit vs spending given up. Startup triggers (LOW_PAY, ENTRY_PAY), BL_DOWN 10%, BL_MONTHS 84, UNDERCUT 5%: anyone compares expected profit with current pay; loan terms chosen and priced.
 13. Retirement (RETIRE 65, RETIRE_LATE 70, RETIRE_YEARS 5 ~2779-2780): no forced age. From ~60, each year compare this year's pay + bigger later pension/savings vs value of a year of free time (new setting: a year of retirement is worth X% of a year's pay). Check savings+pension last expected remaining life using the sim's death rates. Output declines with age.

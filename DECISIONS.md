@@ -73,10 +73,17 @@ choices; those are settled unless he reopens them.
   pay at its required return, and the cash saves a construction loan). Of the rest: capital that pays (invest), then
   company loans dearer than the owners' yield paid off early (principal back to the bank's vault, same payment, ends
   sooner), then dividends. Seed 2, 5 years: median cushion ~1.3 payrolls, top tenth ~5-9.
-- **Pay answers only to the job market** (Nathan). The rate moves at most once a week: up 5% when short-handed 4+
-  days or losing workers to better offers (capped at 1.2× the larger of its own value and the industry average); down
-  5% for 3+ surplus applicants or a cheaper offer from someone out of work. Losing money is never a reason to cut pay
-  (that started a spiral: cut pay → lower cost → lower price → bigger loss).
+- **Pay answers only to the job market** (Nathan), **as a bargain over the value of one more worker** (2026-12-02, plan
+  item 10; replaces 5% steps on 4+ short days / 3+ turned-away applicants and the 1.2× cap). Once a week at most: one
+  more 1.0× worker's work is worth v an hour at today's price; the rate is the even split (Nash bargain) between v and the
+  wanted worker's outside option, never above v. Short-handed most days of the week or losing workers to better offers:
+  outside option = the best rate another business hiring in its industry posts (else the industry's or town's rate);
+  raises only. Turning applicants away or offered work for less: the wanted worker is out of work and earns nothing, so
+  v ÷ 2; cuts only. Otherwise holds. Losing money is never a reason to cut pay (that started a spiral: cut pay → lower
+  cost → lower price → bigger loss). First try, each business choosing the rate for the most profit over a year from the
+  switching curve (a monopsony): rates stuck at 0.2-0.5 of value while prices rose 10×, unemployment 0.1%, homeless 18,
+  real GDP/person yr5 $6.6k (quick.sh). Bargaining with the industry's rate as outside option when slack too: 4 of 4
+  quick.sh seeds collapsed (rates never fell with 25% out of work).
 - **Payroll it can't make:** till, then savings, then a wage loan, then pay pro rata and lay off the least productive
   (never the founder or the last worker) until it fits.
 - **Job switching on a smooth curve** (Nathan's rule): every day each worker compares their last 28 days' pay with the

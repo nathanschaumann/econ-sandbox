@@ -802,21 +802,22 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const paid = hires.filter(c => c.job === f.id && c.lastPayDay === S.day && !f.payShort), ratios = paid.map(c => { const e = c.pays.at(-1); return e[1] / e[2] * HOURS_WEEK / c.postAt; }).sort((a, b) => a - b);
     out.postedPay = { firm: f.name, hired: hires.length, paid: paid.length, rateMoved: f.hr !== hr0, ratios: ratios.map(r => +r.toFixed(4)) };
     out.postedPayIsPaid = hires.length === 8 && paid.length >= 6 && f.hr === hr0 && ratios.every(r => r >= 0.999 && r < 1.3) && Math.abs(ratios[ratios.length >> 1] - 1) < 0.02 && ok; });
-  // Rate rules, by fixture (each at the next weekly review): a business whose sales collapse (losing money) and that missed
-  // its last payroll keeps its rate (pay answers only to the job market); one turning away applicants cuts it 5%; one
-  // short of workers all week raises it (5%, or toward what a worker's output sells for); and every worker's pay moves with it.
+  // Rate rules, by fixture (each at the next weekly review; plan item 10): a business whose sales collapse (losing money)
+  // and that missed its last payroll keeps its rate (pay answers only to the job market); one paying what a worker's work
+  // is worth and turning away applicants cuts to half of it (the bargain with someone out of work); one paying a quarter
+  // of it, short of workers all week, raises toward it, never past it; and every worker's pay moves with it.
   sec(["rateRules","rateNotCutWhenLosing","rateCutOnPlenty","rateRaisedWhenShort"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     while (S.day % 7 !== 6) tick();
     const staffed = openFirms().filter(f => f.g !== B && f.g !== BANK && S.cit.filter(c => c.job === f.id).length >= 2).sort((a, b) => a.id - b.id);
-    const [fl, fp, fs] = staffed; fs.hr = Math.min(fs.hr, avgHr(fs.g) / HR_STEP);   // fixture: the short one pays under its industry's rate, so a raise isn't capped (HR_MAX)
+    const [fl, fp, fs] = staffed; fs.hr = outVal(fs) / 4; fp.hr = outVal(fp);   // fixture: the short one pays a quarter of a worker's value, the one with plenty all of it
     const h0 = [fl.hr, fp.hr, fs.hr], w0 = S.cit.find(c => c.job === fl.id), pay0 = hourly(w0, fl);
     fl.revEma = 0; fl.payShort = true; fl.payK = 0.5; fl.unf = 0; fl.quits = 0; fl.tdw = 0; fl.bids = 0; fp.tdw = 5; fp.unf = 0; fp.quits = 0; fp.payShort = false; fp.revEma *= 3; fs.unf = 7; fs.payShort = false; fs.revEma *= 3; fs.hrDay = -1e9; fp.hrDay = -1e9; fl.hrDay = -1e9;
     for (const c of S.cit) if (c.job < 0) c.idleDays = 0;           // no offers from people asking less today (a job-market reason to cut)
     tick();
     out.rateRules = { losing: +(fl.hr / h0[0]).toFixed(3), plenty: +(fp.hr / h0[1]).toFixed(3), short: +(fs.hr / h0[2]).toFixed(3) };
     out.rateNotCutWhenLosing = fl.losing === true && fl.hr === h0[0] && fl.hrDay < S.day && (w0.job !== fl.id || hourly(w0, fl) >= pay0);   // (a worker's pay can only grow with their productivity)
-    out.rateCutOnPlenty = Math.abs(fp.hr - h0[1] / HR_STEP) < 1e-9;
-    out.rateRaisedWhenShort = fs.hr >= h0[2] * HR_STEP - 1e-9 && fs.hr <= 3 * h0[2]; });
+    out.rateCutOnPlenty = fp.hr < h0[1] && Math.abs(fp.hr / (outVal(fp) / 2) - 1) < 0.05;
+    out.rateRaisedWhenShort = fs.hr > h0[2] * 1.5 && fs.hr <= outVal(fs) * 1.05; });
   // Payroll it can't make: a business with no spare cash and no wage loan (too young to borrow) pays what it has pro
   // rata, lets its least productive workers go until the payroll fits (never its last), and money adds up.
   sec(["payrollShort","payrollShortLaysOff"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();

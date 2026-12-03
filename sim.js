@@ -74,14 +74,12 @@ const UC_GRID = 0.01;
 // Hourly pay (see "5. Payday" and "Hourly rates" in tick). Each business posts one hourly rate, f.hr, in cents for a 1.0×
 // worker (a beginner, the "Productivity" column's 1.00×); each worker earns f.hr × their productivity there × c.disc (1, or
 // less for someone hired on their own lower offer) for HOURS_WEEK hours a week, paid on payday for the days worked.
-// Once a week (at most) a business moves its rate by HR_STEP: up when it was short of workers on HR_SHORT+ days of the
-// week or lost a worker to a better job (up to HR_MAX × the larger of what its sales pay a worker and the town's rate);
-// down when it had HR_PLENTY+ applicants it turned away (or offers from people asking less) and no shortage; never
-// because it is losing money. A payroll its cash can't cover comes from a
+// Once a week (at most) a business picks the rate that earns it the most (rateChoice), up to what one more worker's work is
+// worth; it cuts only when the job market lets it, never because it is losing money. A payroll its cash can't cover comes from a
 // company loan over WAGE_LOAN_MONTHS (all its wage loans at most WAGE_LOAN_CAP of a year's sales); past that it pays
 // what it can and lets workers go. OWNER_SHARE: the share of sales owners took under the old profit sharing, used to
 // set day-0 rates and a new business's dividend guess.
-const HOURS_WEEK = 40, HR_STEP = 1.05, HR_SHORT = 4, HR_MAX = 1.2, HR_PLENTY = 3, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24, WAGE_LOAN_CAP = 1 / 6;   // wage loans: at most 2 months of sales owed
+const HOURS_WEEK = 40, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24, WAGE_LOAN_CAP = 1 / 6;   // wage loans: at most 2 months of sales owed
 // Productivity (see prodRel): talent spread; classes for ~63% of the class gain; output units of a seasoned worker; a typical starting worker's years in the job.
 const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
@@ -346,6 +344,25 @@ function settleJob(c) {
 }
 // Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
 function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
+// A business's hourly rate (Nathan 2026-12-02, plan item 10; replaces 5% weekly steps on 4+ short days or 3+ turned-away
+// applicants and the 1.2× cap). Pay is a bargain over the value of one more worker: one more 1.0× worker's work is worth
+// v an hour to it (outVal, at today's price); the worker it wants could get o elsewhere; the rate splits the difference
+// evenly, (v + o) ÷ 2 (the Nash bargain with equal bargaining power), never above v.
+//  - Short of workers most days of the week, or losing them to better jobs: the worker it wants is employed or courted
+//    elsewhere, so o = the best rate another business hiring in its industry posts (none: the industry's or town's rate).
+//    It raises to the bargain if that is higher; repeated, rates climb toward the value of a worker.
+//  - Turning applicants away, or offered work for less: the worker it wants is out of work, earning nothing, so o = 0.
+//    It cuts to the bargain, v ÷ 2, if that is lower.
+//  - Otherwise it holds. Losing money is never a reason to cut.
+function rateChoice(f, st, units, hiringNow, U, E, town) {
+  const v = outVal(f, units);
+  if (!(v > 0)) return f.hr > 0 ? f.hr : (avgHr(f.g) || town || 1);
+  const rivals = hiringNow.filter(o => o !== f && o.g === f.g), Rb = rivals.length ? Math.max(...rivals.map(o => o.hr)) : (avgHr(f.g) || town || f.hr);
+  const short = 2 * f.unf > 7, plenty = !short && (f.tdw > 0 || f.bids > 0);
+  if (short || f.quits > 0) { const x = Math.min(v, (v + Rb) / 2); return x > f.hr ? x : f.hr; }
+  if (plenty) { const x = v / 2; return x < f.hr ? Math.max(1, x) : f.hr; }
+  return f.hr;
+}
 // What a 1.0× worker's work is worth to business f an hour, in cents, at today's prices: its output an hour × its price (a
 // builder: what one more worker's work is worth a unit, buildPlans; a bank: its net interest per unit of staff an hour).
 function outVal(f, units) {
@@ -3987,41 +4004,27 @@ function tick() {
     if (f.hireN != null) f.hireN = Math.max(0, f.hireN - f.hired);
   }
   undercutDay();                                                      // people out of work offer to work for less
-  // Hourly rates, once a week (never twice within 7 days), from the job market only. A business short of workers on
-  // HR_SHORT+ days of the week, or that lost a worker to a better job while its sales still cover a raise, raises its
-  // rate by HR_STEP (at least to 80% of what a 1.0x worker's output is worth an hour when short), capped at HR_MAX x the
-  // larger of that and its industry's average. One that turned away HR_PLENTY+ applicants, or got offers from people
-  // asking less, cuts by one step. Losing money is not a reason to cut: a business losing money raises its price (if its
-  // customers bear it), makes less and lays off (see "Pricing"), or closes. Every worker's pay moves with it.
+  // Hourly rates, once a week (never twice within 7 days): each business picks the rate that earns it the most over the
+  // next year (rateChoice, Nathan 2026-12-02, plan item 9-10: pay up to the value of one more worker). Losing money is not a
+  // reason to cut: a business may cut only when the job market lets it (it turned applicants away or got offers from
+  // people asking less); otherwise it holds or raises. A business losing money raises its price (if its customers bear
+  // it), makes less and lays off (see "Pricing"), or closes. Every worker's pay moves with it.
   if (S.day % 7 === 0) {
     const town = avgHr() || 0, crew = S.firms.map(() => []);
     for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
+    const hiringNow = S.firms.filter(f => !f.closed && f.openings > 0 && f.hr > 0);
+    const U = S.cit.filter(c => c.job < 0 && inWorkforce(c)).length, E = S.cit.filter(c => c.job >= 0 && inWorkforce(c)).length;
     for (const f of S.firms) {
       if (f.closed) continue;
       const st = crew[f.id], units = st.reduce((a, c) => a + prodRel(c, f.g), 0);
-      const short = f.unf >= HR_SHORT, plenty = !short && (f.tdw >= HR_PLENTY || f.bids > 0);
-      // What a 1.0× worker's output sells for an hour at today's price (short of workers, it sells all it makes).
-      const val = f.g === BANK ? 0 : IND[f.g].per * f.tech * f.kx * (1 - f.rs) * (f.g === B ? (f.mv ?? S.mkt.bld) : cents(f.price)) / seasoned(f.g) / HOURS_DAY;   // a builder: what one more worker's work is worth a unit (buildPlans)
       const pay7 = st.reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK;
-      let rev7 = 7 * (f.g === B ? f.yEma : f.g === BANK ? (f.bkInc ?? bankNet(f)) : f.revEma);   // its sales, smoothed over about a month
-      if (short) rev7 = Math.max(rev7, val * units * HOURS_WEEK);
+      const rev7 = 7 * (f.g === B ? f.yEma : f.g === BANK ? (f.bkInc ?? bankNet(f)) : f.revEma);   // its sales, smoothed over about a month
       // Losing money: its sales don't cover its pay, loan payments and the wear on its buildings and machines (or it couldn't
       // make its last payroll; that counts until the next payday). Not a reason to cut pay; a builder losing money doesn't hire.
-      const net7 = rev7 - (coPayOf(f) + bizRentOf(f)) * 7 / 30 - (capValB(f) * DEP_B + capValM(f) * DEP_M) * 7 / 365, losing = f.payShort || (st.length > 0 && net7 < pay7);
-      // What its sales pay a 1.0x worker an hour (1 − OWNER_SHARE of them, as under profit sharing): short of workers, of
-      // what a worker's output sells for today; otherwise of its sales over the last month or so; with nobody working and
-      // nothing to sell, its industry's going rate (or the town's). A raise goes at least to 80% of that, at most HR_MAX ×
-      // the larger of it and the industry's rate.
-      const ind = avgHr(f.g), sales = units > 0 && rev7 > 0 ? (1 - OWNER_SHARE) * rev7 / (units * HOURS_WEEK) : 0;
-      const ref = short && val > 0 ? (1 - OWNER_SHARE) * val : units > 0 ? sales : ind || town;
-      let hr = f.hr;
-      const up = short || (f.quits > 0 && f.hr * HR_STEP <= ref);       // losing workers to better jobs: raises only while its sales pay for it
-      if (up) hr = Math.min(HR_MAX * Math.max(ref, ind || 0), Math.max(hr * HR_STEP, 0.8 * ref));
-      else if (plenty) hr /= HR_STEP;                                   // more people want the job than it needs
-      if (up && hr < f.hr) hr = f.hr;                                   // at its ceiling: holds
-      hr = Math.max(1, hr);
+      const net7 = rev7 - (coPayOf(f) + bizRentOf(f)) * 7 / 30 - (capValB(f) * DEP_B + capValM(f) * DEP_M) * 7 / 365;
+      f.losing = f.payShort || (st.length > 0 && net7 < pay7);
+      const hr = rateChoice(f, st, units, hiringNow, U, E, town);
       if (hr !== f.hr && S.day - f.hrDay >= 7) { f.hr = hr; f.hrDay = S.day; }
-      f.losing = losing;
       f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0;
     }
   }
