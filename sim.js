@@ -17,7 +17,7 @@ const IND = [
   { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 20, rd: 0, aB: 0, aM: 0 },   // capWk: a new bank's equity
 ];
 const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
-const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, RICH_DAYS = 180, DRAW = 0.005, INC_DAYS = 28, SAVE_DAYS = 30, CUSHION_DAYS = 120, START_INC = 6600, RELIEF = 50;
+const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, INC_DAYS = 28, SAVE_DAYS = 30, START_INC = 6600, RELIEF = 50;
 // Pricing (see "4. Prices" in tick and priceWeek): one rule for every business that sells to shoppers. It sets the
 // price (and the output and staff to go with it) for the most profit, from its own sales. Once a week (each business on
 // its own weekday) it:
@@ -137,7 +137,7 @@ const RS_MAX = 0.3, RS_START = 0.05, RS_STEP = 0.02, RD_P = 0.5, RD_GAIN_LO = 0.
 // a year, ~78 years on average. Single adults aged FERT_LO-FERT_HI with a home have children: "Birth rate" (a real
 // country's two-parent rate) ÷ REPLACE children each over those 20 years. Children need CHILD_NEED of an adult's goods
 // (classes in full), bought by whoever they live with. N_CIT is the starting population.
-const RET_CUSHION = 30, ADULT = 18, RETIRE = 65, RETIRE_LATE = 70, RETIRE_YEARS = 5, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
+const ADULT = 18, RETIRE = 65, RETIRE_LATE = 70, RETIRE_YEARS = 5, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
   MORT_M = 0.0005, MORT_A = 3.8e-5, MORT_B = 0.09, HOME_SHARE = 0.35, GROWTH0 = 0.0058;
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
@@ -379,6 +379,7 @@ function undercutDay() {
     if (f.hr * disc > (1 - UC_GAIN) * f.hr * worst.disc + 1e-9) continue;   // not cheap enough per unit of output
     layOff(worst, f); f.fired++; S.undercuts = (S.undercuts || 0) + 1;
     crew[f.id] = crew[f.id].filter(w => w !== worst);
+    if (c.run > 0) rehired(c, f.hr * prodRel(c, f.g) * disc * HOURS_WEEK);
     c.job = f.id; c.jobSince = S.day; c.disc = disc; c.offerSince = S.day;
     c.postAt = f.hr * prodRel(c, f.g) * disc * HOURS_WEEK; c.offerAt = offerValue(c, f, c.postAt);
     crew[f.id].push(c); done.add(f.id); swaps.push({ f, hired: c, fired: worst });
@@ -2759,11 +2760,11 @@ function opinion(c, f) {
 const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + momentum(f) + opinion(c, f));
 const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
 const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);   // market value (cents)
-// Savings free to invest: beyond a cash cushion (CUSHION_DAYS of essentials, at least two months
+// Savings free to invest: beyond a cash cushion (their rainy-day fund, at least two months
 // of costs) and, for anyone who doesn't own their home, a down payment on a typical one.
 function investable(c, essDay) {
   if (owes(c) > 0 || c.dead || isMinor(c)) return 0;
-  const keep = Math.max(CUSHION_DAYS * essDay, 60 * essDay + 2 * housingCost(c)) * (1 + depsOf(c));
+  const keep = Math.max(rainyFund(c, essDay), (60 * essDay + 2 * housingCost(c)) * (1 + depsOf(c)));
   const plan = homeStatus(c) === "Owns" || c.bkUntil > S.day ? 0 : Math.round(S.mkt.price * params.downPct / 100) + 30 * essDay;
   return c.cash + Math.min(c.dep, S.firms[c.bk].res) - keep - plan;
 }
@@ -3121,8 +3122,55 @@ function countDeps() {
   S.depN = d;
 }
 const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
-// How much faster extras grow for whoever pays for them: their cash and savings over RICH_DAYS of the household's essentials.
-const richOf = (pay, essDay) => Math.min(RICH_CAP, Math.max(0.5, (pay.cash + pay.dep) / Math.max(1, RICH_DAYS * essDay * (1 + depsOf(pay)))));
+/* ---- Spending vs saving (Nathan 2026-12-02, plan item 5: each person weighs buying today against saving) ----
+   Each payer (whoever buys for a household) chooses a daily spending plan once a day by consumption smoothing at their
+   own bank's savings rate r: everything they can count on, valued today, is spread evenly over the years they expect to
+   live (LIFE_LEFT, from the sim's own death rates):
+   - their money (cash, savings, shares at market value, retirement account), less what is set aside (repairs, a
+     startup goal) and less a rainy-day fund (below);
+   - working: their income after housing and loan payments (the last 28 days; out of work: what people out of work have
+     been hired at lately) until RETIRE (RETIRE_LATE if still working past it), times the chance of having a job (1 − the town's unemployment rate over ~3 years, MEMORY_DAYS); then the
+     pension they have earned so far;
+   - retired: their income after housing (pension, retirement-account draws) for the rest of their life.
+   Rainy-day fund (workers only): the household's daily costs × how long a spell out of work has lasted lately (S.spell).
+   Below it, they can't borrow against future pay: they spend at most their income less what rebuilds the fund by the
+   time they'd expect to lose a job (the town's daily job-loss rate, S.sep). Wants for extras grow with that plan:
+   how many times the plan covers what a person's tastes cost at today's prices (between 0.5 and RICH_CAP). */
+const LIFE_LEFT = (() => { const a = []; for (let age = 0; age <= 120; age++) { let s = 1, e = 0; for (let x = age; x < 140; x++) { const q = 1 - Math.exp(-(MORT_M + MORT_A * Math.exp(MORT_B * (x + 0.5)))); e += s * (1 - q / 2); s *= 1 - q; } a.push(e); } return a; })();
+const SPELL0 = 60, SEP0 = 0.001, U0 = 0.05, MEMORY_DAYS = 3 * 365, MEMORY_HIRES = 200;
+// Someone out of work hired (weekly pay wk): the town's record of how long spells last (~MEMORY_HIRES hires) and what they are hired at lately (~50).
+function rehired(c, wk) { S.spell = (S.spell ?? SPELL0) + (c.run - (S.spell ?? SPELL0)) / MEMORY_HIRES; if (wk > 0) S.rehireWk = S.rehireWk == null ? wk : S.rehireWk + (wk - S.rehireWk) / 50; }
+// The household's rainy-day fund (cents): its daily costs over a typical spell out of work. Retirees and children: none.
+const rainyFund = (p, essDay) => inWorkforce(p) ? Math.round((essDay * (1 + depsOf(p)) + housingCost(p) / 30) * (S.spell ?? SPELL0)) : 0;
+// Cents a day the payer plans to spend (essentials and extras; housing and loan payments are already taken out of income).
+function spendPlan(p, essDay) {
+  const age = ageOf(p), r = Math.max(0.001, (S.firms[p.bk]?.sav || 0) / 100), T = Math.max(1, LIFE_LEFT[Math.max(0, Math.min(120, Math.floor(age)))]);
+  const fixed = (housingCost(p) + bizPayOf(p)) / 30;                  // a day's housing and loan payments
+  const net = Math.max(0, p.inc / INC_DAYS - fixed);                  // a day's income after them, the last 28 days
+  const liq = cashAvail(p) - (p.repFund || 0), goal = p.goal && S.day < p.goal.until ? p.goal.amt : 0;   // (money saved for a startup also backs the rainy-day fund)
+  const B = rainyFund(p, essDay), W = Math.max(0, liq - goal - B) + stocksOf(p) + raValue(p);
+  let pv;
+  if (p.retired || !inWorkforce(p)) pv = W + net * 365 * ann(T, r);
+  else {
+    const Tw = Math.min(T, Math.max(0, (age < RETIRE ? RETIRE : RETIRE_LATE) - age)), e = Math.max(0, 1 - (S.uRate || 0));
+    const y = p.job >= 0 ? net : Math.max(0, (S.rehireWk ?? S.avgWk ?? 0) / 7 - fixed);
+    pv = W + y * 365 * e * ann(Tw, r) + penYear(p) * ann(T - Tw, r) * Math.pow(1 + r, -Tw);
+  }
+  let c = pv / ann(T, r) / 365;
+  if (liq < B) c = Math.min(c, Math.max(0, net - (B - liq) * (S.sep ?? SEP0)));   // building the rainy-day fund: no dipping into it
+  return Math.max(0, Math.floor(c));
+}
+// What a person's tastes cost a day at today's prices, essentials and extras (units a day ≈ want growth ÷ RELIEF).
+function tasteCost(c, techW) {
+  let e = 0, x = 0;
+  for (let g = 0; g < NG; g++) { if (!IND[g].rate) continue; const v = IND[g].rate * c.taste[g] * params.wantMult * techW[g] / RELIEF * cents(indPrice(g)); if (IND[g].kind === "Essential") e += v; else x += v; }
+  return [e, x];
+}
+// How much faster extras grow for whoever pays for them: how many times their plan, per person, covers their extras after essentials.
+function richOf(pay, plan, techW) {
+  const [e, x] = tasteCost(pay, techW);
+  return Math.min(RICH_CAP, Math.max(0.5, x > 0 ? (plan / (1 + depsOf(pay)) - e) / x : 1));
+}
 const mortality = c => (MORT_M + MORT_A * Math.exp(MORT_B * ageOf(c))) / 365;   // chance of dying today
 function childTalent(p, r) {                                             // regresses halfway toward the median of 1
   const z = Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
@@ -3601,11 +3649,15 @@ function tick() {
   // Better technology makes more of a good per worker; people want more of it in proportion (yesterday's industry
   // tech level), so the extra output is bought rather than leaving workers idle. Repairs and homes are tied to the homes.
   const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
+  // Each payer's spending plan for today (see spendPlan), and the town's job-loss record it uses.
+  const plans = new Map(), richs = new Map(), planOf = p => { let v = plans.get(p); if (v == null) { v = spendPlan(p, essDay); plans.set(p, v); } return v; };
+  let wf = 0, idle = 0, lost = 0;
   for (const c of S.live) {
-    if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; } else if (inWorkforce(c)) c.idleDays++;
-    // Children need CHILD_NEED of an adult's goods (classes in full); extras grow with the cash of whoever pays for them.
+    if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; c.run = 0; wf++; }
+    else if (inWorkforce(c)) { c.idleDays++; if (!c.run) lost++; c.run = (c.run || 0) + 1; wf++; idle++; }
+    // Children need CHILD_NEED of an adult's goods (classes in full); extras grow with the spending plan of whoever pays for them.
     const pay = payerOf(c), kid = isMinor(c);
-    const rich = richOf(pay, essDay);
+    let rich = richs.get(pay); if (rich == null) { rich = richOf(pay, planOf(pay), techW); richs.set(pay, rich); }
     for (let g = 0; g < NG; g++) if (IND[g].rate) c.want[g] = Math.min(200, c.want[g] + IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * techW[g] * (kid && g !== EDU ? CHILD_NEED : 1));
     const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
     c.want[REP] = owned ? Math.min(200, c.want[REP] + REPAIR_RATE * owned * P.wantMult) : 0;
@@ -3618,6 +3670,7 @@ function tick() {
     else if (c.cash < keep && c.dep > 0) withdraw(c, Math.round(keep * 1.5) - c.cash);
     if (rng() < P.sick / 100) c.want[H] = Math.min(200, c.want[H] + 80);
   }
+  if (wf) { S.uRate = (S.uRate ?? U0) + (idle / wf - (S.uRate ?? U0)) / MEMORY_DAYS; S.sep = (S.sep ?? SEP0) + (lost / Math.max(1, wf - idle + lost) - (S.sep ?? SEP0)) / MEMORY_DAYS; }   // unemployment and job losses a worker-day, the town's record over ~3 years
   // 2. Production, per business. Unsold stock spoils at its industry's rate: services lose
   //    all unused capacity, durable goods keep. A part-finished unit carries over.
   const effSum = new Array(S.firms.length).fill(0), counts = new Array(S.firms.length).fill(0);
@@ -3648,13 +3701,11 @@ function tick() {
   const gIdx = IND.map((_, g) => g);
   const byInd = IND.map((_, g) => openFirms(g).filter(f => !(f.darkUntil > S.day)));   // a business closed for repairs sells nothing
   const isEss = g => IND[g].kind === "Essential";
-  // Daily budget: average income over the last INC_DAYS days less rent or mortgage (and business-loan) payments, plus a small daily draw on
-  // savings above a cushion of CUSHION_DAYS of essentials (for the household). People live mostly on what
-  // they earn and keep a rainy-day fund instead of spending their savings down; retirees keep a
-  // smaller cushion (RET_CUSHION days) and live off their savings. One budget per payer: a parent's
-  // covers what they buy for their children too. Essentials come out of it first.
+  // Daily budget: the payer's spending plan (spendPlan: consumption smoothing at their savings rate, with a rainy-day
+  // fund), within what they can pay today. One budget per payer: a parent's covers what they buy for their children
+  // too. Essentials come out of it first.
   const budgets = new Map();
-  const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = saving(p) ? Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), Math.floor(GOAL_SPEND * Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30))) : Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), Math.floor(Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30) + Math.max(0, p.cash + p.dep - (p.repFund || 0) - (p.goal && S.day < p.goal.until ? p.goal.amt : 0) - (p.retired ? RET_CUSHION : CUSHION_DAYS) * essDay * (1 + depsOf(p))) * DRAW)); budgets.set(p, b); } return b; };
+  const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), saving(p) ? Math.floor(GOAL_SPEND * Math.max(0, p.inc / INC_DAYS - (housingCost(p) + bizPayOf(p)) / 30)) : planOf(p)); budgets.set(p, b); } return b; };
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
   // counts the turned-away if `count`.
   const buy = (c, pc, g, any, count) => {
@@ -3745,7 +3796,7 @@ function tick() {
   if (S.day % P.payday === 0) {
     const penL = penLiab();
     let aw = 0, an = 0; for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { aw += f.weeklyWage; an++; }
-    const avgWk = an ? aw / an : 0;
+    const avgWk = an ? aw / an : 0; S.avgWk = avgWk;
     for (const f of S.firms) {
       if (f.closed) continue;
       if (f.g === BANK) {                                              // a bank first keeps some of its earnings as equity (staff or not);
@@ -3852,6 +3903,7 @@ function tick() {
     for (const c of apps[f.id]) {
       if (f.hired < f.openings) {
         if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; }
+        if (c.job < 0 && c.run > 0) rehired(c, posted(c, f));
         settleJob(c); c.job = f.id; c.jobSince = S.day; c.offerAt = expected(c, f); c.postAt = posted(c, f); c.offerSince = S.day; f.hired++;
       } else { c.turnedDown++; f.tdw++; }
     }

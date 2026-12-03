@@ -28,9 +28,19 @@ choices; those are settled unless he reopens them.
   matching the start's prices to its money would remove that swing (not done: the starting numbers are Nathan's).
 
 ## People: spending, saving, households
-- **Budget:** pay net of rent, mortgage and loan payments, averaged over the last 28 days, plus 0.5%/day of savings
-  above a cushion; capped by cash + savings. Extras' wants grow with spare cash (very rich up to 20×), so money keeps
-  moving instead of piling up with savers.
+- **Budget: spending vs saving is each payer's own choice** (Nathan 2026-12-02, plan item 5; replaces the 120-day
+  cushion, retirees' 30-day cushion, the 0.5%/day draw and wants scaled by cash over 180 days). Once a day each payer
+  smooths spending at their own bank's savings rate: money (cash, savings, shares, retirement account, less repairs and
+  startup money set aside, less a rainy-day fund) plus expected income after housing and loan payments (until 65, or
+  70 if still working past 65, × the chance of having a job from the town's ~3-year unemployment record; then the
+  pension earned so far; out of work: what people out of work have lately been hired at; retired: their pension and
+  draws) is spread evenly over the years they expect to live (from the sim's own death rates). Rainy-day fund
+  (workers): the household's daily costs × the town's typical spell out of work; below it they spend at most income
+  less what rebuilds it by the next expected job loss (the town's job-loss rate). Extras' wants grow with that plan:
+  how many times it covers, per person, the cost of their tastes after essentials (0.5× to 20×). Share buying keeps
+  its two-month floor but uses the rainy-day fund in place of the 120-day cushion. First try used today's
+  unemployment and a ~50-hire spell record: seed 1 fell into a spiral (fear → less spending → more unemployed, 344
+  days over 20%); a ~3-year memory fixed it in quick.sh.
 - **Essentials first.** Round 1: everyone buys groceries, power and a doctor while wanted, from cash then savings,
   whatever the budget (people with money used to go hungry). Round 2: everything else within the budget.
 - **Demand grows with technology:** each good's want rate × its industry's tech (not repairs), so cheaper goods are
