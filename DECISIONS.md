@@ -296,7 +296,8 @@ choices; those are settled unless he reopens them.
   e^(a − e·z) (prior: a month's wait, e = 8 ± 1) and of a tenancy ending μ (prior a year, unrelated to rent ± 2); each
   home's own lets vs expected scale λ. The home is let λ ÷ (λ + μ) of the time, so the rent earned a day is r·λ ÷ (λ + μ):
   the landlord asks the r that maximizes it, within the asks the record has tried (a month of days at them) one step
-  either side. Re-chosen weekly for an empty home and at renewal for a let one, moving at most "Price change per week".
+  either side. Now used only at renewal for a let home (moving at most "Price change per week"); an empty home's ask
+  starts high and comes down (see "Asks start high and come down").
   The 1.5-repair-visit floor stays. Why these choices: measured against the market rent (the average of the rents they
   set) asks fed on themselves and rents spiralled; measured against a moving anchor of recent lettings, home prices ran
   to zero; with a loose prior on e the fit read "renters barely respond" (everyone asked alike, and renters take the
@@ -316,33 +317,65 @@ choices; those are settled unless he reopens them.
   condo-vs-detached discount for no yard and shared walls; until apartments sell it stays there). Prices are
   read against the market rent (the appraisers' "market conditions" adjustment): with ~6 sales a year, unadjusted prices
   stayed at their day-0 dollars while everything else rose 18×. Day 0's opening prices count as the first sales.
-- **Sellers choose their asking prices** (Nathan, 2026-12-02, plan item 6; the 5% starting markup, 2% weekly cuts, 85%
-  floor and 180-day give-up are gone; `sellerAsk`, `homeSeller`). A record of how fast homes sell at each ask, measured
-  against a year of the landlords' yardstick at the opening price-to-rent ratio (`saleRef`; measured against the
-  comparables' value, sellers' low asks fed back into the value), gives the chance a day of a sale λ(p) (prior 180 days'
-  wait, e = 8 ± 1). Holding costs c a day (wear, less rent coming in); waiting costs interest ρ (their mortgage rate, else
-  their bank's savings rate; a foreclosing bank its mortgage rate plus its scarcity price; a builder its loan rate plus a
-  normal profit). The listing is worth (λp − c) ÷ (λ + ρ); the seller asks the p that maximizes it within the asks tried,
-  re-chosen weekly (at most "Price change per week"). A seller who needs the money (in debt or nearly broke) asks no more
-  than sells within the days their cash lasts. One who isn't pressed delists when keeping it (rent, or the rent they'd
-  ask times the share of time let, less wear, at their ρ) is worth more; a landlord cashing out stays listed. Cashing
-  out (plan item 14; replaces a 0.03% daily chance): on a let home's rent day, when a year of its rent less a year of
-  upkeep earns less on its value than the landlord's savings rate (`holdPays`). Business property uses the same choice against its value (wear of the building less rent; never below a
-  builder's bid for the lot).
-- **Buy vs rent** (Nathan, 2026-12-02, plan item 7; BUY_VS_RENT and HOME_STOCKS are gone). A renter (or someone living
-  with family: the market rent) buys when the full monthly cost of owning is at most their rent: interest on the loan at
-  the bank's offer, the savings interest the down payment gives up, a month of repairs, less the price change they expect
-  (`homeGainExp`: the town's home prices over the last two years, as a yearly rate); principal is saving, not a cost; the
-  sim has no moving costs. The homeless buy whenever a bank lends. Whether income carries the payment is the bank's call
-  (an own "payment fits income after basics" test doubled homelessness in quick runs: many who'd been housed by buying
-  stayed homeless). Their most they'd bid: the price at which owning costs what renting does, within their down payment.
-  A landlord-buyer counts their shares (at the quick-sale price) when the home's rent yield beats the dividends their
-  shares pay.
-- **Renters move when it pays them** (plan item 14; replaces moving for 15% less rent, or for room at up to 1.3× the rent
-  and 35% of income): to a cheaper home with the bedrooms they need when a year of rent saved beats a week of household
-  income (moving costs); out of a home too small, when the extra rent is at most the town's rent per bedroom for the
-  bedrooms they lack less moving costs, within their own budget (`maxRent`: their spending plan's month less household
-  basics). A grown child leaves home on the same budget. 35% of income stays only as the banks' lending limit.
+- **Asks start high and come down** (Nathan, 2026-12-03; replaces plan item 6's single ask chosen from the record and
+  plan item 3's ask for an empty home; `saleStart`, `rentStart`, `cutPlan`, `homeCut`, `rentCut`). Every home put up for
+  sale (resales, builders' new homes, banks' foreclosures, apartments) starts at 2× its comparables' value; every empty
+  home to let (re-lets, a landlord's new home, an owner moving out) at 2× its market rent (never below the rent floor).
+  Each day the owner cuts it by the share it chose (12 speeds, 0.05% to 12% a day) until someone buys or rents. The speed
+  is the one that makes the listing worth most to the owner, from the market's record of how fast homes sell or let at
+  each ask (`hzFit`, kept, now covering the whole range the falling asks pass through), its holding cost a day c (wear,
+  less any rent coming in) and its waiting cost ρ (mortgage rate, else its bank's savings rate; in debt, the debt's rate;
+  a foreclosing bank, its mortgage rate plus how short of money it is; a builder, its loan rate plus a normal profit).
+  Faster cuts sell sooner and cheaper; slower ones get more but wait longer. A landlord counts that the home falls empty
+  again when the tenancy ends (the letting is worth its rent until then plus the next vacancy, solved as a fixed point):
+  counting one tenancy only made every landlord pick the slowest cut, since at a 2% savings rate a month's wait looked
+  free. A seller under pressure (in debt, or cash for under 14 days of essentials) uses the same sum with a deadline: its
+  money runs out in D days, then the bank takes the home and sells it (`forcedWorth`: what the record says a bank's sale
+  fetches at the bank's waiting cost, less the 8% foreclosure costs); no ask cap. (A first try valued the deadline at 80%
+  of the appraisal, more than such sales fetch, so pressed sellers were indifferent and cut slowest.) Re-chosen weekly
+  from where the ask stands; an owner who isn't pressed still delists when keeping it is worth more (`keepWorth`).
+  **Asks are measured against the home's comparables' value** (`saleRef`, was a year of the wage yardstick at the opening
+  price-to-rent ratio): with asks falling until a buyer's own most is reached, the price comes from buyers, so the old
+  worry (sellers' low asks feeding the value) is weak, and the wage yardstick had drifted ~20× from what homes fetch, so
+  falling asks fell outside the record. Rentals keep the wage yardstick (`letRef`). Assumptions: the 2× start (Nathan:
+  "very high"); homes too run down for any buyer (condition ≤ 10) don't count as days on offer in the record. Renewing a
+  sitting tenant's rent and business property's rents and asks are unchanged.
+- **Landlords cashing out** (plan item 14; replaces a 0.03% daily chance): on a let home's rent day, when a year of its
+  rent less a year of upkeep earns less on its value than the landlord's savings rate (`holdPays`); they stay listed.
+  **Business property** keeps plan item 6's single ask (`sellerAsk`: the ask worth most from its record, holding cost the
+  building's wear less rent, never below a builder's bid for the lot).
+- **Choosing a home by one's own taste** (Nathan, 2026-12-03; replaces renters taking "the cheapest empty home with enough
+  bedrooms, else the cheapest" and buyers ranking "enough bedrooms, then empty, then lowest ask ÷ appraised value";
+  `homeTaste`, `tasteOf`, `rentalFor`). Each person values living in a home in money a month: a standard home (a new standard
+  2-bedroom on a lot of average location, no commute) is worth R = the market rent × (their payer's spending plan per
+  person ÷ the town's average)^0.7 (richer households spend more on housing; 0.7 is the usual income elasticity, ~0.5-0.8;
+  the ratio is held within 0.2-5); a home is worth R × (size × quality units)^0.55 × location^0.45 × e^(−κ·wear − 0.15·apartment
+  − 0.5·bedrooms short) less the commute. Assumptions: the weights are the comparables' starting weights (COMP0: the town's
+  tastes, which sales then reveal; using the fitted ones would make tastes chase prices); bedrooms beyond what the household
+  needs count 0.3 as much; each bedroom short costs 0.5 log points; κ = 0.6 × (plan ratio)^0.5 (condition matters more the
+  richer they are); commuting costs 1% of a day's pay per lot of distance to their workplace (about 5 minutes each way in an
+  8-hour day; banks have no lot: the town centre) every day. Renters take the empty home worth most to them less its asking
+  rent; buyers the listing worth most less the monthly cost of owning it at its ask. Bank lending is unchanged: banks
+  price and approve mortgages on the comparables' value (`houseValue` into `mortQ`).
+- **Buy vs rent** (Nathan, 2026-12-02, plan item 7; BUY_VS_RENT and HOME_STOCKS are gone; by taste 2026-12-03). A renter
+  (or someone living with family: as if renting a standard home at the market rent) buys a listed home when its worth to
+  them less the full monthly cost of owning it is at least what they have now (their home's worth to them less its rent):
+  interest on the loan at the bank's offer, the savings interest the down payment gives up, a month of repairs, less the
+  price change they expect (`homeGainExp`: the town's home prices over the last two years, as a yearly rate); principal is
+  saving, not a cost; the sim has no moving costs. For the same home this is the old "owning costs at most the rent". The
+  homeless buy whenever a bank lends. Whether income carries the payment is the bank's call (an own "payment fits income
+  after basics" test doubled homelessness in quick runs). Their most they'd bid: the price at which owning that home is
+  just as good as what they have now, within their down payment. A landlord-buyer counts their shares (at the quick-sale
+  price) when the home's rent yield beats the dividends their shares pay, and picks the best-yielding listing (was the
+  cheapest).
+- **Renters move when it pays them** (plan item 14; by taste 2026-12-03, replacing moving to a cheaper home with the
+  bedrooms they need, or out of a home too small at the town's rent per bedroom): at renewal, when an empty home is worth
+  more to them less its asking rent than theirs less its rent, by more than a year's worth of moving costs (a week of
+  household income), within their own budget (`maxRent`: their spending plan's month less household basics) and cash; the
+  home they then take is held to that budget. A grown child leaves home on the same budget. The homeless rent any home
+  their cash covers (a roof is an essential, like groceries, bought whatever the plan says): holding them to the plan's
+  budget left nearly every homeless family out, since their plans barely cover basics. 35% of income stays only as the
+  banks' lending limit.
 - **Buyers bid** (replaces "+2% per extra bidder, at most 10%", which can't lift prices that come only from sales): each has
   a most they'd pay (a buyer moving in: down payment and a payment within the rent comparison; a landlord: spare cash and
   shares, at most a 7% yield). The top bidder pays what the runner-up would (at least the ask); if they can't close, the next.
