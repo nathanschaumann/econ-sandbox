@@ -91,7 +91,7 @@ const HOURS_WEEK = 40, HR_STEP = 1.05, PAY_RESERVE = 0.5, HR_SHORT = 4, HR_MAX =
 const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
-  RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, ASK_START = 1.05, ASK_CUT = 0.02, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85,
+  RESERVE = 0.1, DTI = 0.35, BUY_VS_RENT = 1.0, INVEST_YIELD = 0.07, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85,
   BUILD_PAYOUT = 0.15,
   PERMIT_DAYS = 365,   // "Building permits" caps the homes builders put up for sale in any PERMIT_DAYS
   GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, WALK_LTV = 1.2, WALK_CHANCE = 0.002, FORE_COST = 0.08;   // debt collection, bankruptcy, walking away
@@ -1367,7 +1367,8 @@ function payOut(c, amt) {                                              // spend 
 function evict(h, counted) {
   if (h.occ >= 0 && h.owed > 0 && h.ownerC >= 0 && h.occ !== h.ownerC) addRentDebt(S.cit[h.occ], S.cit[h.ownerC], h.owed);   // unpaid rent goes with the tenant
   if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = rentTarget(h); }
-function list(h, discount = 1) { if (!h.sale) h.sale = { ask: Math.round(houseValue(h) * ASK_START * discount), since: S.day }; }
+// Listing a home: the seller picks its asking price (homeAsk). why "cash": a landlord cashing out (they keep it listed).
+function list(h, why = "") { if (!h.sale) { h.sale = { ask: 0, since: S.day, why }; const a = homeAsk(h); h.sale.ask = a.ask; } }
 // A sale (or demolition) that doesn't cover the mortgage leaves the rest as the borrower's debt.
 function closeLoan(l, paid) {                                          // paid = cents put toward it from a sale
   const bank = S.firms[l.bk], toBank = Math.min(paid, l.bal);
@@ -1907,8 +1908,21 @@ function vacate(lot) {                                                  // the b
   if (f) syncKb(f);
 }
 // A sale of a business property between owners. Market sales (not forced ones) are comparables: price ÷ replacement cost.
+// The asking price for business property: the same choice as a home seller's (sellerAsk), from how fast business property
+// sells at each ask against its value (S.hz.P). Holding it costs the building's wear less any rent coming in; waiting costs
+// the owner's savings rate (a business: its loan rate); an owner in debt needs the money within the days their cash lasts.
+// Never below what a builder pays for the lot (convertLot: the owner's other way out).
+function propAsk(lot) {
+  const P = S.lots[lot].biz, o = propOwner(P), V = Math.max(1, propVal(lot)), essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  const c = DEP_B * P.u * S.mkt.bld / 365 - (P.occ >= 0 && P.of !== P.occ ? P.rent / 30 : 0);
+  const rho = (P.of >= 0 ? bizRate(o.g) : S.firms[o.bk].sav) / 36500, D = P.oc >= 0 && owes(o) > 0 ? Math.max(7, (o.cash + o.dep) / essDay) : 0;
+  const a = sellerAsk(S.hz.P, V, Math.max(1e-6, rho), c, D);
+  return Math.max(Math.round(lotValue(lot)), Math.round(V * Math.exp(a.z)), 1);
+}
+const listProp = lot => { const P = S.lots[lot].biz; if (!P.sale) { P.sale = { ask: 0, since: S.day }; P.sale.ask = propAsk(lot); } };
 function sellProp(lot, price, buyer, forced = false) {
   const P = S.lots[lot].biz, seller = propOwner(P);
+  if (P.sale && P.sale.ask > 0) hzHit(S.hz.P, Math.log(P.sale.ask / Math.max(1, propVal(lot))));   // a sale at this ask (sellers' record)
   if (buyer.g != null) fPay(buyer, price); else if (!payOut(buyer, price)) throw new Error("property buyer short");
   seller.cash += price;
   if (P.oc >= 0 && owes(seller) > 0) collect(seller, price);
@@ -1998,7 +2012,7 @@ function bizRaze(i) {
 // investors buying, and businesses with no space looking for some.
 function bizPropDay(essDay) {
   const idx = bizLotIdx(), pw = params.priceWeek / 100;
-  hzFit(S.hz.B); tenFade(S.ten.B);                                        // owners' letting record (see hzFit)
+  hzFit(S.hz.B); hzFit(S.hz.P); tenFade(S.ten.B);                                        // owners' letting record (see hzFit)
   for (const i of idx) {
     const P = S.lots[i].biz, isLet = P.occ >= 0 && P.of !== P.occ;
     if (P.wasLet && !isLet) S.ten.B.n++;
@@ -2022,15 +2036,16 @@ function bizPropDay(essDay) {
   for (const i of idx) {
     const P = S.lots[i].biz;
     if (P.occ >= 0) {                                                    // an owner in debt sells (with the tenant in it)
-      if (P.oc >= 0 && !P.sale && owes(S.cit[P.oc]) > 0) P.sale = { ask: Math.round(propVal(i) * ASK_START), since: S.day };
+      if (P.oc >= 0 && !P.sale && owes(S.cit[P.oc]) > 0) listProp(i);
     } else {
       const age = S.day - P.vac;
       if (age > 0 && age % 7 === 0) P.rentAsk = Math.max(1, stepTo(P.rentAsk, bizRentTarget(i), pw));   // weekly: toward what it would choose now
-      if (!P.sale && age >= BIZ_LIST) P.sale = { ask: Math.round(propVal(i) * ASK_START), since: S.day };
+      if (!P.sale && age >= BIZ_LIST) listProp(i);
       // Empty long enough (a bare lot: a month), the owner sells it to a builder at the builders' bid: homes pay more than nobody.
       if (age >= (P.u < BIZ_EMPTY_U ? 30 : BIZ_CONVERT) && convertLot(i)) continue;
     }
-    if (P.sale && S.day > P.sale.since && (S.day - P.sale.since) % 7 === 0) P.sale.ask = Math.max(Math.round(lotValue(i)), Math.round(P.sale.ask * (1 - ASK_CUT)));
+    if (P.sale) hzSee(S.hz.P, Math.log(P.sale.ask / Math.max(1, propVal(i))));   // a day listed at this ask
+    if (P.sale && S.day > P.sale.since && (S.day - P.sale.since) % 7 === 0) P.sale.ask = Math.max(Math.round(lotValue(i)), stepTo(P.sale.ask, propAsk(i), pw));   // weekly: toward what it would choose now
   }
   // Investors: a citizen with the price plus two months of costs to spare (richest first), else a business with three times
   // the price in free cash, buys a listed building when a year of its market rent is INVEST_YIELD of the price or more.
@@ -2075,6 +2090,7 @@ function tenureDay0(seed, heads) {
 }
 function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's offer for the new mortgage (if loanAmt > 0; see bestOffer)
   const buyer = S.cit[buyerCi], lender = o && o.b;
+  if (h.sale && h.sale.ask > 0) hzHit(S.hz.S, Math.log(h.sale.ask / houseValue(h)));   // a sale at this ask (sellers' record)
   if (loanAmt > 0) { lender.res -= loanAmt; buyer.cash += loanAmt; }
   if (!payOut(buyer, price)) throw new Error("buyer short");
   // Seller: a builder books it as a sale; otherwise any mortgage is paid off first.
@@ -2305,6 +2321,41 @@ const rentRef = h => S.mkt.rent * rentF(h);                             // a hom
 const ownLet = h => h.lk ? (h.lk.d + 1) / (h.lk.L + 1) : 1;
 const rentTarget = h => Math.max(rentFloor(), Math.round(askFor(S.hz.R, rentRef(h), tenLen(S.ten.R, 365), ownLet(h))));
 const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (1 + k), target)));   // at most k of the way a step
+// A seller's asking price (Nathan, 2026-12-02, plan item 6: no starting markup, weekly 2% cuts, 85% floor or 180-day
+// give-up). Listed at price p, a sale comes at λ(p) a day (its market's record, hzFit), and until then the seller pays c a
+// day to hold it (wear on the home, less any rent coming in) and gives up interest at ρ a day on the money (their mortgage
+// rate, else their bank's savings rate; a bank, its mortgage rate plus how short of money it is; a builder, its loan rate
+// plus a normal profit). What the listing is worth: W(p) = (λ(p)·p − c) ÷ (λ(p) + ρ); the seller asks the p that makes it
+// largest. A seller who needs the money (in debt, or their cash and savings last D days) asks no more than sells within D
+// on average. Returns { z: log(ask ÷ ref), w: W }.
+function sellerAsk(H, ref, rho, c, D = 0) {
+  const zD = D > 0 ? (H.a + Math.log(D)) / H.e : Infinity, zHi = HZ_LO + (HZ_N - 1) * HZ_STEP;
+  let best = -Infinity, bz = HZ_LO;
+  for (let z = HZ_LO; z <= zHi + 1e-9; z += 0.02) {
+    if (z > zD && z > HZ_LO) break;
+    const l = hzRate(H, z), w = (l * ref * Math.exp(z) - c) / (l + rho);
+    if (w > best) { best = w; bz = z; }
+  }
+  return { z: bz, w: best };
+}
+const homeWear = h => houseValue(h) - valueAt(h, h.cond - DECAY);       // value a day of wear takes off it (cents)
+// Who is selling home h and what waiting costs them. pressed: they need the money (the sale won't be a comparable).
+function homeSeller(h) {
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), o = h.ownerC >= 0 ? S.cit[h.ownerC] : null;
+  const rentIn = o && h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 30 : 0, c = homeWear(h) - rentIn;
+  if (h.fore && h.loan != null) { const b = S.firms[S.loans[h.loan].bk]; return { rho: (S.rate + (b.lam || 0)) / 36500, c, D: 0, pressed: true, forced: true }; }
+  if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; return { rho: (f.g === BANK ? S.rate + (f.lam || 0) : buildRate() * 100) / 36500, c, D: 0, pressed: !!h.fore, forced: true }; }
+  const l = h.loan != null ? S.loans[h.loan] : null, rho = (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500;
+  const pressed = owes(o) > 0 || o.cash + o.dep < 14 * essDay;
+  return { rho: Math.max(1e-6, rho), c, D: pressed ? Math.max(7, (o.cash + o.dep) / essDay) : 0, pressed, forced: false, o };
+}
+function homeAsk(h) { const s = homeSeller(h), a = sellerAsk(S.hz.S, houseValue(h), s.rho, s.c, s.D); return { ask: Math.max(1, Math.round(houseValue(h) * Math.exp(a.z))), w: a.w, s }; }
+// What keeping it is worth to an owner who isn't pressed: the rent it brings (or would: the rent they'd choose and the share
+// of the time it would be let at it; their own home, its market rent) less wear, for as long as they'd hold it, at their ρ.
+function keepWorth(h, s) {
+  const e = Math.max(1.05, S.hz.R.e), r = h.occ === h.ownerC ? rentRef(h) : h.occ >= 0 ? h.rent : rentTarget(h) * (e - 1) / e;
+  return (r / 30 - homeWear(h)) / s.rho;
+}
 function housingDay(essDay) {
   const P = params, live = liveHouses(), rng = S.rng;
   const monthlyInc = c => c.inc / INC_DAYS * 30;
@@ -2390,7 +2441,7 @@ function housingDay(essDay) {
     } else if (++l.missed >= 3 && !h) { closeLoan(l, 0); S.mr.def++; }   // nothing built to take yet: what's owed becomes their debt
     else if (l.missed >= 3 && !h.fore) {
       h.fore = true; S.foreclosures++; S.mr.def++; if (h.occ === l.ci) evict(h, true);
-      h.sale = { ask: Math.round(houseValue(h) * 0.95), since: S.day };
+      h.sale = null; list(h);
     }
   }
   // 5. Savings interest, monthly, at each saver's bank's rate, out of what that bank has earned.
@@ -2410,18 +2461,20 @@ function housingDay(essDay) {
     if (owes(o) > 0 && h.id !== o.home) list(h);                      // in debt: homes they don't live in are sold to pay it
     else if (h.occ < 0 && S.day - h.vacantSince >= LIST_VACANT_DAYS) list(h);
     else if (o.cash + o.dep < 14 * essDay && h.occ !== h.ownerC) list(h);
-    else if (h.occ >= 0 && h.occ !== h.ownerC && rng() < SELL_CHANCE) list(h);
+    else if (h.occ >= 0 && h.occ !== h.ownerC && rng() < SELL_CHANCE) list(h, "cash");
   }
   for (const c of S.cit) if (c.home >= 0 && c.cash + c.dep < 7 * essDay) {   // broke owner-occupier sells and rents
-    const h = S.houses[c.home]; if (h.ownerC === c.id - 1 && !h.sale && homesOf(c).length === 1) list(h, 0.97);
+    const h = S.houses[c.home]; if (h.ownerC === c.id - 1 && !h.sale && homesOf(c).length === 1) list(h);
   }
-  // Asking prices come down 2% for every week unsold; empty rentals' asks drop a third of the price step a week.
+  // Weekly, each seller re-chooses its asking price (homeAsk, moving at most "Price change per week"); one who isn't pressed
+  // takes it off the market when keeping it is worth more than the listing (keepWorth). Empty rentals' asks likewise.
   for (const h of liveHouses()) {
+    if (h.sale) hzSee(S.hz.S, Math.log(h.sale.ask / houseValue(h)));    // a day listed at this ask (sellers' record)
     if (h.sale && S.day > h.sale.since && (S.day - h.sale.since) % 7 === 0) {
-      const pressed = h.fore || (h.ownerC >= 0 && (owes(S.cit[h.ownerC]) > 0 || S.cit[h.ownerC].cash + S.cit[h.ownerC].dep < 14 * essDay)), forced = h.ownerF >= 0 || pressed;
-      if (pressed) h.sale.pressed = true;                                // an owner selling under pressure: the sale won't be a comparable
-      if (forced || h.sale.ask * (1 - ASK_CUT) >= 0.85 * houseValue(h)) h.sale.ask = Math.round(h.sale.ask * (1 - ASK_CUT));
-      else if (S.day - h.sale.since > 180) h.sale = null;   // gave up selling
+      const a = homeAsk(h);
+      if (a.s.pressed) h.sale.pressed = true;                            // an owner selling under pressure: the sale won't be a comparable
+      if (!a.s.forced && !a.s.pressed && h.sale.why !== "cash" && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it
+      else h.sale.ask = Math.max(1, stepTo(h.sale.ask, a.ask, P.priceWeek / 100));
     }
     if (h.occ < 0 && h.ownerC >= 0 && S.day > h.vacantSince && (S.day - h.vacantSince) % 7 === 0) h.rentAsk = Math.max(rentFloor(), stepTo(h.rentAsk, rentTarget(h), P.priceWeek / 100));   // weekly: toward what it would choose now
   }

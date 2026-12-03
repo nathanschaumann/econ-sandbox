@@ -208,6 +208,17 @@ choices; those are settled unless he reopens them.
   β, γ, κ are refitted daily on two years of sales, held near 0.55 / 0.45 / 0.6 until the sales say otherwise. Prices are
   read against the market rent (the appraisers' "market conditions" adjustment): with ~6 sales a year, unadjusted prices
   stayed at their day-0 dollars while everything else rose 18×. Day 0's opening prices count as the first sales.
+- **Sellers choose their asking prices** (Nathan, 2026-12-02, plan item 6; the 5% starting markup, 2% weekly cuts, 85%
+  floor and 180-day give-up are gone). A record of how fast homes sell at each ask relative to their value (prior: 180 days'
+  wait at value, e = 8 ± 4) gives the chance a day of a sale, λ(p). Holding costs c a day (wear, less rent coming in) and
+  waiting costs interest ρ (their mortgage rate, else their bank's savings rate; a foreclosing bank its mortgage rate plus
+  its scarcity price; a builder its loan rate plus a normal profit). The listing is worth (λp − c) ÷ (λ + ρ); the seller
+  asks the p that maximizes it, re-chosen weekly (moving at most "Price change per week"). A seller who needs the money (in
+  debt or nearly broke) asks no more than sells, on average, within the days their cash lasts. One who isn't pressed takes
+  the home off the market when keeping it (its rent, or the rent they'd choose times the share of time let, less wear, at
+  their ρ) is worth more; a landlord cashing out (the random listing) stays listed. Business property uses the same choice
+  (its own record; wear of the building less rent; never below what a builder pays for the lot). Seed 1: sales barely
+  respond to the ask (e ≈ 1) and ~45 homes sit listed: buyers, not asks, are short.
 - **Buyers bid** (replaces "+2% per extra bidder, at most 10%", which can't lift prices that come only from sales): each has
   a most they'd pay (a buyer moving in: down payment and a payment within the rent comparison; a landlord: spare cash and
   shares, at most a 7% yield). The top bidder pays what the runner-up would (at least the ask); if they can't close, the next.
