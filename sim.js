@@ -276,7 +276,7 @@ function makeState(seed, rng, cit, total, mkt) {
     houses: [], loans: [], mkt, sales: 0, built: 0, demolished: 0, foreclosures: 0, evictions: 0, bankruptcies: 0, walkaways: 0,
     hist: { bkRate: {}, bkSav: {}, ibRate: [], price: IND.map(() => []), workers: IND.map(() => []), wage: IND.map(() => []),
             citCash: [], firmCash: [], save: [], flowInc: [], flowOut: [], spend: [], vel: [], gini: [], unemp: [], tenure: [], firms: [], rent: [], ratio: [], own: [], homeless: [], deps: [], vault: [],
-            index: [], trades: [], vol: [], homesVal: [], bld: [], bizVal: [], netWorth: [], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
+            index: [], trades: [], vol: [], homesVal: [], bld: [], bizVal: [], netWorth: [], nwParts: [[], [], [], [], [], []], cpi: [], bigmac: [], bmPay: [], bmHead: [], rate: [], bizRate: [], bkCum: [], giniInc: [], top10: [], tech: IND.map(() => []), btCum: [], rsAvg: [], wbLow5: [], wbPoor5: [],
             pop: [], birthCum: [], deathCum: [], ag0: [], ag18: [], ag40: [], ag65: [], heads: [], medAge: [], capB: [], capM: [], invCum: [],
             raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [],
             gdp: [], gdpReal: [], gdpParts: { cons: [], rep: [], rent: [], imp: [], home: [], bizB: [], mach: [] } },
@@ -4368,6 +4368,11 @@ function recordHistory() {
   h.homesVal.push(liveHouses().reduce((a, x) => a + houseValue(x), 0)); h.bld.push(S.mkt.bld / 100);   // the going construction quote, dollars a unit
   h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
   h.netWorth.push(S.cit.reduce((a, c) => a + (c.trust ? 0 : netWorth(c)), 0));   // all citizens' market-value net worth, in cents
+  { const p = [0, 0, 0, 0, 0, 0];   // its pieces, which add up to it exactly: homes and empty lots, business buildings, shares, retirement accounts, cash + savings + rent owed to them, minus debts
+    for (const c of S.cit) { if (c.trust) continue;
+      p[0] += homeValue(c); p[1] += propsOfC(c); p[2] += shareValue(c); p[3] += c.ra * navMkt(); p[4] += c.cash + c.dep + c.rentClaim;
+      p[5] -= loanOf(c) + bizLoanOf(c) + c.debt + c.rentDebt; }
+    p.forEach((v, k) => h.nwParts[k].push(v)); }
   // Retirement savings: personal accounts and employer pension funds at market value; businesses offering a pension and
   // the share of workers at one; what retirees got today from pensions, their accounts and everything else (dividends,
   // rent, interest), per retiree, kept as running totals so the chart can show the past year's.

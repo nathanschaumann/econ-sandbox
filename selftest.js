@@ -490,9 +490,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.valueEnd = { homes$M: +(H.homesVal.at(-1) / 1e8).toFixed(1), biz$M: +(H.bizVal.at(-1) / 1e8).toFixed(1) };
     out.chartH = { list: hts };
     out.netWorthSeries = H.netWorth.length === n && H.netWorth.every(Number.isFinite) && H.netWorth.at(-1) === S.cit.reduce((a, c) => a + (c.trust ? 0 : netWorth(c)), 0);
-    out.netWorthChart = (() => { drawWorth(); const g = worthGeom, w = cvWorth.getBoundingClientRect().width, c2 = cvWorth.getContext("2d"); c2.font = FONT;
-      const lw = [["Homes"], ["Businesses"], ["Citizens' net worth"]].reduce((t, [nm]) => t + 18 + c2.measureText(nm).width + 14, 0);
-      return !!g && g.nv.length === n && Math.abs(g.nv.at(-1) * 100 - H.netWorth.at(-1)) < 1 && g.area.x0 + lw < w; })();
+    out.netWorthChart = (() => { drawWorth(); const g = worthGeom;   // the pieces add up to net worth every day; the legend fits in two rows
+      return !!g && g.nv.length === n && H.netWorth.every((v, i) => Math.abs(H.nwParts.reduce((t, a) => t + a[i], 0) - v) <= 1) && g.rows <= 1; })();
     out.netWorthEnd$M = +(H.netWorth.at(-1) / 1e8).toFixed(1); }
   // New Businesses columns: headers and cells not clipped.
   { setTab("ind"); tInd.renderHead(); tInd.renderBody(); const bad = [];

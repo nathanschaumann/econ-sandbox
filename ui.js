@@ -398,39 +398,50 @@ function disUI() {                                                     // the Ma
 /* ---- What homes and businesses are worth: two lines, total market value ---- */
 const cvWorth = document.getElementById("cvWorth");
 let worthGeom = null;
+// Citizens' net worth and the pieces that make it up: stacked areas above zero, debts below, net worth as a line.
+const WORTH_PARTS = [["Homes and empty lots", "#2a78d6"], ["Business buildings", "#8b5cc4"], ["Shares", "#eb6834"], ["Retirement accounts", "#d4a017"], ["Cash, savings, rent owed to them", "#1a9e77"], ["Debts", "#c0392b"]];
 function drawWorth() {
   const { ctx, w, h } = prep(cvWorth);
-  const hs = S.hist, hv = hs.homesVal.map(v => v / 100), bv = hs.bizVal.map(v => v / 100), nv = hs.netWorth.map(v => v / 100), len = hv.length, [i0, i1] = rangeIdx(len);
-  const area = { x0: 44, x1: w - 52, y0: 20, y1: h - 16 };
-  let mx = 1; for (let i = i0; i <= i1; i++) mx = Math.max(mx, hv[i], bv[i], nv[i]);
-  const py = yAxis(ctx, area, 0, mx * 1.05, shortUSD, 3);
+  const hs = S.hist, P = hs.nwParts.map(a => a.map(v => v / 100)), nv = hs.netWorth.map(v => v / 100), len = nv.length, [i0, i1] = rangeIdx(len);
+  const items = WORTH_PARTS.concat([["Net worth", COL.text]]), gap = 14, sw = 14, place = []; ctx.font = FONT;
+  { let x = 44, row = 0; for (const [n] of items) { const tw = ctx.measureText(n).width; if (x > 44 && x + sw + 4 + tw > w - 4) { row++; x = 44; } place.push([x, 6 + row * 13, tw]); x += sw + 4 + tw + gap; } }
+  const rows = place.at(-1)[1] / 13 + 0.5 | 0;
+  const area = { x0: 44, x1: w - 52, y0: 20 + 13 * rows, y1: h - 16 };
+  const top = i => P[0][i] + P[1][i] + P[2][i] + P[3][i] + P[4][i];
+  let mx = 1, mn = 0; for (let i = i0; i <= i1; i++) { mx = Math.max(mx, top(i), nv[i]); mn = Math.min(mn, P[5][i]); }
+  const py = yAxis(ctx, area, mn * 1.05, mx * 1.05, shortUSD, 3);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  const step = Math.max(1, Math.floor((i1 - i0) / (area.x1 - area.x0)));   // about one point per pixel
+  const idx = []; for (let i = i0; i <= i1; i += step) idx.push(i); if (idx.at(-1) !== i1) idx.push(i1);
+  const band = (lo, hi, col) => { ctx.fillStyle = col; ctx.globalAlpha = 0.8; ctx.beginPath();
+    idx.forEach((i, k) => { const y = py(hi(i)); k ? ctx.lineTo(px(i), y) : ctx.moveTo(px(i), y); });
+    for (let k = idx.length - 1; k >= 0; k--) ctx.lineTo(px(idx[k]), py(lo(idx[k])));
+    ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; };
+  let below = () => 0;
+  for (let k = 0; k < 5; k++) { const lo = below, hi = i => lo(i) + P[k][i]; band(lo, hi, WORTH_PARTS[k][1]); below = hi; }
+  band(i => P[5][i], () => 0, WORTH_PARTS[5][1]);
+  { const y = Math.round(py(0)) + .5; ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); }
   disMarks(ctx, area, px, i0, i1);
-  line(ctx, nv, i0, i1, px, py, COL.s3); line(ctx, bv, i0, i1, px, py, COL.s2); line(ctx, hv, i0, i1, px, py, COL.s1);
-  { const items = [["Homes", COL.s1], ["Businesses", COL.s2], ["Citizens' net worth", COL.s3]], gap = 14, sw = 14;   // legend row along the top
-    const tw = items.reduce((t, [n]) => t + sw + 4 + ctx.measureText(n).width, 0) + gap * (items.length - 1);
-    let x = area.x0; ctx.textAlign = "left";
-    for (const [n, c] of items) { ctx.fillStyle = c; ctx.fillRect(x, 6, sw, 3); x += sw + 4; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + gap; } }
-  const labs = [[hv[i1], py(hv[i1])], [bv[i1], py(bv[i1])], [nv[i1], py(nv[i1])]].sort((a, b) => a[1] - b[1]);
-  for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 13) labs[k][1] = labs[k - 1][1] + 13;
-  ctx.textAlign = "left"; ctx.fillStyle = COL.text;
-  for (const [v, y] of labs) ctx.fillText(shortUSD(v), area.x1 + 6, Math.min(y, area.y1 + 4));
+  line(ctx, nv, i0, i1, px, py, COL.text, 2);
+  ctx.textAlign = "left";
+  items.forEach(([n, c], k) => { const [x, y] = place[k]; ctx.fillStyle = c; ctx.fillRect(x, y - 3, sw, k === items.length - 1 ? 2 : 8); ctx.fillStyle = COL.muted; ctx.fillText(n, x + sw + 4, y + 1); });
+  ctx.fillStyle = COL.text; ctx.fillText(shortUSD(nv[i1]), area.x1 + 6, Math.min(py(nv[i1]), area.y1 + 4));
   const d = ui.hoverWorth;
   if (d != null && d >= i0 && d <= i1) {
     const hx = Math.round(px(d)) + .5;
     ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
-    for (const [arr, col] of [[hv, COL.s1], [bv, COL.s2], [nv, COL.s3]]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(arr[d]), 4, 0, 7); ctx.fill(); }
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(nv[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = COL.text; ctx.beginPath(); ctx.arc(hx, py(nv[d]), 4, 0, 7); ctx.fill();
   }
-  worthGeom = { area, i0, i1, hv, bv, nv };
+  worthGeom = { area, i0, i1, P, nv, rows };
 }
 cvWorth.addEventListener("mousemove", e => {
   if (!worthGeom) return;
   const r = cvWorth.getBoundingClientRect(), a = worthGeom.area;
   const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
   const d = Math.round(worthGeom.i0 + f * (worthGeom.i1 - worthGeom.i0)); ui.hoverWorth = d;
-  showChartTip(`Day ${d}<br><span class="sw" style="background:${COL.s1}"></span>Homes ${fmtUSD(worthGeom.hv[d])}<br><span class="sw" style="background:${COL.s2}"></span>Businesses ${fmtUSD(worthGeom.bv[d])}<br><span class="sw" style="background:${COL.s3}"></span>Citizens' net worth ${fmtUSD(worthGeom.nv[d])}`, e.clientX, e.clientY);
+  showChartTip(`Day ${d}` + WORTH_PARTS.map(([n, c], k) => `<br><span class="sw" style="background:${c}"></span>${n} ${fmtUSD(worthGeom.P[k][d], 0)}`).join("") + `<br><b>Citizens' net worth ${fmtUSD(worthGeom.nv[d], 0)}</b>`, e.clientX, e.clientY);
   drawWorth();
 });
 cvWorth.addEventListener("mouseleave", () => { ui.hoverWorth = null; hideChartTip(); drawWorth(); });
