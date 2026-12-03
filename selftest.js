@@ -476,9 +476,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.miniChartsDrawn = MINIS.map(m => [m.id, ink(m.cv) > 200 && m.geom != null]).filter(x => !x[1]).map(x => x[0]);
     out.miniTitlesFit = MINIS.filter(m => !one(m.cv.closest(".sec").querySelector(".sec-h b"))).map(m => m.id);
     out.miniLegendFits = MINIS.filter(m => { const h = m.cv.closest(".sec").querySelector(".sec-h"); return h.scrollWidth > h.clientWidth + 1 || h.getClientRects().length !== 1 || h.offsetHeight > 24; }).map(m => m.id);
-    out.miniEndLabelsFit = MINIS.every(m => { const c2 = m.cv.getContext("2d"); c2.font = FONT; const wd = Math.max(...m.series.map(x => { const v = x.d()[n - 1]; return v == null ? 0 : c2.measureText(m.fmt(v)).width; })); return m.geom && m.geom.area.x1 + 6 + wd <= m.cv.getBoundingClientRect().width; });
+    out.miniEndLabelsFit = MINIS.filter(m => !m.custom).every(m => {   // (the age pyramid has no end labels)
+ const c2 = m.cv.getContext("2d"); c2.font = FONT; const wd = Math.max(...m.series.map(x => { const v = x.d()[n - 1]; return v == null ? 0 : c2.measureText(m.fmt(v)).width; })); return m.geom && m.geom.area.x1 + 6 + wd <= m.cv.getBoundingClientRect().width; });
     out.miniTipsMoved = MINIS.every(m => m.cv.closest(".sec").querySelector(".sec-h b").dataset.tip.length > 20);
-    out.miniEnd = MINIS.map(m => m.id + "=" + m.series.map(x => { const v = x.d()[n - 1]; return v == null ? "-" : +v.toFixed(2); }).join("/")).join(" ");
+    out.miniEnd = MINIS.filter(m => !m.custom).map(m => m.id + "=" + m.series.map(x => { const v = x.d()[n - 1]; return v == null ? "-" : +v.toFixed(2); }).join("/")).join(" ");
     out.miniHeightsOk = MINIS.every(m => m.cv.parentElement.getBoundingClientRect().height >= 150);
     const hts = [...document.querySelectorAll("#mid-card .cv-wrap")].map(e => Math.round(e.getBoundingClientRect().height));
     out.chartHeightsOk = hts.every(v => v >= 150);

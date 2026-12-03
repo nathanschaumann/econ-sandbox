@@ -31,10 +31,12 @@ choices; those are settled unless he reopens them.
 - **Budget: spending vs saving is each payer's own choice** (Nathan 2026-12-02, plan item 5; replaces the 120-day
   cushion, retirees' 30-day cushion, the 0.5%/day draw and wants scaled by cash over 180 days). Once a day each payer
   smooths spending at their own bank's savings rate: money (cash, savings, shares, retirement account, less repairs and
-  startup money set aside, less a rainy-day fund) plus expected income after housing and loan payments (until 65, or
-  70 if still working past 65, × the chance of having a job from the town's ~3-year unemployment record; then the
-  pension earned so far; out of work: what people out of work have lately been hired at; retired: their pension and
-  draws) is spread evenly over the years they expect to live (from the sim's own death rates). Rainy-day fund
+  startup money set aside, less a rainy-day fund) plus expected income (pay falling with age as output does, × the chance
+  of having a job from the town's ~3-year unemployment record, less housing and loan payments) until their own planned
+  retirement age, then their pension (earned so far plus what their current plan adds by then) less housing; out of
+  work: what people out of work have lately been hired at; retired: pension and draws less housing) is spread evenly
+  over the years they expect to live (from the sim's own death rates). Saving for retirement (2026-12-03): if that would
+  leave less at the planned age than passes the retirement test, they spend at most what leaves it. Rainy-day fund
   (workers): the household's daily costs × the town's typical spell out of work; below it they spend at most income
   less what rebuilds it by the next expected job loss (the town's job-loss rate). Extras' wants grow with that plan:
   how many times it covers, per person, the cost of their tastes after essentials (0.5× to 20×). Share buying keeps
@@ -55,16 +57,18 @@ choices; those are settled unless he reopens them.
   daily chance birthRate ÷ 2.1 ÷ (20 × 365). Deaths: Gompertz, life expectancy ≈ 78. The dead stay in `S.cit`
   (`dead: true`); `S.live` is the living. Whoever someone lives with pays for minors and jobless adults. Family takes in
   the homeless and broke retirees.
-- **Retirement is each person's choice** (Nathan 2026-12-02, plan item 13; replaces retiring at 65 with 5 years of costs
-  saved, else 70). Output, and so pay, falls 1.5% a year from 50 (at least 30% of it). From 60, once a year on their
-  birthday, a worker weighs another year of work against a year of free time (`retireChoice`): resources = money +
-  pensions earned (paid from 65, once retired), spread over their expected remaining life from the sim's death rates;
-  work adds the year's pay and, at a pension employer, another year of it, valued with log utility (A × ln(R1/R0)). Free
-  time is worth the new setting "Retired year is worth" (a year of retirement is worth X% of a year's pay) × a year of their full pay, as money at the margin of what
-  they'd spend a year. Default 80%: the well-off then retire when age has cut their output below 80% of their best, about
-  63-64, near the US average; the less well-off later. They retire only if their money and pensions cover their
-  household's essentials (what their wants for them cost) and housing for every year they expect to live. The starting
-  town's 65+ start retired.
+- **Retirement is each person's choice, planned and saved for** (Nathan 2026-12-02, plan item 13; reworked 2026-12-03
+  after only 62 retirements in 16 × 20 years). Output, and so pay, falls 1.5% a year from 50 (at least 30% of it;
+  unchanged). Each working adult holds a planned retirement age (`retPlanAge`, re-planned every birthday): the first age
+  at which a year of free time, worth the setting "Retired year is worth" × a year of their full pay, beats that year's
+  pay at their aged output plus, at a pension employer, the pension that year adds. Both are money in the same year and
+  spending is smoothed over life, so a dollar is worth the same either way: compared in dollars (the earlier log-utility
+  `retireChoice` is gone). Default 80%: 63 without a pension, ~72 with one. The spending plan saves toward that date
+  (see Budget). At the planned age (`retireDue`) they retire if money + pensions earned cover a year of the household's
+  essentials and housing for each year they expect to live (essentials now at what the household actually spent on them
+  over ~a year, `c.essY`; full want cost was ~40% above it); if not, the plan moves a year later and the plan saves
+  harder. No age floor (was 60). The starting town's 65+ start retired. "Plans to retire at" shows in People and the
+  person's details.
 - **Estates:** business loans, then debts, from cash and savings, then shares; the rest written off like a
   bankruptcy. Heirs: children, else parent, else siblings, else all adults. Homes pass with their mortgages.
 
@@ -576,11 +580,44 @@ failing bank's cash too (a failing bank's cash goes to its equity first).
 A first full run before the startup-record fix (a negative record × a negative estimate made a loss look like a profit,
 so founders opened businesses expected to lose money): founder-loan defaults 0.88 per loan-year, CPI 22,600 in year 10.
 
+**Planned retirement (2026-12-03, 16 seeds × 20 years):**
+
+| Measure | Items 12-14 | Planned retirement |
+|---|---|---|
+| Collapses | 4 | 6 (seeds 2, 6, 8, 13, 14, 16: 233-768 days over 20%) |
+| Unemployment | 5.38% | 6.67% |
+| Homeless (year 20) | 39.6 (55.2) | 41.9 (49.6) |
+| Homeowners (year 20) | 33% (18%) | 32% (19%) |
+| Homes built a year (rebuilds) / home sales a year | 2.48 (0.97) / 16.4 | 2.48 (0.90) / 16.8 |
+| Real GDP per person, year 20 | $7,237 | $8,300 |
+| Company-loan defaults per loan-year | 0.418 (founder loans 0.541) | 0.404 (founder loans 0.511) |
+| Bank failures per seed | 5.25 | 6.5 |
+| Loan rates: mortgages / founders / companies | 8.6 / 18.4 / 24.5% | 9.0 / 18.7 / 23.9% |
+| CPI years 1 / 2 / 5 / 10 / 20 | 2,341 / 2,618 / 2,534 / 2,038 / 2,959 | 2,426 / 2,297 / 2,261 / 1,873 / 3,001 |
+| Gini | | 0.851 |
+| Retirements / average (median) age | 62 / 68.6 | 71 / 68.9 (67.0); 1,954 plans pushed back a year |
+| Still working in year 20: 65+ / 70+ | 120 people 70+ | 66% of 302 / 59% of 225 |
+| Workers 30-60, saving out of a year's pay (median) | | −2% |
+
+Why retirement stays rare: most workers can't save. Essentials are bought whatever the budget and take most of pay
+(seed 1, year 6: households spent $8.5M on essentials against $9.9M of wages; full want cost $12M); people's money,
+shares and retirement accounts together are about one year of the town's essentials, while the test needs roughly
+9-10 years of a household's essentials and housing. The plan cuts extras to nothing for most people over 50 and they
+still fall short, so plans keep moving back. Fixing it means real pay rising against essential prices (the start's
+price overshoot), not the retirement choice.
+
 ## Open questions
-- **Items 12-14 (2026-12-03): 4 collapses, real GDP per person down to $7,237, homeless up.** Not traced. Suspects:
-  people now stay in the workforce into their 70s at falling output (few can show their money and pensions cover their
-  essentials and housing for their remaining years: only 62 retirements in 16 × 20 years); company-loan terms now chosen
-  (mostly 3 years when owners' yield is below the loan rate: bigger payments); share issues sized to need.
+- **Items 12-14 and planned retirement (2026-12-03): 4-6 collapses, real GDP per person $7-8k, homeless up.** Not
+  traced. Retirement is no longer a suspect of its own: people now plan and save, but essentials eat most pay (see the
+  planned-retirement table), so ~60% of the 70+ still work. Other suspects: company-loan terms now chosen (mostly 3
+  years when owners' yield is below the loan rate: bigger payments); share issues sized to need.
+- **Self-test after planned retirement (2026-12-03, both sizes, same 11 fail):** still failing: `interbankBorrows`,
+  `interbankRepaid`, `stockSoldDownByPrice`, `handoffKeepsBusiness`, `saleMovesOwnershipPaysLoan`,
+  `barrierUnfundedAbove15x`. New, not traced (fixtures that take a case out of a seed-7 warm-up run, whose path the new
+  spending plan changes): `closedLoanBecomesDebt`, `estateSplitEqually`, `barrierFullAbove15x`, `easyEntryLimitPrices`,
+  `richOwnerRebuilds`. Now passing: `pensionsPaid`, `rivalStopsRaise`, `investPaysBuilders`, `stockPriceRecovers`.
+  Fixed a crash, not a rule: `miniEndLabelsFit` and the `miniEnd` report read every small chart's series, and the age
+  pyramid has none (reached now that the charts before it pass); they now skip it.
 - **Self-test after items 12-14 (both sizes, same 10 fail):** still failing from before: `interbankBorrows`,
   `interbankRepaid`, `stockSoldDownByPrice`, `stockPriceRecovers` (`estateSplitEqually` now passes). New, not traced:
   `handoffKeepsBusiness`, `saleMovesOwnershipPaysLoan`, `pensionsPaid` (few retirees, so no pension paid on the last
