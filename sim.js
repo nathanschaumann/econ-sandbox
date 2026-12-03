@@ -86,13 +86,12 @@ const ucDisc = idle => idle < UC_IDLE ? 1 : (1 - UC_START) * Math.pow(1 - UC_WEE
 // company loan over WAGE_LOAN_MONTHS (all its wage loans at most WAGE_LOAN_CAP of a year's sales); past that it pays
 // what it can and lets workers go. OWNER_SHARE: the share of sales owners took under the old profit sharing, used to
 // set day-0 rates and a new business's dividend guess.
-const HOURS_WEEK = 40, HR_STEP = 1.05, PAY_RESERVE = 0.5, HR_SHORT = 4, HR_MAX = 1.2, HR_PLENTY = 3, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24, WAGE_LOAN_CAP = 1 / 6;   // wage loans: at most 2 months of sales owed
+const HOURS_WEEK = 40, HR_STEP = 1.05, HR_SHORT = 4, HR_MAX = 1.2, HR_PLENTY = 3, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24, WAGE_LOAN_CAP = 1 / 6;   // wage loans: at most 2 months of sales owed
 // Productivity (see prodRel): talent spread; classes for ~63% of the class gain; output units of a seasoned worker; a typical starting worker's years in the job.
 const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
   RESERVE = 0.1, DTI = 0.35, INVEST_YIELD = 0.07, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85,
-  BUILD_PAYOUT = 0.15,
   PERMIT_DAYS = 365,   // "Building permits" caps the homes builders put up for sale in any PERMIT_DAYS
   GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, WALK_LTV = 1.2, WALK_CHANCE = 0.002, FORE_COST = 0.08;   // debt collection, bankruptcy, walking away
 // Home values and lots (see "Home values, empty lots and builders" below, and DECISIONS "Housing and land"). Nathan
@@ -151,7 +150,6 @@ const PARAM_DEFS = [
   { id: "startupDays", label: "Start a business after", tip: "Someone earning under half the average wage (or unemployed) for this many days in a row opens their own business in an industry that's turning shoppers away or paying 50%+ above the average wage. Where a newcomer would expect to earn back the startup cost and its loan's interest within 3 years (an equal share of sales just under the cheapest price, at the industry's costs) and sales have room for one more business, anyone in the workforce who can pay for it (own money plus a bank loan) may open one, without waiting. A newcomer prices 5% under the cheapest there and owns all of it. At most one a day, 5 per industry. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} low days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startCostX", label: "Startup costs",           tip: "Scales what opening a business costs: premises and equipment, paid to the builders. Normally 4 weeks of the average wage for a repair shop, 6 for entertainment, 10 for a restaurant, 20 for a school, 30 for a clinic, 40 for a utility. Founders pay what they can and borrow the rest from the bank, if it will lend.", stops: [0,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "free", tick: v => `${v}` },
   { id: "research",   label: "Research payoff",         tip: "How easily research pays off. Each business sends some of its workers to research instead of producing (it learns how many from what past research earned); research brings breakthroughs that raise output per worker 5-15% for good, and rivals slowly copy them. Farming and manufacturing gain the most, healthcare and education the least, banking nothing. Off = no research at all.", stops: [0,0.25,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "off", tick: v => v ? `${v}` : "off" },
-  { id: "buffer",     label: "Kept back on payday", tip: "Share of its profit (cash left after wages) a business holds back on payday instead of paying it to its owners. It still belongs to the owners and counts toward their shares' value.", stops: [0,5,10,20,30,50], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
   { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
@@ -2248,6 +2246,7 @@ function buildPlans() {
     // What its work is worth a unit: on average (its sales, for its books and payouts) and for its last worker (what one
     // more worker's output is worth: how far its pay may go, see "Hourly rates"). No work planned: its crew cost.
     f.crewEdge = x > 0 && cu < Infinity ? [n ? valOf(n - 1) / (cu * x) : null, valOf(n) / (cu * x)] : null;   // the last worker's work ÷ its crew cost (> 1), the next one's (≤ 1)
+    f.specNeed = cu < Infinity ? Math.ceil(cu * Math.max(0, specU - Math.max(0, f.stock - owedU))) : 0;   // crew money for its homes for sale not yet built (kept back from payouts, see keepCash)
     f.crew = n; f.specK = k; f.specV = specV; f.planU = tot; f.av = tot > 0 ? totV / tot : cu; f.mv = mv ?? cu;
     f.ordFrac = specU > 0 && ordU > 0 ? ordU / (ordU + specU) : 1;
     f.workPays = n > 0; f.short = n > staff.length ? 1 : 0; f.slow = staff.length > Math.max(1, n);
@@ -2665,6 +2664,55 @@ function shuffledOrder(n, rng) {
 
 function addInc(c, amt) { c.incRing[S.day % INC_DAYS] += amt; c.inc += amt; S.fi += amt; }
 function addOut(amt) { S.fo += amt; }                                  // citizens' spending today, for the saving rate
+/* ---- Payouts: what a business keeps (Nathan 2026-12-02: keep cash when it is worth more inside the business) ----
+   A cent kept in the business earns its bank's savings rate; in the owners' hands it is worth their required yield
+   (reqYield: savings rate + a risk premium), so keeping it costs the difference. It is worth keeping when:
+   - Payroll safety. The business learns from its own paydays how much its free cash moves between paydays (flowSeen: a
+     running mean and variance of what came in less wages and everything else paid). A cent short on payday costs the
+     wage loan's interest over savings for about a year (its loans amortize over WAGE_LOAN_MONTHS) if a bank would lend,
+     else a missed payroll (workers unpaid and let go, a bad record): a cent's worth (MISS_COST). It keeps the cushion B
+     at which the chance of falling short on the next payday × that cost = what a cent kept costs for a payday period.
+   - A builder's homes for sale. The crew money for the homes its plan puts up for sale (f.specNeed, see buildPlans):
+     those homes pay at its required return (buildRate) or it wouldn't plan them, and money kept avoids a construction
+     loan at a bank's rate.
+   Capital that pays at the owners' yield is bought from the rest (invest), and loans dearer than that yield are paid off. */
+const MISS_COST = 1, FLOW_W = 0.1;
+// Upper-tail quantile of the standard normal: z with P(Z > z) = q (Abramowitz & Stegun 26.2.23, error < 0.00045).
+function zUpper(q) {
+  if (!(q > 0)) return 4; if (q >= 1) return -4;
+  if (q > 0.5) return -zUpper(1 - q);
+  const t = Math.sqrt(-2 * Math.log(q));
+  return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+}
+// Payday: what its free cash did since the last payout (free now, after wages and loan payments, less free then).
+function flowSeen(f, free, wages) {
+  if (f.freeAfter == null) { f.flowN = 0; f.flowM = 0; f.flowV = (wages / 2) ** 2; f.freeAfter = free; return; }   // before any record: a guess of half a payroll either way
+  const x = free - f.freeAfter, w = Math.max(FLOW_W, 1 / (++f.flowN + 1));
+  f.flowM += w * (x - f.flowM); f.flowV += w * ((x - f.flowM) ** 2 - f.flowV);
+}
+// Cents it keeps on payday: the payroll cushion plus a builder's crew money for its homes for sale.
+function keepCash(f, wages) {
+  const own = reqYield(), sav = f.g === BANK ? 0 : (fBank(f)?.sav || 0) / 100;
+  const hold = Math.max(1e-4, own - sav) * params.payday / 365;        // what a cent kept costs for one payday period
+  const canBorrow = f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0 && f.cls.reduce((a, id) => a + (S.cl[id].wage ? S.cl[id].bal : 0), 0) < WAGE_LOAN_CAP * f.revY * 365;
+  const short = canBorrow ? Math.max(1e-4, bizRate(f.g) / 100 - sav) : MISS_COST;   // what a cent short on payday costs
+  const sd = Math.sqrt(Math.max(0, f.flowV || 0));
+  const cushion = Math.max(0, -(f.flowM || 0) + zUpper(Math.min(0.5, hold / short)) * sd);
+  f.cushion = cushion;
+  return cushion + (f.g === B ? f.specNeed || 0 : 0);
+}
+// Pays off company loans (not construction loans) whose rate beats the owners' required yield, dearest first, from amt.
+// The principal goes back to the bank's vault; the payment stays the same, so the loan ends sooner. Returns cents paid.
+function prepayLoans(f, amt) {
+  if (!(amt > 0) || !f.cls.length) return 0;
+  const own = reqYield() * 100; let paid = 0;
+  for (const l of f.cls.map(id => S.cl[id]).filter(l => !l.con && !l.closed && l.bal > 0 && l.rate > own).sort((a, b) => b.rate - a.rate || a.id - b.id)) {
+    const x = Math.min(l.bal, amt - paid); if (!(x > 0)) break;
+    fPay(f, x); S.firms[l.bk].res += x; l.bal -= x; paid += x; S.coPrepaid = (S.coPrepaid || 0) + x;
+    if (l.bal <= 0) coEnd(l);
+  }
+  return paid;
+}
 function payOwners(f, amount) {
   let dpaid = 0;
   for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
@@ -2689,7 +2737,7 @@ function divYear(f) {
   const age = S.day - f.founded;
   if (age >= 365) return s;
   if (age >= 2 * params.payday && s > 0) return s * 365 / age;
-  return f.revEma * 365 * OWNER_SHARE * (1 - params.buffer / 100) / f.shares;
+  return f.revEma * 365 * OWNER_SHARE / f.shares;
 }
 // Cash book per share (cents): its cash less what it owes on company loans (the bank's also counts interest it's owed but
 // hasn't collected). These add up to all business cash less company loans, so finWorth adds up to all money (the money check).
@@ -3692,8 +3740,8 @@ function tick() {
   // 5. Payday: each business pays its workers for the hours they put in since the last payday (accrued daily at its
   //    hourly rate × their productivity, see payWorker), from its cash, then a wage loan; past that it pays what it can
   //    and lets workers go (least productive first, keeping one) until the payroll fits. Then its pension contribution.
-  //    What's left, beyond PAY_RESERVE of a payroll kept in hand, is the owners' profit: a share is kept back, part is
-  //    reinvested, the rest paid as dividends.
+  //    What's left is the owners' profit: the business keeps what is worth more inside it (keepCash), reinvests what
+  //    pays, pays off dear loans, and pays the rest as dividends.
   if (S.day % P.payday === 0) {
     const penL = penLiab();
     let aw = 0, an = 0; for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { aw += f.weeklyWage; an++; }
@@ -3730,17 +3778,21 @@ function tick() {
       const pc = Math.min(penContrib(f, staff, wages, penL[f.id]), Math.max(0, liq() - f.pre - f.mBud));
       if (pc > 0) { pay(pc); f.pen.u += buyUnits(pc); f.pen.paidIn = (f.pen.paidIn || 0) + pc; }
       // Cash raised by selling new shares (f.fund) isn't paid out as dividends: it is released over FUND_PAYDAYS paydays
-      // (it can pay wages meanwhile). Builders get paid in lumps when a house sells, so they pay out at most the value of
-      // what their workers built this period less wages (at least BUILD_PAYOUT of their spare cash).
+      // (it can pay wages meanwhile). What is left is the owners' to take, and the business keeps whatever is worth more
+      // inside it than in their hands (keepCash): a payroll cushion and a builder's crew money for homes it plans to sell.
+      // Of the rest it first buys the capital that pays (invest), then pays off loans that cost more than the owners'
+      // required yield (prepayLoans), and pays out what's left.
       f.fund = Math.max(0, Math.min(f.fund - Math.ceil(f.fund / FUND_PAYDAYS), liq() - f.pre - f.mBud));
-      const spare = Math.max(0, liq() - f.fund - f.pre - f.mBud - PAY_RESERVE * wages - bizRentOf(f) - (f.g === B ? conOwed(f) : 0));   // (a builder's construction loans: not paid out while owed)   // keeps PAY_RESERVE of a payroll and a month's rent in hand first
-      const built = f.g === B ? staff.reduce((a, c) => a + (f.av ?? S.mkt.bld) * IND[B].per * f.tech * f.kx * (1 - f.rs) * eff(c, B), 0) * P.payday : 0;
-      const div = f.g === B ? Math.floor(Math.min(spare * (1 - P.buffer / 100), Math.max(spare * BUILD_PAYOUT, built - wages))) : Math.floor(spare * (1 - P.buffer / 100));
+      const free = liq() - f.fund - f.pre - f.mBud;
+      flowSeen(f, free, wages);
+      const div = Math.floor(Math.max(0, free - keepCash(f, wages) - bizRentOf(f) - (f.g === B ? conOwed(f) : 0)));   // (a builder's construction loans: not paid out while owed)
       const inv = invest(f, div);                                      // capital comes out of profit (retained earnings)
-      payOwners(f, div - inv); pay(div - inv);
+      const pre = f.g === BANK ? 0 : prepayLoans(f, div - inv);
+      payOwners(f, div - inv - pre); pay(div - inv - pre);
+      f.freeAfter = liq() - f.fund - f.pre - f.mBud;
       const now = S.cit.filter(c => c.job === f.id);
       f.weeklyWage = now.length ? now.reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK / now.length : f.weeklyWage;   // what a worker here earns a week at today's rate
-      f.payPerWorker = f.weeklyWage * P.payday / 7; f.lastWk = f.weeklyWage; f.wagesPaid = wages; f.profitPaid = div; f.cashAfter = liq();
+      f.payPerWorker = f.weeklyWage * P.payday / 7; f.lastWk = f.weeklyWage; f.wagesPaid = wages; f.profitPaid = div - inv - pre; f.kept = f.freeAfter; f.cashAfter = liq();
     }
   }
   retireDay();

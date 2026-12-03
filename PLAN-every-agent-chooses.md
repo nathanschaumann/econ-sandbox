@@ -1,7 +1,7 @@
 # Nathan 2026-12-02: every person, business and bank chooses for itself to maximize its own profit/wellbeing; no fixed formulas.
 (line numbers ~ land worktree sim.js)
 1. Construction: drop building-cost formula (S.mkt.bld = day-0 cost x CPI over BLD_DAYS ~789-793). Builders price for profit, sensing demand from orders, how long finished homes sit unsold, and comparable sales, tested over months; floor = crew cost. Crew size (BUILD_DAYS/ORDER_DAYS/BUILD_MAX ~2184-2197): hire while one more worker's homes are worth more than their pay. FIRST; land branch blocked on it.
-2. Business payouts (buffer 10%, BUILD_PAYOUT ~3308-3312): keep cash when worth more inside the business than to owners.
+2. DONE 2026-12-02 (land): Business payouts (buffer 10%, BUILD_PAYOUT ~3308-3312): keep cash when worth more inside the business than to owners.
 3. DONE 2026-12-02 (land): Home rents (VACANCY ~2018, weekly ask cuts ~2081, rentF start): landlord weighs higher rent vs chance and cost of sitting empty.
 4. DONE 2026-12-02 (land): Business rents (bizRentMkt ~1724, 1872, 0.3x floor ~1880): same tradeoff.
 5. Spending vs saving (CUSHION_DAYS, RET_CUSHION, DRAW, RICH_DAYS ~3184-3189): weigh buying today vs interest from saving and future needs.

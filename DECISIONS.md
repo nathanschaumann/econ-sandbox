@@ -52,8 +52,17 @@ choices; those are settled unless he reopens them.
 ## Jobs and pay
 - **Hourly pay.** Each business posts one rate (`f.hr`, cents an hour for a 1.0× worker); a worker earns rate ×
   productivity there × their own undercut discount, 40 hours a week, accrued daily, paid on payday; leaving pays the
-  days worked (`settleJob`). Owners get what's left after wages, pension contributions, a half-payroll reserve and
-  investment.
+  days worked (`settleJob`). Owners get what's left after wages, pension contributions, what the business keeps,
+  investment and paying off dear loans.
+- **Payouts: the business keeps what is worth more inside it** (Nathan 2026-12-02, plan item 2; replaces the 10% "Kept
+  back on payday" setting, the half-payroll reserve and builders' BUILD_PAYOUT). A cent kept costs the owners' required
+  yield less the savings rate it earns. Kept: (a) a payroll cushion sized from its own record of how much its free cash
+  moves between paydays (running mean and variance), at the point where the chance of falling short next payday × the
+  cost of a short cent (the wage-loan rate over savings for ~a year if a bank would lend, else a whole cent: a missed
+  payroll) = the cost of keeping a cent for a payday; (b) a builder's crew money for the homes for sale it plans (they
+  pay at its required return, and the cash saves a construction loan). Of the rest: capital that pays (invest), then
+  company loans dearer than the owners' yield paid off early (principal back to the bank's vault, same payment, ends
+  sooner), then dividends. Seed 2, 5 years: median cushion ~1.3 payrolls, top tenth ~5-9.
 - **Pay answers only to the job market** (Nathan). The rate moves at most once a week: up 5% when short-handed 4+
   days or losing workers to better offers (capped at 1.2× the larger of its own value and the industry average); down
   5% for 3+ surplus applicants or a cheaper offer from someone out of work. Losing money is never a reason to cut pay
