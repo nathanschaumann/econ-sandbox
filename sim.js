@@ -104,7 +104,7 @@ const BED_UNITS = [0.7, 1, 1.3, 1.65], QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_N
   COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
 const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
-  INVEST_SHARE = 0.5, BUY_SHARE = 0.5, MIN_ORDER = 20000, PROFIT_AT = 1.3, PROFIT_SELL = 0.1, REBAL_AT = 0.95, REBAL_SELL = 0.1, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
+  MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
   ISSUE_FRAC = 0.05, ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
 // Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
 // wage (× the "Startup costs" setting), paid to the builders. Founders pay what they can, keeping a month of costs; a bank
@@ -2848,6 +2848,22 @@ function opinion(c, f) {
 const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + momentum(f) + opinion(c, f));
 const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
 const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);   // market value (cents)
+/* How much each investor holds in a business's shares (Nathan 2026-12-02, plan item 11; replaces putting half of spare
+   savings in on each buy, half of spare savings per bid, selling a tenth when a price is 30% over value and a tenth of the
+   biggest holding when shares are 95% of wealth). Each investor weighs expected return against risk and cash needs:
+   - the money they can put at risk is what they hold in shares plus their savings free to invest (investable: beyond
+     their rainy-day fund or two months of costs and a down payment if they rent) — their cash needs come first;
+   - a share's expected return over a year: its dividend yield plus closing the gap to what they think it is worth
+     (valueOf), less their bank's savings rate; its risk: the variance of its daily price changes (a ~90-day record, RV_DAYS)
+     over a year;
+   - they want to hold (excess return ÷ (risk aversion × variance)) of that money in it (mean-variance), between none and
+     all of it; risk aversion is each person's own, 2-6 (spread by id, like loyalty). */
+const RV0 = 0.0004, RV_DAYS = 90;
+const riskAversion = c => 2 + 4 * ((c.id * 0.7548776662466927) % 1);
+function wantStock(c, f, v, room) {
+  const rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v - f.sp) / Math.max(1, f.sp) - rf, var1 = 365 * (f.rv ?? RV0);
+  return Math.max(0, Math.min(1, er / (riskAversion(c) * Math.max(1e-6, var1)))) * Math.max(0, room);
+}
 // Savings free to invest: beyond a cash cushion (their rainy-day fund, at least two months
 // of costs) and, for anyone who doesn't own their home, a down payment on a typical one.
 function investable(c, essDay) {
@@ -2915,7 +2931,10 @@ function sellNow(c, f, qty, disc, kind, essDay, fund) {
   for (const b of S.cit) {
     if (b === c) continue;
     const spare = investable(b, essDay), v = Math.min(valueOf(b, f, fund), f.sp);
-    if (spare >= MIN_ORDER && v >= floor) { const lim = Math.round(v), q = Math.floor(spare * INVEST_SHARE / lim); if (q > 0) bids.push({ ci: b.id - 1, lim, qty: q }); }
+    if (spare >= MIN_ORDER && v >= floor) {
+      const lim = Math.round(v), h = holdOf(b, f), amt = Math.min(spare, wantStock(b, f, valueOf(b, f, fund), spare + stocksOf(b)) - (h ? h.shares * f.sp : 0));
+      const q = Math.floor(amt / lim); if (q > 0) bids.push({ ci: b.id - 1, lim, qty: q });
+    }
   }
   auction(f, bids, [{ ci: c.id - 1, k: kind, lim: floor, qty }]);
   return c.cash - cash0;
@@ -2977,26 +2996,30 @@ function stockDay(essDay) {
         asks.get(f.id).push({ ci: i, k: "need", lim, qty }); left -= qty * lim; selling = true;
       }
     } else if (c.hold.length && rng() < TRADE_P) {
-      // Taking profit: sell a quarter of a holding they think is 15%+ overpriced. Rebalancing:
-      // nearly everything they have is in shares, so sell a tenth of the biggest at no less than
-      // what they think it's worth.
-      const wealth = c.cash + c.dep + stocks;
-      const big = c.hold.reduce((a, h) => !a || S.firms[h.f].sp * h.shares > S.firms[a.f].sp * a.shares ? h : a, null);
-      for (const h of c.hold) {
-        const f = S.firms[h.f], v = valueOf(c, f, fund);
-        let qty = 0, lim = 0, k = "profit";
-        if (f.sp > v * PROFIT_AT) { qty = Math.max(1, Math.floor(h.shares * PROFIT_SELL)); lim = Math.max(v * 1.05, f.sp * (1 - MOVE_CAP)); }
-        else if (h === big && stocks > REBAL_AT * wealth && h.shares > 1) { qty = Math.max(1, Math.floor(h.shares * REBAL_SELL)); lim = Math.max(v, f.sp * (1 - MOVE_CAP / 5)); k = "rebal"; }
-        if (qty > 0) { asks.get(f.id).push({ ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true; }
+      // Selling what they hold beyond what they want (wantStock; all of them together at most the money they can put at
+      // risk): a holding they think overpriced ("profit"), at no less than what they think it is worth; one that is just
+      // too big for its risk ("rebal"), a little under the price.
+      const room = Math.max(0, spare + stocks), ws = c.hold.map(h => { const f = S.firms[h.f], v = valueOf(c, f, fund); return [h, f, v, wantStock(c, f, v, room)]; });
+      const tot = ws.reduce((a, x) => a + x[3], 0), sc = tot > room ? room / tot : 1;
+      for (const [h, f, v, w] of ws) {
+        const qty = Math.min(h.shares, Math.floor((h.shares * f.sp - w * sc) / Math.max(1, f.sp)));
+        if (qty <= 0) continue;
+        const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? Math.max(v, f.sp * (1 - MOVE_CAP)) : f.sp * (1 - MOVE_CAP / 5);
+        asks.get(f.id).push({ ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
       }
     }
-    // Buyers: anyone with spare savings, now and then, puts BUY_SHARE of it into the business
-    // (of three they look at) that looks cheapest to them. They bid what they think it's worth, at most MOVE_CAP over the price.
+    // Buyers: anyone with spare savings, now and then, looks at three businesses and buys into the one they want most
+    // of (wantStock), up to what they want to hold in it, from their spare savings. They bid what they think it's worth,
+    // at most MOVE_CAP over the price.
     if (selling || spare < MIN_ORDER || rng() >= TRADE_P) continue;
-    const amt = spare * BUY_SHARE;
-    let pick = null, pv = 0;
-    for (let k = 0; k < 3; k++) { const f = open[Math.floor(rng() * open.length)], v = valueOf(c, f, fund); if (v > f.sp && (!pick || v / f.sp > pv / pick.sp)) { pick = f; pv = v; } }
-    if (!pick) continue;
+    let pick = null, pv = 0, amt = 0;
+    for (let k = 0; k < 3; k++) {
+      const f = open[Math.floor(rng() * open.length)], v = valueOf(c, f, fund);
+      if (v <= f.sp) continue;
+      const h = holdOf(c, f), a = Math.min(spare, wantStock(c, f, v, spare + stocks) - (h ? h.shares * f.sp : 0));
+      if (a > amt) { pick = f; pv = v; amt = a; }
+    }
+    if (!pick || amt < MIN_ORDER) continue;
     const lim = Math.round(Math.min(pv, pick.sp * (1 + MOVE_CAP))), qty = Math.floor(amt / lim);
     if (qty > 0) bids.get(pick.id).push({ ci: i, lim, qty });
   }
@@ -3014,7 +3037,10 @@ function stockDay(essDay) {
   for (const f of open) if (f.spPrev > 0) { num += f.shPrev * (f.sp + (f.dps || 0)); den += f.shPrev * f.spPrev; }
   for (const f of S.firms) f.dps = 0;
   if (den > 0) S.idx *= num / den;
-  for (const f of open) { if (f.spPrev > 0) f.mom = (1 - 1 / MOM_DAYS) * f.mom + Math.log(f.sp / f.spPrev) / MOM_DAYS; f.spPrev = f.sp; f.shPrev = f.shares; }
+  for (const f of open) {
+    if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.mom = (1 - 1 / MOM_DAYS) * f.mom + r / MOM_DAYS; f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
+    f.spPrev = f.sp; f.shPrev = f.shares;
+  }
 }
 
 // What opening a business in industry g would cost citizen c and whether the bank would lend the

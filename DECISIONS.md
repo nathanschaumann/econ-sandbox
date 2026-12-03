@@ -368,6 +368,15 @@ choices; those are settled unless he reopens them.
   business; value = last year's dividends ÷ wanted yield + book value per share, × mood, momentum and opinion.
   New shares when turning shoppers away and priced at or above value. Cash a business keeps belongs to its owners as
   share value (Nathan's rule).
+- **How much each investor holds is their own choice** (Nathan 2026-12-02, plan item 11; replaces half of spare savings
+  per buy or bid, the 1.3× take-profit and the 95%-of-wealth rebalance). Money at risk = shares held + savings free to
+  invest (after the rainy-day fund or two months of costs, and a down payment for renters: cash needs first). Expected
+  return a year = dividend yield + closing the gap to what they think it's worth, less their savings rate; risk = the
+  variance of its daily price changes (~90-day record) over a year; they want (excess return ÷ (risk aversion ×
+  variance)) of their money at risk in it (mean-variance, 0 to all; all holdings together at most all of it). Risk
+  aversion is each person's own, 2-6 by id. They sell what they hold beyond that (at no less than its value if they think
+  it overpriced, else a little under the price) and buy up to it in the business they want most of three they look at.
+  Seed 2, 5 years: holders fall from ~39 to ~16-27 of ~74 adults (prev rule 39-57); shares stay ~85-93% of private wealth.
 - **Pensions and retirement accounts** (Nathan: not every business offers a pension, and it's a factor when choosing
   where to work). One pooled fund holds every employer fund and personal account. Pensions: 1.5% of final pay per year
   of service, from 65, vesting immediate (median jobs were days long when chosen). Offered when staff value it ≥ 1.05×
