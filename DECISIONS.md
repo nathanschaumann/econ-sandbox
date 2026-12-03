@@ -269,8 +269,8 @@ choices; those are settled unless he reopens them.
 - **Business real estate** (Nathan: "add business real estate"). Every business but a bank stands on lots of the town
   grid (about 4 building units a lot); a lot holds a home or a business, never both. Day 0: businesses take the central
   lots, about half leasing from households. Tenants pay monthly rent a month ahead (evicted two months behind); owners
-  count the property they own in their books. Empty buildings ask the market rent, are listed after 60 days, and after
-  a year empty go to a builder at its bid. Nothing makes shoppers favour the centre, so new businesses take cheap edge
+  count the property they own in their books. Empty buildings ask the rent their owner chooses (below), are listed after
+  60 days, and after a year empty go to a builder at its bid. Nothing makes shoppers favour the centre, so new businesses take cheap edge
   lots.
 - **Business property values** (Nathan, 2026-12-02, same logic as homes): a property with a building = its replacement
   cost (the building at today's cost on an empty lot at the going empty-lot price) × the recent business-property sales'
@@ -280,6 +280,12 @@ choices; those are settled unless he reopens them.
 - **Business market rent** (2026-12-02): value × (investors' required yield + the building's yearly wear share) ÷ 12.
   (It was homes' rent per dollar of value; with homes valued from their own sales that ratio swung far from business
   values and sent business rents soaring.)
+- **Owners choose business rents** (Nathan, 2026-12-02, plan item 4; the weekly cuts, the 0.3× floor and renewing at the
+  market rent are gone). Same choice as a landlord's: a record of how fast business buildings let at each ask relative to
+  the business market rent above (prior: 90 days' wait at it, e = 8 ± 4), tenancies' length (prior three years), each
+  building's own record; the ask for an empty building is re-chosen weekly, the rent at renewal the same way, each moving
+  at most "Price change per week". Lettings are few (~3 a year), so the fit leans on its prior; in seed 1 asks settle
+  ~1.5-2× the business market rent and fewer businesses lease.
 
 ## Stock market, pensions, research, disasters
 - **Stock market** (Nathan asked for one): shares per business (1,000 at opening), one daily call auction per

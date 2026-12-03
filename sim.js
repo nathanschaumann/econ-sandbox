@@ -1893,13 +1893,17 @@ function payRent(f, P, amt) {
   fPay(f, amt); const o = propOwner(P); o.cash += amt; S.bizRentPaid += amt;   // from the till, then savings
   if (P.oc >= 0) { o.rentIn += amt; if (!o.dead) addInc(o, amt); }
 }
+// The rent the owner of an empty business building asks: the same choice as a landlord's (askFor), from how fast business
+// buildings let at each ask against bizRentMkt and how long business tenancies last (prior three years).
+const bizRentTarget = lot => { const P = S.lots[lot].biz; return Math.max(1, Math.round(askFor(S.hz.B, bizRentMkt(lot), tenLen(S.ten.B, 3 * 365), ownLet(P)))); };
 function leaseLot(f, lot, rent) {                                       // f moves into an empty building, paying a month ahead
-  const P = S.lots[lot].biz; P.occ = f.id; P.rent = rent; P.owed = 0; P.due = S.day + LEASE_DAYS; P.vac = -1; P.sale = null;
+  const P = S.lots[lot].biz; hzHit(S.hz.B, Math.log(Math.max(1, rent) / bizRentMkt(lot))); if (!P.lk) P.lk = { d: 0, L: 0 }; P.lk.d++;   // a letting at this ask
+  P.occ = f.id; P.rent = rent; P.owed = 0; P.due = S.day + LEASE_DAYS; P.vac = -1; P.sale = null;
   payRent(f, P, rent); syncKb(f); S.bizLeases++;
 }
 function vacate(lot) {                                                  // the business using it leaves (or closes)
   const P = S.lots[lot].biz, f = P.occ >= 0 ? S.firms[P.occ] : null;
-  P.occ = -1; P.rent = 0; P.owed = 0; P.due = 0; P.vac = S.day; P.rentAsk = bizRentMkt(lot);
+  P.occ = -1; P.rent = 0; P.owed = 0; P.due = 0; P.vac = S.day; P.rentAsk = bizRentTarget(lot);
   if (f) syncKb(f);
 }
 // A sale of a business property between owners. Market sales (not forced ones) are comparables: price ÷ replacement cost.
@@ -1993,7 +1997,19 @@ function bizRaze(i) {
 // Daily: rent day for leased business buildings, empty ones looking for tenants and buyers, conversions to housing land,
 // investors buying, and businesses with no space looking for some.
 function bizPropDay(essDay) {
-  const idx = bizLotIdx();
+  const idx = bizLotIdx(), pw = params.priceWeek / 100;
+  hzFit(S.hz.B); tenFade(S.ten.B);                                        // owners' letting record (see hzFit)
+  for (const i of idx) {
+    const P = S.lots[i].biz, isLet = P.occ >= 0 && P.of !== P.occ;
+    if (P.wasLet && !isLet) S.ten.B.n++;
+    if (isLet) S.ten.B.x++;
+    P.wasLet = isLet;
+    if (P.occ < 0 && P.u >= BIZ_EMPTY_U) {
+      if (!(P.rentAsk > 0)) P.rentAsk = bizRentTarget(i);
+      const z = Math.log(P.rentAsk / bizRentMkt(i)); hzSee(S.hz.B, z);
+      if (!P.lk) P.lk = { d: 0, L: 0 }; P.lk.L += hzRate(S.hz.B, hzClampZ(z));
+    }
+  }
   for (const i of idx) {                                                 // rent day: a month ahead; a tenant two months behind is evicted
     const P = S.lots[i].biz; if (P.occ < 0 || P.of === P.occ || P.due !== S.day) continue;
     // Rent comes before machines it has budgeted for (that purchase is put off), not out of money customers prepaid.
@@ -2001,7 +2017,7 @@ function bizPropDay(essDay) {
     if (pay > freeCash(f)) f.mBud = Math.max(0, f.mBud - (pay - freeCash(f)));
     payRent(f, P, pay); P.owed = bill - pay;
     if (behind && P.owed >= 2 * P.rent) { vacate(i); S.bizEvictions++; continue; }
-    P.rent = bizRentMkt(i); P.due = S.day + LEASE_DAYS;               // renews at the market rent
+    P.rent = stepTo(Math.max(1, P.rent), bizRentTarget(i), pw); P.due = S.day + LEASE_DAYS;   // renews at what the owner would ask (at most a weekly price step away)
   }
   for (const i of idx) {
     const P = S.lots[i].biz;
@@ -2009,7 +2025,7 @@ function bizPropDay(essDay) {
       if (P.oc >= 0 && !P.sale && owes(S.cit[P.oc]) > 0) P.sale = { ask: Math.round(propVal(i) * ASK_START), since: S.day };
     } else {
       const age = S.day - P.vac;
-      if (age > 0 && age % 7 === 0) P.rentAsk = Math.max(Math.round(0.3 * bizRentMkt(i)), Math.round(P.rentAsk * (1 - RENT_STEP / 3)));
+      if (age > 0 && age % 7 === 0) P.rentAsk = Math.max(1, stepTo(P.rentAsk, bizRentTarget(i), pw));   // weekly: toward what it would choose now
       if (!P.sale && age >= BIZ_LIST) P.sale = { ask: Math.round(propVal(i) * ASK_START), since: S.day };
       // Empty long enough (a bare lot: a month), the owner sells it to a builder at the builders' bid: homes pay more than nobody.
       if (age >= (P.u < BIZ_EMPTY_U ? 30 : BIZ_CONVERT) && convertLot(i)) continue;
@@ -2289,7 +2305,6 @@ const rentRef = h => S.mkt.rent * rentF(h);                             // a hom
 const ownLet = h => h.lk ? (h.lk.d + 1) / (h.lk.L + 1) : 1;
 const rentTarget = h => Math.max(rentFloor(), Math.round(askFor(S.hz.R, rentRef(h), tenLen(S.ten.R, 365), ownLet(h))));
 const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (1 + k), target)));   // at most k of the way a step
-const RENT_STEP = 0.03;   // rents move a third of this a day (the shops' old daily price step)
 function housingDay(essDay) {
   const P = params, live = liveHouses(), rng = S.rng;
   const monthlyInc = c => c.inc / INC_DAYS * 30;
@@ -2308,7 +2323,8 @@ function housingDay(essDay) {
     if (h.wasLet && !isLet) S.ten.R.n++;
     if (isLet) S.ten.R.x++;
     h.wasLet = isLet;
-    if (h.occ < 0 && h.ownerC >= 0 && !h.fore && h.rentAsk > 0) {
+    if (h.occ < 0 && h.ownerC >= 0 && !h.fore) {
+      if (!(h.rentAsk > 0)) h.rentAsk = rentTarget(h);
       const z = Math.log(h.rentAsk / rentRef(h)); hzSee(S.hz.R, z);
       if (!h.lk) h.lk = { d: 0, L: 0 }; h.lk.L += hzRate(S.hz.R, hzClampZ(z));
     }
