@@ -727,6 +727,15 @@ longer to sell (new homes sell a few a year). The home stock no longer shrinks t
 homelessness falls from 50 to 20. CPI year 20 is up on one protected seller's runaway price (highest markup 772×, a lone
 utility; see Prices). Seed-to-seed noise is large.
 
+Self-test (Chrome, both sizes): 1 fails, easyEntryLimitPrices (path-dependent, as before this branch's earlier runs). The
+5 failing before (interbankBorrows, interbankRepaid, rentDebtWipedByBankruptcy, pensionsPaid, poorOwnerSellsLot) now pass,
+by path. New checks pass: builderPicksBest/Apt/House (bestDesign = a brute-force search; the apartment term flips the
+choice both ways), builderBuildsPlan, aptSoldAlone, aptLetAlone, aptRepairedAlone, aptBuildingRazed, aptLotFreed,
+aptMoneyConserved, aptTableColumns. Rewritten because they tested removed rules: permitsCapRespected (counts buildings,
+not homes), mapDrawn / mapDrawsBizLots (one marker per apartment building), valuesLongRun (studios have 0 bedrooms),
+lotValueFromSalesAndBids and lotSurvivesFire's bid (no planned size: the best design's bid). The suite now takes ~930 s
+(857 s before), so selftest.sh's watchdog is 30 minutes.
+
 ## Open questions
 - **Items 12-14 and planned retirement (2026-12-03): 4-6 collapses, real GDP per person $7-8k, homeless up.** Not
   traced. Retirement is no longer a suspect of its own: people now plan and save, but essentials eat most pay (see the
