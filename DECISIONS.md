@@ -148,8 +148,8 @@ choices; those are settled unless he reopens them.
 - **Failure:** equity below zero, or refusing withdrawals 30 days running. The bank with most equity takes savers and
   loans (loans at 80%); savers and overnight lenders share the shortfall pro rata (no deposit insurance); owners lose
   everything. Its pension plan closes first so the surplus goes to savers.
-- **Mortgages:** fixed rate, 30 years. Buyers need the down payment, the payment and upkeep must fit the rent
-  comparison. Landlords buy at a 7%+ yield.
+- **Mortgages:** fixed rate, 30 years. Buyers need the down payment and owning must cost no more than renting (see
+  Buy vs rent). Landlords buy at a 7%+ yield.
 - **Founders' loans** (personally guaranteed, 84 months, at least 10% down) and **company loans** (business's own name,
   a year old, payments under 30% of sales, 84 months); **wage loans** (24 months, at most 2 months of sales); three
   missed payments or closing while owing is a default and goes into the industry's record.
@@ -191,12 +191,18 @@ choices; those are settled unless he reopens them.
 - Homes start with random owners (Nathan's picks: Construction builds homes, the bank lends only its deposits).
   Monthly leases paid ahead. Tenants behind pay arrears first and are evicted at a full month behind (the arrears stay as debt).
 - **Landlords choose their rents** (Nathan, 2026-12-02, plan item 3; the 5% vacancy target, the weekly 1% cuts and the
-  market-rent starting ask are gone). Each market keeps a record of how fast homes let at each ask relative to their
-  market rent (days empty and lettings, a year's memory) and fits the chance a day of letting, λ = e^(a − e·log(ask ÷
-  market rent)), pulled toward a prior (a month's wait, e = 8 ± 4); each home's own lets vs expected scale it. Over a
-  tenancy of T days (town record, prior a year) the rent earned a day is r·T ÷ (T + 1/λ), highest where the expected wait
-  is T ÷ (e − 1): that's the ask for an empty home, re-chosen weekly (moving at most "Price change per week"), and the
-  rent at renewal (same limit). The 1.5-repair-visit floor stays. Seed 1 early on: e ≈ 2, T ≈ 100-150 days, ~7 homes empty.
+  market-rent starting ask are gone; `askFor`, `hzFit`). Records (a year's memory) of how fast homes let at each ask and
+  how often tenancies end at each rent, both measured against what renters earn (`letRef`: a month of the average wage,
+  scaled so day 1's market rent is 1, times the home's size/location/wear factor). Fitted chance a day of letting λ =
+  e^(a − e·z) (prior: a month's wait, e = 8 ± 1) and of a tenancy ending μ (prior a year, unrelated to rent ± 2); each
+  home's own lets vs expected scale λ. The home is let λ ÷ (λ + μ) of the time, so the rent earned a day is r·λ ÷ (λ + μ):
+  the landlord asks the r that maximizes it, within the asks the record has tried (a month of days at them) one step
+  either side. Re-chosen weekly for an empty home and at renewal for a let one, moving at most "Price change per week".
+  The 1.5-repair-visit floor stays. Why these choices: measured against the market rent (the average of the rents they
+  set) asks fed on themselves and rents spiralled; measured against a moving anchor of recent lettings, home prices ran
+  to zero; with a loose prior on e the fit read "renters barely respond" (everyone asked alike, and renters take the
+  cheapest home that fits, a rank effect the cross-section can't see) and asks went to the top. Known weakness: the record
+  can't tell a home's rank among competing vacancies from its ask; the tight prior stands in for that.
 - **No land estimate anywhere** (Nathan, 2026-12-02: the town-wide land price only moved on sales and lagged the early
   ~18× price rise, so builders' 10% land test blocked building on stale numbers; "with a home on it, only the land+home
   price matters; without one, supply and demand set land"). Gone: the land price, "land moves with prices", the
@@ -209,16 +215,26 @@ choices; those are settled unless he reopens them.
   read against the market rent (the appraisers' "market conditions" adjustment): with ~6 sales a year, unadjusted prices
   stayed at their day-0 dollars while everything else rose 18×. Day 0's opening prices count as the first sales.
 - **Sellers choose their asking prices** (Nathan, 2026-12-02, plan item 6; the 5% starting markup, 2% weekly cuts, 85%
-  floor and 180-day give-up are gone). A record of how fast homes sell at each ask relative to their value (prior: 180 days'
-  wait at value, e = 8 ± 4) gives the chance a day of a sale, λ(p). Holding costs c a day (wear, less rent coming in) and
-  waiting costs interest ρ (their mortgage rate, else their bank's savings rate; a foreclosing bank its mortgage rate plus
-  its scarcity price; a builder its loan rate plus a normal profit). The listing is worth (λp − c) ÷ (λ + ρ); the seller
-  asks the p that maximizes it, re-chosen weekly (moving at most "Price change per week"). A seller who needs the money (in
-  debt or nearly broke) asks no more than sells, on average, within the days their cash lasts. One who isn't pressed takes
-  the home off the market when keeping it (its rent, or the rent they'd choose times the share of time let, less wear, at
-  their ρ) is worth more; a landlord cashing out (the random listing) stays listed. Business property uses the same choice
-  (its own record; wear of the building less rent; never below what a builder pays for the lot). Seed 1: sales barely
-  respond to the ask (e ≈ 1) and ~45 homes sit listed: buyers, not asks, are short.
+  floor and 180-day give-up are gone; `sellerAsk`, `homeSeller`). A record of how fast homes sell at each ask, measured
+  against a year of the landlords' yardstick at the opening price-to-rent ratio (`saleRef`; measured against the
+  comparables' value, sellers' low asks fed back into the value), gives the chance a day of a sale λ(p) (prior 180 days'
+  wait, e = 8 ± 1). Holding costs c a day (wear, less rent coming in); waiting costs interest ρ (their mortgage rate, else
+  their bank's savings rate; a foreclosing bank its mortgage rate plus its scarcity price; a builder its loan rate plus a
+  normal profit). The listing is worth (λp − c) ÷ (λ + ρ); the seller asks the p that maximizes it within the asks tried,
+  re-chosen weekly (at most "Price change per week"). A seller who needs the money (in debt or nearly broke) asks no more
+  than sells within the days their cash lasts. One who isn't pressed delists when keeping it (rent, or the rent they'd
+  ask times the share of time let, less wear, at their ρ) is worth more; a landlord cashing out (the random listing) stays
+  listed. Business property uses the same choice against its value (wear of the building less rent; never below a
+  builder's bid for the lot).
+- **Buy vs rent** (Nathan, 2026-12-02, plan item 7; BUY_VS_RENT and HOME_STOCKS are gone). A renter (or someone living
+  with family: the market rent) buys when the full monthly cost of owning is at most their rent: interest on the loan at
+  the bank's offer, the savings interest the down payment gives up, a month of repairs, less the price change they expect
+  (`homeGainExp`: the town's home prices over the last two years, as a yearly rate); principal is saving, not a cost; the
+  sim has no moving costs. The homeless buy whenever a bank lends. Whether income carries the payment is the bank's call
+  (an own "payment fits income after basics" test doubled homelessness in quick runs: many who'd been housed by buying
+  stayed homeless). Their most they'd bid: the price at which owning costs what renting does, within their down payment.
+  A landlord-buyer counts their shares (at the quick-sale price) when the home's rent yield beats the dividends their
+  shares pay.
 - **Buyers bid** (replaces "+2% per extra bidder, at most 10%", which can't lift prices that come only from sales): each has
   a most they'd pay (a buyer moving in: down payment and a payment within the rent comparison; a landlord: spare cash and
   shares, at most a 7% yield). The top bidder pays what the runner-up would (at least the ask); if they can't close, the next.
@@ -293,10 +309,10 @@ choices; those are settled unless he reopens them.
   values and sent business rents soaring.)
 - **Owners choose business rents** (Nathan, 2026-12-02, plan item 4; the weekly cuts, the 0.3× floor and renewing at the
   market rent are gone). Same choice as a landlord's: a record of how fast business buildings let at each ask relative to
-  the business market rent above (prior: 90 days' wait at it, e = 8 ± 4), tenancies' length (prior three years), each
-  building's own record; the ask for an empty building is re-chosen weekly, the rent at renewal the same way, each moving
-  at most "Price change per week". Lettings are few (~3 a year), so the fit leans on its prior; in seed 1 asks settle
-  ~1.5-2× the business market rent and fewer businesses lease.
+  the business market rent above (prior: 90 days' wait at it, e = 8 ± 1), a tenancy ending at a fixed chance from how long
+  business tenancies last (prior three years), each building's own record; it asks the rent with the most earned a day
+  (as for homes), re-chosen weekly for an empty building and at renewal, each moving at most "Price change per week".
+  Lettings are few (~3 a year), so the fit leans on its prior.
 
 ## Stock market, pensions, research, disasters
 - **Stock market** (Nathan asked for one): shares per business (1,000 at opening), one daily call auction per

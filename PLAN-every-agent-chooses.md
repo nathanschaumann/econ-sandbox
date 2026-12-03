@@ -2,11 +2,11 @@
 (line numbers ~ land worktree sim.js)
 1. Construction: drop building-cost formula (S.mkt.bld = day-0 cost x CPI over BLD_DAYS ~789-793). Builders price for profit, sensing demand from orders, how long finished homes sit unsold, and comparable sales, tested over months; floor = crew cost. Crew size (BUILD_DAYS/ORDER_DAYS/BUILD_MAX ~2184-2197): hire while one more worker's homes are worth more than their pay. FIRST; land branch blocked on it.
 2. Business payouts (buffer 10%, BUILD_PAYOUT ~3308-3312): keep cash when worth more inside the business than to owners.
-3. Home rents (VACANCY ~2018, weekly ask cuts ~2081, rentF start): landlord weighs higher rent vs chance and cost of sitting empty.
-4. Business rents (bizRentMkt ~1724, 1872, 0.3x floor ~1880): same tradeoff.
+3. DONE 2026-12-02 (land): Home rents (VACANCY ~2018, weekly ask cuts ~2081, rentF start): landlord weighs higher rent vs chance and cost of sitting empty.
+4. DONE 2026-12-02 (land): Business rents (bizRentMkt ~1724, 1872, 0.3x floor ~1880): same tradeoff.
 5. Spending vs saving (CUSHION_DAYS, RET_CUSHION, DRAW, RICH_DAYS ~3184-3189): weigh buying today vs interest from saving and future needs.
-6. Home asking prices (ASK_START, ASK_CUT, 0.85 floor, 180-day give-up): weigh holding costs and interest vs chance of a better offer.
-7. Buy vs rent (BUY_VS_RENT, HOME_STOCKS 0.5): compare full cost of owning with renting.
+6. DONE 2026-12-02 (land): Home asking prices (ASK_START, ASK_CUT, 0.85 floor, 180-day give-up): weigh holding costs and interest vs chance of a better offer.
+7. DONE 2026-12-02 (land): Buy vs rent (BUY_VS_RENT, HOME_STOCKS 0.5): compare full cost of owning with renting.
 8. New-bank capital target CAP_TARGET 12% and BANK_RETAIN (keep legal 8% minimum); new banks' savings rate (SAV_GAP ~2512): use existing banks' profit choice.
 9. Hiring cap HIRE_CAP 3; undercut steps UC_*: business values each worker's output; job seeker weighs lower wage vs more time without work.
 10. Pay (HR_STEP/HR_MAX triggers): pay up to the value of one more worker; keep rule that losses don't cut pay directly.
