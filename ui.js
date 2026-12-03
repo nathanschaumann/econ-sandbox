@@ -1321,9 +1321,9 @@ const tHome = new DataTable({
   defaultSort: { id: "id", dir: "asc" }, getRows: () => liveHouses(),
   columns: [
     { id: "id",     label: "#",              type: "num",  w: 40,  get: h => h.id + 1, tip: "Home number." },
-    { id: "addr",   label: "Address",        type: "text", w: 120, get: h => address(h), tip: "Where it sits on the map; an apartment adds its number in the building." },
+    { id: "addr",   label: "Address",        type: "text", w: 134, get: h => address(h), tip: "Where it sits on the map; an apartment adds its number in the building." },
     { id: "type",   label: "Type",           type: "text", w: 84,  get: h => h.apt ? "Apartment" : "House", tip: "A house has its lot to itself. An apartment shares its lot with the other apartments in its building; each is sold, rented, repaired and mortgaged on its own, and anyone can own one." },
-    { id: "bldg",   label: "Building",       type: "num",  w: 80,  get: h => h.apt ? h.bldg : null, fmt: v => `Bldg ${v}`, tip: "Which apartment building it's in (blank for a house). Sort or filter by it to see the building's apartments together." },
+    { id: "bldg",   label: "Building",       type: "num",  w: 86,  get: h => h.apt ? h.bldg : null, fmt: v => `Bldg ${v}`, tip: "Which apartment building it's in (blank for a house). Sort or filter by it to see the building's apartments together." },
     { id: "status", label: "Status",         type: "text", w: 120, get: h => houseStatus(h), tip: "For sale, rented, lived in by its owner, or empty." },
     { id: "owner",  label: "Owner",          type: "text", w: 120, get: h => ownerName(h), drill: h => h.ownerC >= 0 && (setTab("cit"), openDetail(h.ownerC + 1)), tip: "Who owns it. A builder owns a new home until it sells. Click to open the owner." },
     { id: "occ",    label: "Lives here",     type: "text", w: 90,  get: h => h.occ >= 0 ? S.cit[h.occ].name : null, drill: h => h.occ >= 0 && (setTab("cit"), openDetail(h.occ + 1)), tip: "Who lives in it. Blank if empty. Click to open them." },
