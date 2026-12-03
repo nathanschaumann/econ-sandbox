@@ -1419,11 +1419,15 @@ function drawMap() {
     const fw = cw * 0.7, fh = rowH * 0.62, fl = Math.min(6, Math.ceil(us.length / 2));
     ctx.fillStyle = "#b7d7d6"; ctx.fillRect(cx - fw / 2, cy - fh * 0.62, fw, fh);
     ctx.strokeStyle = "#8fbcbb"; ctx.lineWidth = 1; for (let k = 1; k < fl; k++) { const yy = Math.round(cy - fh * 0.62 + fh * k / fl) + .5; ctx.beginPath(); ctx.moveTo(cx - fw / 2, yy); ctx.lineTo(cx + fw / 2, yy); ctx.stroke(); }
-    const txt = `${us.length}× ${kUSD(us.reduce((a, x) => a + unitAmt(x), 0) / us.length)}`, tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
+    const txt = kUSD(us.reduce((a, x) => a + unitAmt(x), 0) / us.length), tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
     ctx.fillStyle = hov ? "#111827" : MAP_COL.apt;
     ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 3); ctx.fill();
     ctx.beginPath(); ctx.moveTo(cx - 4, cy + th / 2 - 1); ctx.lineTo(cx + 4, cy + th / 2 - 1); ctx.lineTo(cx, cy + th / 2 + 4); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.fillText(fitText(ctx, txt, tw - 4), cx, cy + 0.5);
+    { const nt = String(us.length), bw = Math.max(13, ctx.measureText(nt).width + 6), bx = cx + tw / 2 - 2, by = cy - th / 2 - 2;   // the count badge
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(bx - bw / 2, by - 6.5, bw, 13, 6.5); ctx.fill();
+      ctx.strokeStyle = hov ? "#111827" : MAP_COL.apt; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = hov ? "#111827" : MAP_COL.apt; ctx.fillText(nt, bx, by + 0.5); }
     mapGeom.push({ id: "a" + lot, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
     nApt += us.length;
   }
@@ -1450,7 +1454,8 @@ function drawMap() {
   ctx.textBaseline = "alphabetic";
   const forSale = liveHouses().filter(x => x.sale).length;
   const nFirms = openFirms().filter(f => f.g !== BANK && hasSpace(f)).length;
-  document.getElementById("mapCount").textContent = `${shown} ${shown === 1 ? "house" : "houses"}` + (aptB.size ? ` · ${nApt} apartments in ${aptB.size} ${aptB.size === 1 ? "building" : "buildings"}` : "") + ` · ${forSale} for sale · ${nFirms} ${nFirms === 1 ? "business" : "businesses"} on ${nBiz} ${nBiz === 1 ? "lot" : "lots"} (${nLeased} leased) · ${nEmpty} empty business ${nEmpty === 1 ? "space" : "spaces"}` + (mapRuins ? ` · ${mapRuins} ruined ${mapRuins === 1 ? "lot" : "lots"}` : "");
+  { const mc = document.getElementById("mapCount"); mc.textContent = `${shown} ${shown === 1 ? "house" : "houses"}` + (aptB.size ? ` · ${nApt} apartments (${aptB.size} ${aptB.size === 1 ? "bldg" : "bldgs"})` : "") + ` · ${forSale} for sale · ${nFirms} ${nFirms === 1 ? "business" : "businesses"} (${nLeased} leased) · ${nEmpty} empty business ${nEmpty === 1 ? "space" : "spaces"}` + (mapRuins ? ` · ${mapRuins} ruined ${mapRuins === 1 ? "lot" : "lots"}` : "");
+    mc.title = `${shown} houses; ${nApt} apartments in ${aptB.size} apartment buildings; ${forSale} homes for sale; ${nFirms} businesses on ${nBiz} lots (${nLeased} leased); ${nEmpty} empty business spaces`; }
   ui.mapDrawn = { homes: shown + nApt, houses: shown, apts: nApt, aptBldgs: aptB.size, biz: nBiz, empty: nEmpty };
   disUI();
 }
