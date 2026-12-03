@@ -189,8 +189,14 @@ choices; those are settled unless he reopens them.
 
 ## Housing and land
 - Homes start with random owners (Nathan's picks: Construction builds homes, the bank lends only its deposits).
-  Monthly leases paid ahead; rent per home follows value; empty homes cut asking rent weekly. Tenants behind pay
-  arrears first and are evicted at a full month behind (the arrears stay as debt).
+  Monthly leases paid ahead. Tenants behind pay arrears first and are evicted at a full month behind (the arrears stay as debt).
+- **Landlords choose their rents** (Nathan, 2026-12-02, plan item 3; the 5% vacancy target, the weekly 1% cuts and the
+  market-rent starting ask are gone). Each market keeps a record of how fast homes let at each ask relative to their
+  market rent (days empty and lettings, a year's memory) and fits the chance a day of letting, λ = e^(a − e·log(ask ÷
+  market rent)), pulled toward a prior (a month's wait, e = 8 ± 4); each home's own lets vs expected scale it. Over a
+  tenancy of T days (town record, prior a year) the rent earned a day is r·T ÷ (T + 1/λ), highest where the expected wait
+  is T ÷ (e − 1): that's the ask for an empty home, re-chosen weekly (moving at most "Price change per week"), and the
+  rent at renewal (same limit). The 1.5-repair-visit floor stays. Seed 1 early on: e ≈ 2, T ≈ 100-150 days, ~7 homes empty.
 - **No land estimate anywhere** (Nathan, 2026-12-02: the town-wide land price only moved on sales and lagged the early
   ~18× price rise, so builders' 10% land test blocked building on stale numbers; "with a home on it, only the land+home
   price matters; without one, supply and demand set land"). Gone: the land price, "land moves with prices", the
