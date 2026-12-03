@@ -139,6 +139,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // builders' owners as dividends, which would hand part of the cost straight back to the founder.)
     { const to = S.live.find(c => c !== rich && !isMinor(c)); for (const h of rich.hold.slice()) if (S.firms[h.f].g === B) moveShares(S.firms[h.f], rich.id - 1, to.id - 1, h.shares); }
     settleJob(rich);                                                   // (paid for the days worked at their job first: leaving it settles them)
+    // (Fixture: the richest can pay for it without a loan: what's missing, plus a margin, moved to them in savings from the
+    // others, richest first, so this case is self-funded whatever the town's land prices are that day.)
+    { const need = startupTerms(rich, REP, avgWage, essDay).cost; let miss = Math.round(1.2 * need) + 60 * essDay * (1 + depsOf(rich)) - rich.cash - rich.dep;
+      for (const o of S.live.filter(c => c !== rich && c.dep > 0).sort((a, b) => b.dep - a.dep || a.id - b.id)) { if (miss <= 0) break; const x = Math.min(o.dep, miss); moveDep(o, rich, x); miss -= x; } }
     const t1 = startupTerms(rich, REP, avgWage, essDay), b1 = t1.builder, bc0 = b1.cash, w0 = rich.cash + rich.dep, nbl0 = S.bl.length;
     const f1 = foundBusiness(rich, REP, t1);
     // Its cost: its machines (budgeted), plus its premises: a lease's first month, a building bought, or a lot (its land
@@ -1507,7 +1511,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   sec(["builderPicksBest","builderPicksApt","builderPicksHouse","builderBuildsPlan","aptSoldAlone","aptLetAlone","aptRepairedAlone","aptBuildingRazed","aptLotFreed","aptMoneyConserved","aptTableColumns"], () => { params.disasters = 0; params.permits = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     reset(7); for (let d = 0; d < WARM; d++) tick();
-    const m = S.mkt, cu = S.bcu, f = openFirms(B)[0], ahead = unsoldNew();
+    const m = S.mkt, cu = S.bcu, f = openFirms(B).sort((a, b) => margCost(a) - margCost(b) || a.id - b.id)[0], ahead = unsoldNew();   // (the builder with the lowest crew cost: the one whose plan takes the best lot)
     m.th[1] = 0.55; m.th[2] = 0.45; m.th[4] = -0.15; m.risk = 0.1; m.price = Math.round(4 * cu);   // fixture: homes well above cost
     const lot = freeLots()[0];
     const brute = () => { let best = null;
@@ -1519,13 +1523,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     { const b = brute(), d = bestDesign(lot, cu, ahead); out.builderPicksBest = same(d, b) && DESIGNS.length === 36; }
     m.th[4] = 0.4; { const d = bestDesign(lot, cu, ahead); out.builderPicksApt = same(d, brute()) && d.apt === 1 && d.n >= 2; }
     m.th[4] = -1.5; { const d = bestDesign(lot, cu, ahead); out.builderPicksHouse = same(d, brute()) && d.apt === 0 && d.n === 1; }
-    m.th[4] = 0.4;
-    { let need = Math.round(40 * cu) - (fLiq(f) - f.pre);   // fixture: the builder can pay a crew for a big building (the richest invest: money just moves)
+    m.th[4] = 0.4; m.price = Math.round(2.5 * cu);   // (homes 2.5× cost here: the best building is one the town's spendable money can pay a crew for)
+    { const s0 = bestSite(margCost(f), unsoldNew(), null, freeLots()); let need = Math.round(1.05 * margCost(f) * (s0 ? s0.U : 40)) - (fLiq(f) - f.pre - f.mBud - (f.fund || 0));   // fixture: the builder can pay the crew for the building it should plan from money it hasn't set aside (the richest invest: money just moves)
       for (const r of S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { if (need <= 0) break; const y = Math.min(need, cashAvail(r)); if (y > 0 && payOut(r, y)) { f.cash += y; need -= y; } }
+      for (const x of S.firms.filter(x => x !== f && !x.closed && x.g !== BANK && x.cash > 0).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (need <= 0) break; const y = Math.min(need, x.cash); x.cash -= y; f.cash += y; need -= y; }   // (then other businesses' tills, if the people's spendable money falls short)
       buildPlans(); const p = f.plan, s = bestSite(margCost(f), unsoldNew(), null, freeLots());
       const n0 = S.houses.length; let ok = !!p && !!s && p.lot === s.lot && p.apt === s.apt && p.bed === s.bed && p.q === s.q && p.n === s.n;
       if (ok) { f.stock = p.U + 0.01; ok = specBuild(f); }
       const made = S.houses.slice(n0);
+      out.builderPlan = { plan: p && [p.lot, p.apt, p.bed, p.q, p.n], best: s && [s.lot, s.apt, s.bed, s.q, s.n], built: made.length, permits: permitsUsed() };
       out.builderBuildsPlan = ok && made.length === p.n && made.every(h => h.lot === p.lot && h.bed === p.bed && h.q === p.q && !!h.apt === !!p.apt && h.ownerF === f.id && h.sale) && Math.abs(f.stock - 0.01) < 1e-9; }
     // An apartment building of 3, made directly (the builder's plan forced): one per home record, sharing a lot.
     reset(7); for (let d = 0; d < WARM; d++) tick();

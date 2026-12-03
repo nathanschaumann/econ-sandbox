@@ -3010,7 +3010,7 @@ function housingDay(essDay) {
       // bidMax: owning it is as good as where they live now at p(r − g)/12 − own(r − s)/12 + upkeep = its worth + slack.
       const rg = (minRate / 100 - gain), byCost = !h || slack === Infinity || rg <= 0 ? Infinity : (12 * (pick.V + slack - upkeep) + own * (minRate - sav) / 100) / rg;
       if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: true, max: Math.max(h.sale.ask, Math.floor(Math.min(own / (P.downPct / 100 || 1e-9), byCost))) }); }
-      else if (ok(S.mkt.price, S.mkt.price, tt.R, why) != null) wanted++;
+      else if (ok(S.mkt.price, S.mkt.price, here, why) != null) wanted++;   // (would buy a home worth what theirs is to them, at its value, rather than keep paying their rent: nothing listed fits)
       else if (why.money) rationed += why.money;                        // turned down only because no bank had the money
     } else {
       // Their shares count too (at what a quick sale fetches, HOME_DISC) for a home whose rent earns more than the shares
