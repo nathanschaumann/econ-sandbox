@@ -154,8 +154,13 @@ choices; those are settled unless he reopens them.
   a year old, payments under 30% of sales, 84 months); **wage loans** (24 months, at most 2 months of sales); three
   missed payments or closing while owing is a default and goes into the industry's record.
 - **Construction loans** (Nathan, 2026-12-02: priced loans secured on the home being built; `conLoan`). A builder whose own
-  money (plus the wage loan it can still get, plus what it has built) doesn't cover the crew cost of its next planned
-  home borrows the gap, at most one home's crew cost not yet secured on a finished home (topped up at the same bank).
+  money (plus the wage loan a bank would make it today, plus what it has built) doesn't cover the crew cost of its next
+  planned home borrows the gap, at most one home's crew cost not yet secured on a finished home (topped up at the same
+  bank). **Drawn as the work is done** (2026-12-02): the bank promises the amount; on payday the builder draws the homes-for-
+  sale share of its payroll that its own money doesn't cover, as far as the vault can pay; interest only on what's drawn;
+  a promise the plan no longer needs is let go, and one never drawn ends when the home goes up or the builder closes.
+  (Paid out up front, about a quarter of construction lending was lost to builders closing mid-build, and borrowed cash
+  spent on other work left builders owing a home's crew cost with nothing built, unable to plan or crew anything.)
   Priced per borrower like any loan (`conQ`): the home's expected sale value (comparables less price risk) repays it, so
   loan ÷ value plays the part of payments ÷ income; its other loan payments and construction loans count against it; the
   builders' default record is the base; a missed payment, or a record under a year (up to 2× the odds when brand new),
@@ -230,11 +235,13 @@ choices; those are settled unless he reopens them.
   (comparable sales and how long new homes take to sell); the threat of a newcomer builder limits it like any business;
   two empty phases running: it cuts a step a week. Never below its crew cost, at most "Price change per week" a week.
   Its own homes for sale sell at what buyers pay (comparables), so for them its cost is its crew cost.
+- **A builder holding prepaid orders** (2026-12-02) whose last worker leaves stays open up to VACANT_DAYS looking for a
+  crew, like a well-paying business, instead of closing on work it was paid for (closing loses the orders).
 - **Builders' crews** (Nathan: "hire while one more worker's homes are worth more than their pay"; BUILD_DAYS, ORDER_DAYS,
   BUILD_MAX and the 1.2× wage test are gone). Daily, over the next 180 days a builder lists its work and what each unit is
   worth: orders it owes (what they paid), orders it expects at its quote (its recent rate), and homes for sale one by one
   (each worth its expected price less lot and carrying cost; a home is planned only while that beats its crew cost, on a
-  free lot no other builder planned, with a permit, and while its spare money plus the wage loan it can still get, or a
+  free lot no other builder planned, with a permit, and while its spare money plus the wage loan a bank would make it today (counting one banks refuse left builders missing payrolls), or a
   construction loan, covers their crew cost: a home for sale is paid for until it sells; without that, a builder hired
   crews it couldn't pay). Built stock does the first of it. It wants one more worker while the
   work that worker would do is worth more than their crew cost; orders' share of the planned work goes to orders. More
@@ -307,7 +314,10 @@ choices; those are settled unless he reopens them.
   (`WARM`; `ENTRY_LAG` + 14 where entry is tested) and run only the days needed; picking "whatever seed 7 has on day N"
   broke whenever the town's path moved. One exception: the short-handed builder (`rateFillsCrew`) starts on day 730 (and the company loan waits until its
   business is a year old),
-  because in the first two years pay climbs about as fast as a rate may rise (5% a week). Checks "in a real run"
+  because in the first two years pay climbs about as fast as a rate may rise (5% a week); its construction loans are paid
+  off first with money moved to it. The storm fixture (`townRebuilds`) gives the destroyed homes' owners, from the richest
+  others, what clears their debts plus 1.5× a rebuild quote; the unfunded-barrier fixture keeps opening a farm, even in
+  leased premises, above twice the richest would-be founder's whole wealth (cash, savings, shares, homes). Checks "in a real run"
   (rates move weekly, accrual, long-run identities, charts) watch a rule hold every day of a run; they don't pick a case.
   Never loosen a check that describes intended behaviour; change the fixture.
 
