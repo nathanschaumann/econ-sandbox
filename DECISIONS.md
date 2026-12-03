@@ -126,8 +126,11 @@ choices; those are settled unless he reopens them.
 - **Entry decides how high prices go** (Nathan: a business may limit its price for fear of competitors, "but it
   shouldn't be a fixed rule and some businesses with high moats or barriers to entry should be unlimited in how much
   they can charge"). No fixed markup cap.
-  - Entry price (`entryView.pLim`): the cheapest industry price at which a newcomer pricing 5% under the cheapest, with
-    an equal share of units wanted, earns back its startup cost, premises and loan interest over 3 years.
+  - Entry price (`entryView.pLim`): the cheapest industry price at which a newcomer, with an equal share of units
+    wanted at its own price, earns back its startup cost, premises and loan interest over 3 years. Its own price is
+    its most-profit one (markup e/(e+1) on its cost), never above a cent under the cheapest (plan item 12, 2026-12-03;
+    replaces the fixed 5% undercut). Its loan is what a typical would-be founder (median money on hand in the workforce)
+    can't put in (replaces the 10% planned down payment).
   - A business whose own price decides entry compares limit pricing (0.99 × entry price) with the full price and a
     chance P of a newcomer 60 days later (then it keeps n/(n+1) of sales at the entry price). P = 0 if the industry is
     full (5), startups are off, or no builder or manufacturer is open; 1 if someone could pay for a rival today; else
@@ -136,9 +139,13 @@ choices; those are settled unless he reopens them.
     loans judged on the business's expected profit (see Banks), not a regulator or a cap.
 
 ## Startups, entry, selling and closing
-- **Who and when:** low earners and the unemployed (after "Start a business after" days, default 30) and anyone when
-  an industry's prices are past its entry price; best return first, at most one newcomer per industry every 60 days
-  (would-be founders watch how a fresh one does).
+- **Who and when** (Nathan 2026-12-02, plan item 12; replaces "under half the average wage" and "industry paying 50%+
+  above average"): every day each person in the workforce compares what founding would pay them a month (best industry
+  with room: a worker's pay there plus its expected profit over 3 years after cost and loan interest) with what they earn
+  now (out of work: average wage × the chance of having a job). After "Start a business after" days in a row (default
+  30) they try the industry where founding pays most, and only open if their own terms still beat their pay
+  (`founderTake` vs `payNow`). Anyone may also open when an industry's prices are past its entry price; best return
+  first, at most one newcomer per industry every 60 days.
 - **Startup cost** = premises + machines: `IND[g].capWk` weeks of the average wage (repair 4 … utility 40) × the
   "Startup costs" setting, split by the industry's capital weights; premises are the cheapest of leasing an empty
   building, buying one, or buying an empty lot at the going price and building (`spaceOptions`). The cost goes to
@@ -147,7 +154,10 @@ choices; those are settled unless he reopens them.
   startup's raw estimate is recorded and checked when it closes or turns 3; founders, banks and incumbents scale
   estimates by the average ratio (−1 to 2 each), shrunk toward 1 as if 10 startups had met expectations.
 - **Refused founders save up:** a target (the smallest share of the cost at which a bank's offer would pay, plus a
-  month of costs), spend at most half of what's left after housing, ask a bank only every 30 days, give up after 3
+  month of costs); how much of what's left after housing they keep spending is their own choice (`goalShare`, plan item
+  12; replaces a fixed half): the share that maximizes the business's expected profit for every month sooner it opens
+  (within 3 years) less the wellbeing cost of uneven spending (log utility: usual × (ln(1/k) − (1 − k)) a month beyond
+  the money, which they keep), never below household essentials. They ask a bank only every 30 days and give up after 3
   years. Asking daily kept banks' scarcity price high; not asking at all let utilities reach 940× cost.
 - **Hand-off and sale** (Nathan approved: "Let founders sell or hand off their business instead of walking away"). A
   business that loses its last worker stays open up to 30 days looking for staff if it paid at least half the average
@@ -199,8 +209,10 @@ choices; those are settled unless he reopens them.
   everything. Its pension plan closes first so the surplus goes to savers.
 - **Mortgages:** fixed rate, 30 years. Buyers need the down payment and owning must cost no more than renting (see
   Buy vs rent). Landlords buy at a 7%+ yield.
-- **Founders' loans** (personally guaranteed, 84 months, at least 10% down) and **company loans** (business's own name,
-  a year old, payments under 30% of sales, 84 months); **wage loans** (24 months, at most 2 months of sales); three
+- **Founders' loans** (personally guaranteed) and **company loans** (business's own name, a year old): the borrower
+  picks the term (3, 5, 7 or 10 years; plan item 12 replaces a fixed 7) whose payments are worth least to them at what
+  their own money earns (founder: the business's expected return or their savings rate; company: owners' required
+  yield), each term priced by the banks for that borrower; **wage loans** (24 months, at most 2 months of sales); three
   missed payments or closing while owing is a default and goes into the industry's record.
 - **Construction loans** (Nathan, 2026-12-02: priced loans secured on the home being built; `conLoan`). A builder whose own
   money (plus the wage loan a bank would make it today, plus what it has built) doesn't cover the crew cost of its next

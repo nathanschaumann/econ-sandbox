@@ -169,7 +169,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     }
     const vault0 = vaultTotal(), fromDep = Math.max(0, t2.own - poor.cash), emp = poor.job >= 0 && S.firms[poor.job].g !== BANK ? S.firms[poor.job] : null, ed0 = emp ? emp.dep : 0;   // leaving their job, their employer pays them from its till, then its savings
     const f2 = t2.ok ? foundBusiness(poor, g2, t2) : null, l2 = f2 && f2.loan != null ? S.bl[f2.loan] : null;
-    out.startupGetsLoan = !!l2 && l2.amt === t2.loan && t2.loan > 0 && t2.own > 0 && l2.rate === t2.o.r && l2.bk === t2.o.b.id && (l2.rate >= S.firms[l2.bk].rate + BL_MARGIN - 0.01 || l2.peak) && l2.pay === annuity(l2.amt, l2.rate, BL_MONTHS)
+    out.startupGetsLoan = !!l2 && l2.amt === t2.loan && t2.loan > 0 && t2.own > 0 && l2.rate === t2.o.r && l2.bk === t2.o.b.id && (l2.rate >= S.firms[l2.bk].rate + BL_MARGIN - 0.01 || l2.peak) && l2.pay === annuity(l2.amt, l2.rate, l2.n) && BL_TERMS.includes(l2.n)
       && vault0 - vaultTotal() === t2.loan + fromDep + (emp ? ed0 - emp.dep : 0) && bizLoanOf(poor) === t2.loan && ok();
     out.bizLoan = l2 ? { cost$: Math.round(t2.cost / 100), own$: Math.round(t2.own / 100), loan$: Math.round(t2.loan / 100), rate: l2.rate, mortgage: S.rate, pay$: Math.round(l2.pay / 100) } : { refused: t2 && t2.why, industry: IND[g2].id };
     // 3. The founder takes another job and has nothing to pay with; the business paid nothing (so it can't hire
@@ -1127,9 +1127,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const pick = () => openFirms().filter(x => IND[x.g].shop !== false && x.made > 0 && openFirms(x.g).length < MAX_FIRMS && !openFirms(x.g).some(y => S.day - y.founded < ENTRY_LAG + 14)).sort((a, b) => b.made * b.price - a.made * a.price || a.id - b.id)[0];
     const setUp = (f, k) => { for (let k = 0; k < 14 && openFirms(f.g).some(x => (S.day + 1 + x.id) % 7 === 0); k++) tick(); for (const c of S.cit) { c.lowDays = 0; c.goal = null; }   // (no business in the industry on its weekly review day: a rival's raise moves the margins; nobody saving toward a target: this checks the draw)
-      for (const x of openFirms(f.g)) x.qd = 10 * x.made;
-      let v; for (let i = 0; i < 6; i++) { v = entryView(f.g); for (const x of openFirms(f.g)) x.price = k * v.pLim; }
-      return entryView(f.g); };
+      const price = k => { for (const x of openFirms(f.g)) x.qd = 10 * x.made; let v; for (let i = 0; i < 6; i++) { v = entryView(f.g); for (const x of openFirms(f.g)) x.price = k * v.pLim; } };
+      price(0.9); tick(); for (const c of S.cit) { c.lowDays = 0; c.goal = null; }   // (a day of the brisk sales below the entry price first: its pay and hiring catch up, so its costs, and so the entry price, hold on the day checked)
+      price(k); return entryView(f.g); };
     S.lastBankStart = S.day;                                           // (fixture: a bank was just started, so none is founded these days: a new bank goes first)
     const f = pick(), g = f.g, n0 = openFirms(g).length, su0 = S.startups, m0 = money();   // (one nobody entered lately: at most one newcomer per ENTRY_LAG days)
     const v0 = setUp(f, 0.9); tick();
@@ -1156,8 +1156,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const safe = rateOf(base), poorer = rateOf({ ...base, Y: base.Y / 3 }), noSav = rateOf({ ...base, buf: 0 }), bankrupt = rateOf({ ...base, hist }),
       lowDown = rateOf({ ...base, amt: Math.round(0.95 * V), lgd: Math.max(LGD_MIN, (0.95 * V - FORE_REC * V) / (0.95 * V) * bizLGD()) });
     // a founder: the same startup loan, with the business expected to earn a lot, or nothing beyond their pay
-    const g = 0, cost = Math.round(IND[g].capWk * avgWageNow()), em = 4 * annuity(cost, 10, BL_MONTHS);
-    const bizRich = rateOf(bizQ(c, cost, RESALE * cost, g, em, 10 * em, 0)), bizBare = rateOf(bizQ(c, cost, RESALE * cost, g, em, 0, 0));
+    const g = 0, cost = Math.round(IND[g].capWk * avgWageNow()), em = 4 * annuity(cost, 10, 84);   // (a seven-year loan's payment)
+    const bizRich = rateOf(bizQ(c, cost, RESALE * cost, g, em, 10 * em, 0, 84)), bizBare = rateOf(bizQ(c, cost, RESALE * cost, g, em, 0, 0, 84));
     out.loanRisk = { safe, poorer, noSavings: noSav, bankrupt, down5: lowDown, founderProfitable: bizRich, founderPayOnly: bizBare, bankRate: b.rate };
     out.loanRateRisesWithRisk = isFinite(safe) && safe >= b.rate - 1e-9 && poorer > safe && noSav > safe && bankrupt > safe && lowDown > safe && bizBare > bizRich && isFinite(bizRich);
     // (2) Beyond the profit peak it refuses: a borrower whose income barely covers the payment is offered (if at all) no
@@ -1290,7 +1290,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * K_ADJ, wl = capWant(f, bizRate(f.g) / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / K_ADJ);   // as invest() does: builders booked up = wait
       const amt = Math.round(Math.min((wl[0] + wl[1]) * K_ADJ, tc));
       // The offer it should take: the lowest from a bank with the money, at a rate at which it still wants that much capital.
-      const books = bookMap(), q = coQ(f, amt, BL_MONTHS, RESALE * amt), wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / K_ADJ); return (w[0] + w[1]) * K_ADJ; };
+      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / K_ADJ); return (w[0] + w[1]) * K_ADJ; }, q = pickTerm(n => coQ(f, amt, n, RESALE * amt), o => wantAt(o.r) >= amt, reqYield()).q;   // the term its owners' money makes cheapest
       const best = bankList().map(b => offerFrom(b, q)).filter(o => o && wantAt(o.r) >= amt).sort((x, y) => x.r - y.r || x.b.id - y.b.id).find(o => canLend(o.b, amt, books));
       const canLend_ = amt >= CO_MIN * rev && !!best;
       invest(f, 0); const l = S.cl[n0];
