@@ -7,12 +7,13 @@ const A={w:0,cpi:0,bm:0,u:0,f:0,g:0,hl:0,own:0,p0:0,p1:0,n:0,bmn:0};
 const mk=IND.map(()=>[]); let mkMax={v:0};
 const sumC=k=>S.cit.reduce((s,c)=>s+(c[k]||0),0);
 const d0=sumC('divs'), e0=sumC('earned'); const st0=S.startups, cl0=S.closures;
-const b0=S.built, rb0=S.rebuilds||0, sl0=S.sales||0; let emptyLots=0;
+const b0=S.built, rb0=S.rebuilds||0, sl0=S.sales||0; let emptyLots=0; let SR0=null;
 const fl={first:[0,0],second:[0,0],newer:[0,0]}; let ratDays=0; const BR={n:0,rate:0,lam:0,mid:0,sav:0,banks:0,eq0:0};
 const L={m:[],b:[],c:[]}; let nM=S.loans.length,nB=S.bl.length,nC=S.cl.length; const ex={m:0,b:0,c:0};
 const CP={}, BP={}, BCU={}, CR={days:0,staff:0,want:0,n:0}; const X={lease:0,own:0,vac:0,vd:0}; let suExpS=0; const SU=new Map(); let rejP0=S.blRejPeople||0; const fc0=S.foreclosures, bd0=S.bizDefaults||0, cd0=S.coDefaults||0, rej0=S.blRejected||0;
 for (let d=1; d<=365*${years}; d++) {
   const ratE0=S.ratEma||0;
+  if (d===365*(${years}-1)+1) { SR0=new Map(); for (const c of S.live) { const a=ageOf(c); if (c.job>=0&&a>=30&&a<60) SR0.set(c, [c.earned, c.cash+c.dep+stocksOf(c)+raValue(c)]); } }
   tick(); if (money()!==S.total) bad++;
   if ([365,730,1825,3650,7300].includes(d)) { CP[d]=S.hist.cpi.at(-1); BP[d]=S.mkt.bld/100; BCU[d]=isFinite(S.bcu)?S.bcu/100:null; }
   { const bs=openFirms(B); CR.days++; for (const f of bs) { CR.staff+=S.cit.filter(c=>c.job===f.id).length; CR.want+=f.crew||0; } CR.n+=bs.length; }
@@ -44,7 +45,9 @@ const r={}; for (const k of ['w','cpi','u','f','g','hl','own','p0','p1']) r[k]=A
 const dv=sumC('divs')-d0, ea=sumC('earned')-e0;
 const su=[...SU.values()].filter(e=>e.done); const real=e=>(e.sales-e.wages/e.ls)/(3*365)*30;
 const gr=S.hist.gdpReal; const gdpPc = gr ? gr.slice(-30).reduce((a,b)=>a+b,0)/30*365/S.live.length/100 : null;
-return {seed:${seed}, ret:{n:S.retN||0, sum:S.retSum||0, old:S.live.filter(c=>!c.retired&&!isMinor(c)&&ageOf(c)>=70).length, oldWork:S.live.filter(c=>c.job>=0&&ageOf(c)>=70).length, walk:S.walkaways||0}, CP, BP, BCU, CR, builtYr:(S.built-b0)/${years}, rebuiltYr:((S.rebuilds||0)-rb0)/${years}, salesYr:((S.sales||0)-sl0)/${years}, emptyLots:emptyLots/(365*${years}), X:{leaseShare: X.lease/Math.max(1,X.lease+X.own), vacant: X.vac/Math.max(1,X.vd)}, gdpPc, rejP:(S.blRejPeople||0)-rejP0, su:{n:su.length, expS:su.reduce((a,e)=>a+e.exS,0), exp:su.reduce((a,e)=>a+e.ex,0), real:su.reduce((a,e)=>a+real(e),0), ratios:su.map(e=>e.ex>0?real(e)/e.ex:null).filter(x=>x!=null), closed3:su.filter(e=>e.days<3*365-1).length}, repL:S.repLoans||0, repLent:S.repLent||0, repDecl:S.repDeclined||0, cond:S.houses.filter(h=>!h.gone).reduce((a,h)=>a+h.cond,0)/Math.max(1,S.houses.filter(h=>!h.gone).length), bad, maxU, worst, emptyDays, ...r, own20:S.hist.own.at(-1), hl20:S.hist.homeless.at(-1), profShare: dv/(dv+ea), laidYr: laid/${years}, payYr:(S.payLayoffs||0)/${years}, missYr:(S.payShorts||0)/${years}, startYr:(S.startups-st0)/${years}, closeYr:(S.closures-cl0)/${years}, mk: mk.map(med), mkMax,
+const SR=[]; if (SR0) for (const [c,[e0,m0]] of SR0) { if (c.dead||c.job<0) continue; const de=c.earned-e0; if (de>0) SR.push(+((c.cash+c.dep+stocksOf(c)+raValue(c)-m0)/de).toFixed(3)); }
+const ad=S.live.filter(c=>!isMinor(c));
+return {seed:${seed}, ret:{n:S.retN||0, sum:S.retSum||0, ages:S.retAges||[], push:S.retPush||0, n65:ad.filter(c=>ageOf(c)>=65).length, w65:ad.filter(c=>ageOf(c)>=65&&!c.retired).length, n70:ad.filter(c=>ageOf(c)>=70).length, w70:ad.filter(c=>ageOf(c)>=70&&!c.retired).length, plans:ad.filter(c=>!c.retired&&c.planAge!=null).map(c=>c.planAge), sr:SR, old:S.live.filter(c=>!c.retired&&!isMinor(c)&&ageOf(c)>=70).length, oldWork:S.live.filter(c=>c.job>=0&&ageOf(c)>=70).length, walk:S.walkaways||0}, CP, BP, BCU, CR, builtYr:(S.built-b0)/${years}, rebuiltYr:((S.rebuilds||0)-rb0)/${years}, salesYr:((S.sales||0)-sl0)/${years}, emptyLots:emptyLots/(365*${years}), X:{leaseShare: X.lease/Math.max(1,X.lease+X.own), vacant: X.vac/Math.max(1,X.vd)}, gdpPc, rejP:(S.blRejPeople||0)-rejP0, su:{n:su.length, expS:su.reduce((a,e)=>a+e.exS,0), exp:su.reduce((a,e)=>a+e.ex,0), real:su.reduce((a,e)=>a+real(e),0), ratios:su.map(e=>e.ex>0?real(e)/e.ex:null).filter(x=>x!=null), closed3:su.filter(e=>e.days<3*365-1).length}, repL:S.repLoans||0, repLent:S.repLent||0, repDecl:S.repDeclined||0, cond:S.houses.filter(h=>!h.gone).reduce((a,h)=>a+h.cond,0)/Math.max(1,S.houses.filter(h=>!h.gone).length), bad, maxU, worst, emptyDays, ...r, own20:S.hist.own.at(-1), hl20:S.hist.homeless.at(-1), profShare: dv/(dv+ea), laidYr: laid/${years}, payYr:(S.payLayoffs||0)/${years}, missYr:(S.payShorts||0)/${years}, startYr:(S.startups-st0)/${years}, closeYr:(S.closures-cl0)/${years}, mk: mk.map(med), mkMax,
   fl, ratDays, BR, L, ex, def:{m:S.foreclosures-fc0, b:(S.bizDefaults||0)-bd0, c:(S.coDefaults||0)-cd0}, rej:(S.blRejected||0)-rej0, fails:S.bankFails||0, why:(S.bankLog||[]).reduce((a,e)=>{a[e.why]=(a[e.why]||0)+1;return a;},{}), banks:bankList().length};
 `);
 require('fs').writeFileSync(file, JSON.stringify(out));
