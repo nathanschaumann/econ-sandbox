@@ -1552,7 +1552,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.aptBuildingRazed = [u1, u2, u3].every(h => h.gone) && !liveHouses().some(h => h.lot === lot);
       out.aptLotFreed = !S.lots[lot].held && S.lots[lot].own === -1 && freeLots().includes(lot) && bid > 0 && S.lots[lot].paid > paid0;   // (a builder paid the two citizen owners their shares)
       out.aptMoneyConserved = money();
-      setTab("home"); out.aptTableColumns = !!(tHome.colMap.type && tHome.colMap.bldg) && tHome.colMap.type.get(u1) === "Apartment" && tHome.colMap.bldg.get(u1) === u1.bldg && tHome.colMap.type.get({}) === "House"; setTab("ind"); } });
+      setTab("home"); out.aptTableColumns = !!(tHome.colMap.type && tHome.colMap.aptB) && tHome.colMap.type.get(u1) === "Apartment" && tHome.colMap.aptB.get(u1) === u1.bldg && tHome.colMap.type.get({}) === "House"; setTab("ind"); } });
   // Several banks: two on day 0; a new bank founded with its owner's money as equity; borrowers go to the
   // cheapest bank that will lend; the overnight market; savers moving toward a better rate; a failure; a long run.
   sec(["day0TwoBanks","bankFounded","cheapestLenderWins","interbankBorrows","interbankRepaid","interbank","saversMoveToBetterRate","saversMoved","bankFails","failSaversProRata","bankFailure","bankFailLogged","depositsBackedPerBank","banksLongRun","banksAfter15y","bankRateSeries","bankRateChart","citizenBankColumn"], () => { params.disasters = 0;
