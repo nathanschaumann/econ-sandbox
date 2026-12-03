@@ -130,13 +130,19 @@ const FOUNDER_DAYS = 365, BL_TERMS = [36, 60, 84, 120], BL_MARGIN = 1.5, BL_PRIO
 // toward the one that earns the most net of the output it gives up.
 const RS_MAX = 0.3, RS_START = 0.05, RS_STEP = 0.02, RD_P = 0.5, RD_GAIN_LO = 0.05, RD_GAIN_HI = 0.15, RD_DIFFUSE = 0.1, RD_HORIZON = 10,
   RD_MEM = 10, RD_SHRINK_F = 3, RD_SHRINK_I = 5, RD_PRIOR = 0.3;
-// Ages, births and deaths (see lifeDay). Citizens are born, grow up in their parent's home, work from 18, retire at
-// RETIRE (or up to RETIRE_LATE if they can't afford to yet) and die at a Gompertz-Makeham rate: MORT_M + MORT_A·e^(MORT_B·age)
+// Ages, births and deaths (see lifeDay). Citizens are born, grow up in their parent's home, work from 18, choose when to
+// retire (see retireChoice; the starting town's RETIRE0+ are already retired) and die at a Gompertz-Makeham rate: MORT_M + MORT_A·e^(MORT_B·age)
 // a year, ~78 years on average. Single adults aged FERT_LO-FERT_HI with a home have children: "Birth rate" (a real
 // country's two-parent rate) ÷ REPLACE children each over those 20 years. Children need CHILD_NEED of an adult's goods
 // (classes in full), bought by whoever they live with. N_CIT is the starting population.
-const ADULT = 18, RETIRE = 65, RETIRE_LATE = 70, RETIRE_YEARS = 5, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
+const ADULT = 18, RETIRE0 = 65, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
   MORT_M = 0.0005, MORT_A = 3.8e-5, MORT_B = 0.09, HOME_SHARE = 0.35, GROWTH0 = 0.0058;
+// Retirement (Nathan 2026-12-02, plan item 13: no forced age). Output falls with age: OUT_DROP of a worker's output a year
+// past OUT_AGE (at least OUT_MIN of it; studies of older workers find small, steady declines), and their pay with it.
+// From RET_LOOK, once a year on their birthday, a person still in the workforce weighs another year of work against
+// retiring now (retireChoice). PEN_AGE: employer pensions are paid from this age (the plans' rule), once retired.
+const OUT_AGE = 50, OUT_DROP = 0.015, OUT_MIN = 0.3, RET_LOOK = 60, PEN_AGE = 65;
+const ageOut = c => { const a = (S.day - c.born) / 365; return a <= OUT_AGE ? 1 : Math.max(OUT_MIN, 1 - OUT_DROP * (a - OUT_AGE)); };
 const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","Kai","Lena","Milo","Nia","Owen","Pia","Quin","Rosa","Sam","Tara","Uma","Vic","Wren","Xavi","Yara","Zed","Abe","Bea","Cole","Dina","Ezra","Flo","Gil","Hope","Ian","June","Kurt","Lou","Mae","Ned","Opal","Pete","Ruth","Sid","Tess","Ugo","Vera","Walt","Yuki","Zoe"];
 
 const PARAM_DEFS = [
@@ -151,6 +157,7 @@ const PARAM_DEFS = [
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
   { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "retireWorth", label: "A year of retirement is worth", tip: "How much people value a year of free time, as a share of a year of their full pay (what they earned before age began to slow them, from 50 on: 1.5% less output, and pay, a year). From 60, once a year, everyone still working weighs another year of pay, plus the bigger pension and savings it brings, against a year of free time; money counts for less the better off they already are, and nobody retires before their savings and pension would last their expected remaining life (from the town's death rates). 80%: a comfortable worker retires at about 63-65, as in the US; poorer people work longer.", stops: [40,60,80,100,150], def: 80, badge: v => `${v}% of a year's pay`, tick: v => `${v}%` },
   { id: "birthRate",  label: "Birth rate",              tip: "Children per woman in a real country with two-parent families (2.1 keeps the population steady). Here every adult is a single parent, so each adult aged 20-40 with a home of their own has this ÷ 2.1 children over those years: at 2.5, about 1.2 each, and the town grows ~0.5%/yr.", stops: [1.5,2.1,2.5,3,4], def: 2.5, badge: v => `${v} per woman`, tick: v => `${v}` },
   { id: "disasters",  label: "Disasters",               tip: "Random events that destroy homes and hurt businesses, with no insurance. Normal: a house fire hits about 0.3% of homes a year, a storm or flood wrecks a neighborhood about every 20 years, and an earthquake damages the whole town about once a century. Destroyed homes are torn down (their mortgages stay owed), but the land is still the owner's: they rebuild or sell the lot; damaged ones need repairs; hit businesses lose their stock and close for days or weeks. Rare is a third as often, Frequent three times.", stops: [0,0.3,1,3], def: 1, badge: v => ({ 0: "Off", 0.3: "Rare", 1: "Normal", 3: "Frequent" })[v], tick: v => ({ 0: "Off", 0.3: "Rare", 1: "Norm", 3: "Often" })[v] },
   { id: "permits",    label: "Building permits",        tip: "How many new homes builders may put up for sale each year. Land is limited and the best spots go first, so strict rules mean fewer homes for a growing town and higher prices and rents; loose rules mean more building and cheaper homes. An owner rebuilding their own home after a fire or storm doesn't need one.", stops: [1,2,3,5,8,12,0], def: 5, badge: v => v ? `${v} homes/yr` : "No limit", tick: v => v ? `${v}` : "∞" },
@@ -335,7 +342,7 @@ function payWorker(f, c, amt, hrs, avgWk, essDay) {
   if (penOn(f)) { let e = c.pens.find(x => x.f === f.id); if (!e) c.pens.push(e = { f: f.id, yrs: 0, pay: 0, cut: 1, owed: 0 }); const y = amt * 365 / P.payday; e.pay = e.yrs > 0 ? 0.75 * e.pay + 0.25 * y : y; e.yrs += P.payday / 365; }
   // Retirement account: their share of this paycheck, unless they're in debt or short of a month's costs.
   let x = 0;
-  const rate = ageOf(c) < RETIRE ? Math.min(RA_MAX, raBase(c) * Math.min(2, Math.max(0.5, Math.sqrt(avgWk > 0 ? amt * 7 / P.payday / avgWk : 1)))) : 0;
+  const rate = !c.retired ? Math.min(RA_MAX, raBase(c) * Math.min(2, Math.max(0.5, Math.sqrt(avgWk > 0 ? amt * 7 / P.payday / avgWk : 1)))) : 0;
   if (rate > 0 && owes(c) <= 0 && c.cash + c.dep - amt * rate >= 30 * essDay * (1 + depsOf(c)) + housingCost(c)) { x = Math.floor(amt * rate); c.cash -= x; c.ra += buyUnits(x); S.raIn += x; S.fi += x; }
   addInc(c, amt - x);
 }
@@ -689,7 +696,7 @@ function coldStart(seed) {
   // Ages, families; working-age adults get jobs, 65+ are retired.
   const born = startAges(rng, N_CIT), yrs = born.map(b => -b / 365);
   const workIdx = [], consumers = yrs.reduce((a, y) => a + (y < ADULT ? CHILD_NEED : 1), 0);
-  yrs.forEach((y, i) => { if (y >= ADULT && y < RETIRE) workIdx.push(i); });
+  yrs.forEach((y, i) => { if (y >= ADULT && y < RETIRE0) workIdx.push(i); });
   const NW = workIdx.length;
   // Starting jobs in proportion to the work each industry needs: daily demand (want growth
   // / relief per purchase, for everyone, children at CHILD_NEED) / output per worker. Every industry gets at least one.
@@ -706,7 +713,7 @@ function coldStart(seed) {
   const nAdult = yrs.filter(y => y >= ADULT).length;
   for (let i = 0; i < N_CIT; i++) {
     const adult = yrs[i] >= ADULT, c = newCitizen(i, randName(rng, names), jobOf[i], 0);
-    c.born = born[i]; if (yrs[i] >= RETIRE) { c.retired = true; c.retiredDay = 0; }
+    c.born = born[i]; if (yrs[i] >= RETIRE0) { c.retired = true; c.retiredDay = 0; }
     c.taste = IND.map(() => 0.5 + rng());
     c.want = IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50);
     c.talent = randTalent(rng);
@@ -2756,7 +2763,7 @@ const cents = d => Math.max(1, Math.round(d * 100));
 // experience = 1×). Experience and classes climb toward the industry's ceiling (top) on a
 // diminishing-returns curve: ~95% of the experience gain after `master` years. High-skill
 // industries also reward classes and talent more. Skill gaps (setting) scales every gap.
-const prodRel = (c, g) => prodOf(c.talent, c.classes, c.exp[g], g);
+const prodRel = (c, g) => prodOf(c.talent, c.classes, c.exp[g], g) * ageOut(c);   // (output falls with age: ageOut)
 function prodOf(talent, classes, days, g) {
   const k = params.skillGap, L = Math.log(IND[g].top), lg = L / Math.LN2;
   const wC = 0.1 + 0.1 * lg, a = 0.25 + 0.2 * lg;   // class share of the ceiling, talent weight
@@ -3284,7 +3291,7 @@ const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
    - their money (cash, savings, shares at market value, retirement account), less what is set aside (repairs, a
      startup goal) and less a rainy-day fund (below);
    - working: their income after housing and loan payments (the last 28 days; out of work: what people out of work have
-     been hired at lately) until RETIRE (RETIRE_LATE if still working past it), times the chance of having a job (1 − the town's unemployment rate over ~3 years, MEMORY_DAYS); then the
+     been hired at lately) until the age the town retires at lately (S.retAge; at least a year more if older), times the chance of having a job (1 − the town's unemployment rate over ~3 years, MEMORY_DAYS); then the
      pension they have earned so far;
    - retired: their income after housing (pension, retirement-account draws) for the rest of their life.
    Rainy-day fund (workers only): the household's daily costs × how long a spell out of work has lasted lately (S.spell).
@@ -3307,7 +3314,7 @@ function spendPlan(p, essDay) {
   let pv;
   if (p.retired || !inWorkforce(p)) pv = W + net * 365 * ann(T, r);
   else {
-    const Tw = Math.min(T, Math.max(0, (age < RETIRE ? RETIRE : RETIRE_LATE) - age)), e = Math.max(0, 1 - (S.uRate || 0));
+    const Tw = Math.min(T, Math.max(1, (S.retAge ?? RETIRE0) - age)), e = Math.max(0, 1 - (S.uRate || 0));
     const y = p.job >= 0 ? net : Math.max(0, (S.rehireWk ?? S.avgWk ?? 0) / 7 - fixed);
     pv = W + y * 365 * e * ann(Tw, r) + penYear(p) * ann(T - Tw, r) * Math.pow(1 + r, -Tw);
   }
@@ -3344,6 +3351,34 @@ function bear(p) {
 function retire(c) {
   if (c.job >= 0) { const f = S.firms[c.job]; if (f.founder === c.id) f.left = true; settleJob(c); c.job = -1; }
   c.retired = true; c.retiredDay = S.day; c.lowDays = 0;
+  const a = ageOf(c); S.retN = (S.retN || 0) + 1; S.retSum = (S.retSum || 0) + a; S.retAge = S.retAge == null ? a : S.retAge + (a - S.retAge) / 50;   // the town's record (~50 retirements)
+}
+// Another year of work, or retire now? (plan item 13). Everything valued today at their bank's savings rate r over the
+// years they expect to live (T, LIFE_LEFT from the sim's death rates; A = the value of 1 a year for T years):
+// - retiring now, their resources are their money (cash, savings, shares, retirement account, less repair money) plus
+//   their pensions earned so far (paid from PEN_AGE): R0; working a year more adds this year's pay (their job's pay at their
+//   age's output; out of work: what people out of work are hired at, at their output, × the chance of a job) and, at an
+//   employer with a pension, another year of it: R1.
+// - Wellbeing: spending is smoothed over their remaining life (R / A a year) and valued as people value it (log: each
+//   dollar matters less the more they have), so working is worth A × ln(R1 / R0). A year of free time is worth the
+//   "A year of retirement is worth" setting (X) × a year of their full pay (before age slowed them), as money valued at
+//   what a dollar means to them spending R1 / A a year: X × full pay ÷ (R1 / A). So the well-off retire about when age
+//   has brought their output below X of their best, the less well-off later.
+// - They retire when free time is worth more, and only if R0 covers a year of their household's needs (essentials at
+//   what their wants for them cost, and housing) for each year they expect to live (A).
+function retireChoice(c, essDay) {
+  const age = ageOf(c), r = Math.max(0.001, (S.firms[c.bk]?.sav || 0) / 100), T = Math.max(1, LIFE_LEFT[Math.max(0, Math.min(120, Math.floor(age)))]), A = ann(T, r);
+  const f = c.job >= 0 ? S.firms[c.job] : null, k = ageOut(c);
+  const y = f ? hourly(c, f) * HOURS_WEEK * 52 : (S.rehireWk ?? S.avgWk ?? 0) * 52 * k * Math.max(0, 1 - (S.uRate || 0));
+  const full = y / k, W = Math.max(0, cashAvail(c) - (c.repFund || 0)) + stocksOf(c) + raValue(c);
+  const pv = P => { const d = Math.max(0, PEN_AGE - age); return P * ann(T - d, r) * Math.pow(1 + r, -d); };
+  const P0 = penYear(c), P1 = P0 + (f && penOn(f) ? PEN_ACC * y : 0);
+  const R0 = W + pv(P0), R1 = W + y + pv(P1) / (1 + r);
+  const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
+  const need = 365 * tasteCost(c, techW)[0] * (1 + depsOf(c)) + 12 * housingCost(c);   // a year of the household's essentials (what their wants for them cost at today's prices) and housing
+  if (!(R0 >= need * A)) return false;                                // their money and pension wouldn't last
+  const X = (params.retireWorth ?? 80) / 100, C1 = Math.max(1, R1 / A);
+  return A * Math.log(Math.max(1, R1) / Math.max(1, R0)) < X * full / C1;
 }
 // Who takes in a child whose guardian died: an adult brother or sister (one already in the same home first, then the
 // eldest), then a grandparent, then an aunt or uncle, otherwise a random household with a home.
@@ -3445,8 +3480,8 @@ function lifeDay(essDay) {
   const r = S.lrng;
   for (const c of S.live.slice()) if (r() < mortality(c)) die(c, essDay);
   for (const c of S.live) {
-    if (c.retired || S.day - c.born < RETIRE * 365) continue;
-    if (S.day - c.born >= RETIRE_LATE * 365 || c.cash + c.dep + stocksOf(c) + raValue(c) >= RETIRE_YEARS * Math.max(0, 365 * (essDay * (1 + depsOf(c)) + housingCost(c) / 30) - penYear(c))) retire(c);   // pension and retirement account count
+    if (c.retired || isMinor(c) || S.day - c.born < RET_LOOK * 365 || (S.day - c.born) % 365) continue;   // from RET_LOOK, once a year on their birthday
+    if (retireChoice(c, essDay)) retire(c);
   }
   // Family takes them in: a homeless adult, or a retiree renting who can't cover next month's rent, moves in with a
   // grown child (or a parent) who has a home. Their own children come with them; the household they join pays for a
@@ -3482,8 +3517,8 @@ function lifeDay(essDay) {
 const PEN_ACC = 0.015, PEN_LIFE = 82, PEN_SAFE_LIFE = 95, PEN_IMPAT = 0.01, PEN_ON = 1.05, PEN_OFF = 0.9, PEN_AMORT = 10, PEN_MAXC = 0.25, PEN_HOLIDAY = 1.25,
   TRUST_CASH = 0.002, TRUST_BUY = 0.5, TRUST_MAXP = 2, TRUST_OVER = 0.05, RA_NONE = 0.3, RA_LO = 0.02, RA_HI = 0.10, RA_MAX = 0.15, RA_END = 90;
 const ann = (n, r) => n <= 0 ? 0 : (1 - Math.pow(1 + r, -n)) / r;                       // value of 1 a year for n years
-// Value today, per $1 of yearly pay, of one year's pension accrual for someone this age: an annuity from 65 to `life`, discounted at r.
-const penRate = (age, r, life) => PEN_ACC * ann(life - Math.max(RETIRE, age), r) * Math.pow(1 + r, -Math.max(0, RETIRE - age));
+// Value today, per $1 of yearly pay, of one year's pension accrual for someone this age: an annuity from PEN_AGE to `life`, discounted at r.
+const penRate = (age, r, life) => PEN_ACC * ann(life - Math.max(PEN_AGE, age), r) * Math.pow(1 + r, -Math.max(0, PEN_AGE - age));
 // To the worker: they'd have to self-insure to 95 and value money now a little more (PEN_IMPAT) than the fund does.
 // To the fund: it pays to an average lifespan (82) and earns what share buyers expect.
 const penValue = c => penRate(ageOf(c), reqYield() + PEN_IMPAT, PEN_SAFE_LIFE);
@@ -3551,7 +3586,7 @@ function retireDay() {
   let out = 0;
   for (const c of S.live) {
     if (!c.retired) continue;
-    for (const e of c.pens) {
+    if (ageOf(c) >= PEN_AGE) for (const e of c.pens) {
       const f = S.firms[e.f], due = Math.round(penBen(e) / 12) + e.owed;
       if (due <= 0) continue;
       out += due;
@@ -3764,7 +3799,7 @@ function founderTakes(avgWage) {
   const n = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0) n[c.job]++;
   return IND.map((_, x) => { if (x === BANK || openFirms(x).length >= MAX_FIRMS) return -Infinity; const v = entryView(x); if (!v || !isFinite(v.need)) return -Infinity;
     let ws = 0, wn = 0; for (const f of openFirms(x)) if (f.weeklyWage != null) { ws += f.weeklyWage * n[f.id]; wn += n[f.id]; }
-    return (wn ? ws / wn : avgWage) * 30 / 7 + (v.profitH - v.need) / (ENTRY_YEARS * 12); });
+    const t = (wn ? ws / wn : avgWage) * 30 / 7 + (v.profitH - v.need) / (ENTRY_YEARS * 12); return Number.isFinite(t) ? t : -Infinity; });
 }
 function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   const P = params;
@@ -4215,7 +4250,7 @@ function recordHistory() {
   h.unemp.push(live.filter(c => c.job < 0 && inWorkforce(c)).length);   // adults under retirement without a job
   // Population: people alive, births and deaths so far, age groups, median age, households.
   { const ag = [0, 0, 0, 0], ages = live.map(c => S.day - c.born).sort((a, b) => a - b);
-    for (const a of ages) ag[a < ADULT * 365 ? 0 : a < 40 * 365 ? 1 : a < RETIRE * 365 ? 2 : 3]++;
+    for (const a of ages) ag[a < ADULT * 365 ? 0 : a < 40 * 365 ? 1 : a < RETIRE0 * 365 ? 2 : 3]++;
     h.pop.push(live.length); h.birthCum.push(S.births); h.deathCum.push(S.deathsN);
     h.ag0.push(ag[0]); h.ag18.push(ag[1]); h.ag40.push(ag[2]); h.ag65.push(ag[3]); h.medAge.push(ages.length ? ages[Math.floor(ages.length / 2)] / 365 : null); }
   h.firms.push(openFirms().length);

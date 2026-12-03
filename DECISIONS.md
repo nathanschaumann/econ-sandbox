@@ -51,11 +51,20 @@ choices; those are settled unless he reopens them.
 - **Pocket cash follows the savings rate** (`cashKeep`): 30 days of costs at 2%, square-root rule, 7-60 days.
   Above that it is banked daily.
 - **Ages and households** (Nathan: age, births, deaths, households without marriage, children with their parent to
-  18; birth rate 2.5 per woman, made to work for single parents). Child < 18; adult at 18; retire at 65 if cash +
-  savings + stocks + retirement account cover 5 years of (costs − pension), else 70. Births: adults 20-40 with a home,
+  18; birth rate 2.5 per woman, made to work for single parents). Child < 18; adult at 18. Births: adults 20-40 with a home,
   daily chance birthRate ÷ 2.1 ÷ (20 × 365). Deaths: Gompertz, life expectancy ≈ 78. The dead stay in `S.cit`
   (`dead: true`); `S.live` is the living. Whoever someone lives with pays for minors and jobless adults. Family takes in
   the homeless and broke retirees.
+- **Retirement is each person's choice** (Nathan 2026-12-02, plan item 13; replaces retiring at 65 with 5 years of costs
+  saved, else 70). Output, and so pay, falls 1.5% a year from 50 (at least 30% of it). From 60, once a year on their
+  birthday, a worker weighs another year of work against a year of free time (`retireChoice`): resources = money +
+  pensions earned (paid from 65, once retired), spread over their expected remaining life from the sim's death rates;
+  work adds the year's pay and, at a pension employer, another year of it, valued with log utility (A × ln(R1/R0)). Free
+  time is worth the new setting "A year of retirement is worth" × a year of their full pay, as money at the margin of what
+  they'd spend a year. Default 80%: the well-off then retire when age has cut their output below 80% of their best, about
+  63-64, near the US average; the less well-off later. They retire only if their money and pensions cover their
+  household's essentials (what their wants for them cost) and housing for every year they expect to live. The starting
+  town's 65+ start retired.
 - **Estates:** business loans, then debts, from cash and savings, then shares; the rest written off like a
   bankruptcy. Heirs: children, else parent, else siblings, else all adults. Homes pass with their mortgages.
 

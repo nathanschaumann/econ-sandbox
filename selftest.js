@@ -35,7 +35,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const own = S.hist.own[0], ll = S.cit.filter(c => homesOf(c).length > 1).length;
     out.day0Start = { own, landlords: ll, loans: S.loans.length, homes: S.houses.length, homeless: S.hist.homeless[0], pop: S.live.length, households: S.hist.heads[0], gini: +S.hist.gini[0].toFixed(2), cash$: [Math.min(...S.cit.map(c => c.cash + c.dep)), Math.max(...S.cit.map(c => c.cash + c.dep))].map(v => Math.round(v / 100)) };
     // Ages: the stable mix (about a quarter children, a sixth 65+), every child in a parent's home, no money with children.
-    const kids = S.live.filter(isMinor), old = S.live.filter(c => ageOf(c) >= RETIRE);
+    const kids = S.live.filter(isMinor), old = S.live.filter(c => ageOf(c) >= RETIRE0);
     out.day0Ages = { kids: kids.length, old: old.length, median: +S.hist.medAge[0].toFixed(1), workers: S.live.filter(c => c.job >= 0).length };
     out.day0AgesFamilies = kids.length >= 18 && kids.length <= 36 && old.length >= 10 && old.length <= 25 && kids.every(c => c.with >= 0 && c.par >= 0 && dwelling(c) >= 0 && c.cash + c.dep === 0 && !c.hold.length && c.job < 0)
       && old.every(c => c.retired && c.job < 0); }
