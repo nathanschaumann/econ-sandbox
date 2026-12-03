@@ -499,9 +499,40 @@ bankrupt found no buyer), `rateFillsCrew` (the builder never filled its crew of 
 bank had lent out most of its savings: the chosen bank's vault, $536k vs a $52k reserve, is mostly its own equity, so
 savers leaving never took it below its reserve; prepaid company loans return principal to vaults). Not traced.
 
+**Banks, hiring, pay and stocks, plan items 8-11 (2026-12-02, 16 seeds × 20 years):**
+
+| Measure | Main | Items 2 + 5 | Items 8-11 |
+|---|---|---|---|
+| Collapses | 0 | 0 | 0 |
+| Unemployment | 5.42% | 5.03% | 4.30% |
+| Homeless (year 20) | 10.2 (5.9) | 25.8 (29.5) | 33.6 (39.8) |
+| Homeowners (year 20) | 49% (32%) | 38% (23%) | 34% (20%) |
+| Homes built a year (rebuilds) / home sales a year | 0.72 / 6.1 | 2.01 (0.76) / 11.2 | 2.84 (1.36) / 17.0 |
+| Real GDP per person, year 20 | $13,158 | $14,998 | $9,990 |
+| Company-loan defaults per loan-year | 0.089 | 0.235 | 0.336 |
+| Bank failures per seed | 5.6 | 13.1 | 5.5 |
+| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% | 10.3 / 13.2 / 20.3% | 8.8 / 17.4 / 23.0% |
+| CPI years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 | 1,291 / 2,463 / 1,355 / 1,263 / 633 | 2,076 / 2,526 / 2,240 / 1,922 / 1,572 |
+| Missed payrolls a year / layoffs a year | 436 / 235 | 392 / 211 | 276 / 392 |
+| Gini | 0.726 | 0.752 | 0.836 |
+
+Self-test 1280×800: 6 fail. `interbankBorrows`/`interbankRepaid` (as before: no bank has lent out most of its savings
+on day ~60; a fixture that moved other banks' loans to it found too few loans that early, not kept).
+`estateSplitEqually` (Chrome only; the same steps pass in Node; not traced). `stockSoldDownByPrice`/`stockPriceRecovers`
+(the overstocked clothing shop took on a new worker while overstocked, likely an undercut swap counted as a hire, and
+hadn't cleared its stock in 200 days; not traced). `newColumnsClipped` (a business had issued 6.5M shares, ~180 issues
+of 5%; the two columns were widened, which should fix the check; the issuing is untraced). Now passing:
+`bankruptcySellsShares`, `rateFillsCrew`, `monopolyDrawsFundedEntrant`. The bank-failure fixture now pays out the
+failing bank's cash too (a failing bank's cash goes to its equity first).
+
 ## Open questions
-- **Self-test (2026-12-02, items 2 + 5): 5 checks fail at both sizes** (see the table above for which and why, as far as
-  known). Housing group: all passed. `startupBecomesCapital` (failing at a3cb437) passes on
+- **Self-test (2026-12-02, items 8-11): 6 checks fail at 1280×800** (see the items 8-11 table for which and why, as far as
+  known).
+- **Items 8-11 (2026-12-02):** real GDP per person fell (year 20 $9,990 vs $14,998), homelessness and company-loan
+  defaults rose, inequality rose (Gini 0.84); bank failures fell to main's level. Suspects, untested: pay as an even split
+  of a worker's value (item 10) raises pay toward value when short-handed and cuts to half of it when slack, so pay swings
+  more than with 5% steps; fewer people hold shares (item 11), so share issues sell at low prices (one business issued
+  ~180 times); undercut matches cut pay ~2% (item 9). Housing group: all passed. `startupBecomesCapital` (failing at a3cb437) passes on
   this path; its fixture still doesn't count machines bought secondhand from a closing rival, so it may fail again.
 - **Collapses** (Nathan, 2026-12-02: no longer blocking; dealt with after all 14 plan items): seed 15 (257 days over
   20%) in the run above; seed 3 is fragile in quick.sh runs (firms fall to ~15 and rates near 34% in years 2-4 on some
