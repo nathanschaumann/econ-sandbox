@@ -557,7 +557,36 @@ of 5%; the two columns were widened, which fixed the check at 1680×1050; not re
 `bankruptcySellsShares`, `rateFillsCrew`, `monopolyDrawsFundedEntrant`. The bank-failure fixture now pays out the
 failing bank's cash too (a failing bank's cash goes to its equity first).
 
+**Founders, retirement and small choices, plan items 12-14 (2026-12-03, 16 seeds × 20 years):**
+
+| Measure | Main | Items 8-11 | Items 12-14 |
+|---|---|---|---|
+| Collapses | 0 | 0 | 4 (seeds 2, 4, 6, 10: 192-232 days over 20%) |
+| Unemployment | 5.42% | 4.30% | 5.38% |
+| Homeless (year 20) | 10.2 (5.9) | 33.6 (39.8) | 39.6 (55.2) |
+| Homeowners (year 20) | 49% (32%) | 34% (20%) | 33% (18%) |
+| Homes built a year (rebuilds) / home sales a year | 0.72 / 6.1 | 2.84 (1.36) / 17.0 | 2.48 (0.97) / 16.4 |
+| Real GDP per person, year 20 | $13,158 | $9,990 | $7,237 |
+| Company-loan defaults per loan-year | 0.089 | 0.336 | 0.418 (founder loans 0.541) |
+| Bank failures per seed | 5.6 | 5.5 | 5.25 |
+| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% | 8.8 / 17.4 / 23.0% | 8.6 / 18.4 / 24.5% |
+| CPI years 1 / 2 / 5 / 10 / 20 | 1,356 / 2,324 / 1,977 / 1,575 / 1,112 | 2,076 / 2,526 / 2,240 / 1,922 / 1,572 | 2,341 / 2,618 / 2,534 / 2,038 / 2,959 |
+| Retirements (16 seeds × 20 years) / average age | | (65-70 by rule) | 62 / 68.6; 120 people 70+ still in the workforce in year 20 (112 working) |
+
+A first full run before the startup-record fix (a negative record × a negative estimate made a loss look like a profit,
+so founders opened businesses expected to lose money): founder-loan defaults 0.88 per loan-year, CPI 22,600 in year 10.
+
 ## Open questions
+- **Items 12-14 (2026-12-03): 4 collapses, real GDP per person down to $7,237, homeless up.** Not traced. Suspects:
+  people now stay in the workforce into their 70s at falling output (few can show their money and pensions cover their
+  essentials and housing for their remaining years: only 62 retirements in 16 × 20 years); company-loan terms now chosen
+  (mostly 3 years when owners' yield is below the loan rate: bigger payments); share issues sized to need.
+- **Self-test after items 12-14:** see the final run's list in the report; new failures not traced: `handoffKeepsBusiness`,
+  `saleMovesOwnershipPaysLoan`, `pensionsPaid` (few retirees, so no pension paid on the last day), `rivalStopsRaise`,
+  `barrierUnfundedAbove15x`, `investPaysBuilders`, `startupBecomesCapital`/`capitalLongRun` (Chrome path; Node passes).
+  Rewritten checks (rules that no longer exist): `adultCanWork` (the grown child's rent is checked against their own
+  budget at leaving, not 35% of income); `companyLoan` and `startupGetsLoan` (term picked, not 84 months);
+  `highProfitDrawsEntry` fixture (a day of brisk sales first so pay catches up before the checked day).
 - **Self-test (2026-12-02, items 8-11): 5 checks fail at 1680×1050, 6 at 1280×800 before a column fix** (see the items 8-11 table for which and why, as far as
   known).
 - **Items 8-11 (2026-12-02):** real GDP per person fell (year 20 $9,990 vs $14,998), homelessness and company-loan
