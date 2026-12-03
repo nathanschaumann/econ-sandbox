@@ -308,9 +308,12 @@ choices; those are settled unless he reopens them.
   land/building split of a home, and the 10% rule.
 - **Homes are valued as a whole from comparable sales**, for asking prices, mortgage collateral, net worth and the wealth
   chart. Each arm's-length sale (not a foreclosure, not an owner in debt or broke selling under pressure) says
-  log(price ÷ a year's market rent) = level + β·log(size × quality units) + γ·log(location weight) − κ·wear + its surprise.
+  log(price ÷ a year's market rent) = level + β·log(size × quality units) + γ·log(location weight) − κ·wear + δ·(apartment)
+  + its surprise.
   The level moves 15% of the way to each sale (a weighted average of recent sales; it stays put when nothing sells);
-  β, γ, κ are refitted daily on two years of sales, held near 0.55 / 0.45 / 0.6 until the sales say otherwise. Prices are
+  β, γ, κ, δ are refitted daily on two years of sales, held near 0.55 / 0.45 / 0.6 / −0.15 until the sales say otherwise
+  (δ, apartment vs a house of the same size and quality, added 2026-12-03 with apartments; the −0.15 prior is the usual
+  condo-vs-detached discount for no yard and shared walls; until apartments sell it stays there). Prices are
   read against the market rent (the appraisers' "market conditions" adjustment): with ~6 sales a year, unadjusted prices
   stayed at their day-0 dollars while everything else rose 18×. Day 0's opening prices count as the first sales.
 - **Sellers choose their asking prices** (Nathan, 2026-12-02, plan item 6; the 5% starting markup, 2% weekly cuts, 85%
@@ -357,11 +360,37 @@ choices; those are settled unless he reopens them.
   bid, and hold it while no builder bids. A builder's sale of a new home on undeveloped land pays the lot's part (its bid
   at that price) to the builders' owners.
 - **Repairs** add the gap between good-repair and run-down comparable homes (κ): value × (e^(κ/100) − 1) a point.
-- **Disasters:** a destroyed home leaves an empty lot, valued like any empty lot.
-- **Building permits** (default 5 a year): cap homes put up for sale in any 365 days. Owners rebuild their own destroyed
-  home without a permit. 176 lots; location weights (centre ~4× the edge) are a lot's attribute that comparables adjust for.
-- **Builders** own undeveloped land (its sale pays their owners as dividends) and build the size and quality the town is
-  shortest of.
+- **Disasters:** a destroyed home leaves an empty lot, valued like any empty lot. An apartment building meets one fate: a
+  fire, a storm's destruction or a quake's destroys every apartment in it (a storm's or quake's damage hits each by the
+  same share); fires strike buildings (a house or an apartment building), not apartments one by one.
+- **Building permits** (default 5 a year): cap buildings put up for sale in any 365 days: a house, or an apartment building
+  of any size (one permit: Nathan, no zoning rules; counting apartments would let the cap, not profit, decide against
+  them). Owners rebuild their own destroyed home without a permit. 176 lots; location weights (centre ~4× the edge) are a lot's attribute that comparables adjust for.
+- **Builders** own undeveloped land (its sale pays their owners as dividends).
+- **What builders build: the most profitable design** (Nathan, 2026-12-03; replaces "the size the town is shortest of and
+  quality by income quartiles: bottom 25% basic, next 40% standard, …"; `bestDesign`, `bestSite`). On a lot a builder
+  weighs every design: a house of 1-4 bedrooms, or a building of 2-30 apartments of 0-4 bedrooms (0 = a studio, sleeping
+  one), each in any of the four qualities (36 kinds, 596 designs). Its profit today = each home's expected price (the
+  comparables' value of a new one like it on that lot, apartment term included, less price risk), discounted for its wait
+  to sell (its place in line: new homes ahead of it, then its own siblings, at the rate new homes have sold, `buildK`),
+  less its building at the builder's crew cost and what it paid for the lot. It builds the most profitable design, on a
+  lot it paid for if one pays, else the best-located free lot (every design's profit rises with location^γ, so only that
+  lot needs weighing). The same sum sets lot bids (`lotBid` with no size: the best design's profit) and empty-lot values.
+  With nothing paying at its crew cost, built stock is sunk: it builds the design that loses least once it has built
+  enough for it, where the homes still cover the lot and the wait (in practice: a small basic house).
+- **Apartments** (Nathan, 2026-12-03). Each apartment is its own home record sharing a lot with its siblings
+  (h.apt, h.bldg, h.un, h.nU), so sale, rent, repair, wear, mortgage, foreclosure and comparables work unchanged; anyone can
+  own one (the builder until it sells, an owner living in it, a landlord), one owner may hold several. Any lot may hold one.
+  No rooms in shared houses. **Building cost (assumption):** an apartment takes the builder output of a house its size
+  and quality × (0.9 + 0.02 × (n − 1)) in a building of n: shared roof, walls and foundation save 10%, each further
+  apartment adds 2% (stairs, corridors, fire separation, a stronger frame and lifts as it rises): 0.92 for 2, 1.0 for 6,
+  1.2 for 16, 1.48 for 30 (cost-guide ranges: low-rise multifamily per square foot near detached, mid-rise ~20% more,
+  high-rise 50%+). The lot is shared, which is most of the gain. A builder's paid lot is split over the apartments when
+  built (each sale returns its share). A construction loan on a building is secured on all its apartments: each sale
+  pays it down; a short balance is written off only when none is left to sell; a seized building's apartments all go to
+  the bank. When every apartment is gone (worn out or destroyed) the lot is sold to the builder with most to spare at
+  its bid and the price split evenly over the apartments, each share to its owner when it went (a builder's own unsold
+  one: unpaid); no bid or no buyer: the owners' claim waits and is tried daily (it isn't counted in their net worth).
 - **Construction prices** (Nathan, 2026-12-02: "construction prices fall when buyers can't pay"; no building-cost formula —
   it was day-0 cost × CPI, ~$750k a unit, far above what buyers could pay). Each builder quotes a price a unit of building,
   paid by businesses ordering buildings and owners rebuilding; orders go to the cheapest quote; the going quote (the
@@ -390,8 +419,8 @@ choices; those are settled unless he reopens them.
 - **Wear:** condition drops ~12 a year; owners buy needed repairs from savings, or a repair loan, when a repair adds more
   to the home's value than it costs. At condition 0 the home is torn down; the owner keeps the lot and rebuilds if they
   can pay, else sells it to a builder at its bid.
-- Sizes (1-4 bedrooms) and quality (Basic … Luxury); households need a bedroom for the head, each other adult and each
-  two children.
+- Sizes (studio, apartments only, then 1-4 bedrooms) and quality (Basic … Luxury); households need a bedroom for the head,
+  each other adult and each two children; a studio counts as one.
 
 ## Business property and capital
 - **Capital** (Nathan: "Machines and buildings that businesses invest in"): buildings (from Construction, wear 3%/yr)

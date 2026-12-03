@@ -2727,8 +2727,9 @@ function housingDay(essDay) {
     }
   }
   // 2. Empty lots: their owners rebuild or sell them to a builder (lotDecide). Builders build rebuild orders first (paid
-  //    up front, no permit needed), then a home for sale where it pays (freeLot), if a building permit is left: the size and
-  //    quality the town is shortest of (planHome). The lot's part of a sale on a lot the builders never paid for goes to the
+  //    up front, no permit needed), then the building for sale it planned (specBuild: a house or an apartment building,
+  //    whichever design earns it the most, see bestDesign), if a building permit is left. Lots of apartment buildings
+  //    whose apartments are all gone are sold (aptLotSell). The lot's part of a sale on a lot the builders never paid for goes to the
   //    builder's owners (it was the town's undeveloped land they held); see transfer.
   S.lots.forEach((L, i) => { if (L.own >= 0 && !L.ord) lotDecide(i, essDay); });
   if (S.lots.some(L => L.held)) { const used = new Set(liveHouses().map(h => h.lot)); S.lots.forEach((L, i) => { if (L.held && !used.has(i)) aptLotSell(i); }); }

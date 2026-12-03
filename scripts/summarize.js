@@ -4,12 +4,15 @@ const IND=['farm','util','build','health','tex','transit','rest','mfg','edu','en
 const f1=x=>x==null||isNaN(x)?'-':x.toFixed(1), f2=x=>x==null||isNaN(x)?'-':x.toFixed(2);
 for (const r of R) console.log('seed',r.seed,'bad',r.bad,'maxU',f1(r.maxU),'run>20%',r.worst,'emptyDays',r.emptyDays,'mkMax',f2(r.mkMax.v),r.mkMax.g,'(n='+r.mkMax.n+')','banks',r.banks,'fails',r.fails);
 const m=k=>R.reduce((s,r)=>s+r[k],0)/R.length;
+const HMline=()=>{ const H=R.filter(r=>r.HM).map(r=>r.HM); if(!H.length) return null; const sm=k=>H.reduce((a,h)=>a+h[k],0), arr=k=>H.reduce((a,h)=>a.map((x,i)=>x+h[k][i]),H[0][k].map(()=>0)), per=H.flatMap(h=>h.per).sort((a,b)=>a-b);
+  return 'homes yr'+YRS+' '+(sm('homes20')/H.length).toFixed(1)+' (apartments '+(sm('apts20')/H.length).toFixed(1)+' in '+(sm('bldgs20')/H.length).toFixed(1)+' buildings) | builders put up: houses '+sm('newH')+', apartments '+sm('newA')+' in '+sm('newBldgs')+' buildings (per building: median '+(per.length?per[per.length>>1]:'-')+', max '+(per.length?per.at(-1):'-')+') | bedrooms 0-4 '+arr('bed').join('/')+' | quality B/S/G/L '+arr('q').join('/'); };
 if (process.argv[4]==='--short') {
   const avgRate=k=>{const a=R.flatMap(r=>r.L[k]); return a.length?(a.reduce((s,x)=>s+x[0],0)/a.length).toFixed(2)+'% (n='+a.length+')':'-';};
   console.log('seeds',R.length,'x',YRS,'yrs | collapses (>=180 days over 20% unemployed):',R.filter(r=>r.worst>=180).length,'| money adds up:',R.every(r=>r.bad===0)?'yes, every day':'NO ('+R.reduce((a,r)=>a+r.bad,0)+' bad days)');
   console.log('unemployment',f2(m('u'))+'% (worst day',f1(Math.max(...R.map(r=>r.maxU)))+'%) | CPI',f1(m('cpi')),'| homeless',f2(m('hl')),'| owners',f1(m('own'))+'%','(end',f1(m('own20'))+'%)');
   console.log('loan rates: mortgages',avgRate('m'),'| founders',avgRate('b'),'| companies',avgRate('c'),'| startups/yr',f2(m('startYr')),'closures/yr',f2(m('closeYr')),'| bank failures/seed',f1(m('fails')));
   console.log('homes built/yr',f2(m('builtYr')),'(rebuilds',f2(m('rebuiltYr'))+') | home sales/yr',f1(m('salesYr')),'| empty lots (avg)',f1(m('emptyLots')),'| real GDP/person yr'+YRS+' $',(R.reduce((a,r)=>a+(r.gdpPc||0),0)/R.length).toFixed(0));
+  { const l=HMline(); if (l) console.log(l); }
   process.exit(0);
 }
 console.log('n',R.length,'collapses(>=180d over 20%)',R.filter(r=>r.worst>=180).length,'money bad days',R.reduce((a,r)=>a+r.bad,0));
@@ -42,6 +45,7 @@ if (R[0].CP) { console.log('CPI path (mean of seeds): '+[365,730,1825,3650,7300]
  console.log('repairs: loans/seed',m('repL').toFixed(0),'lent $/seed',(m('repLent')/100).toFixed(0),'declined for cost/seed',m('repDecl').toFixed(0),'avg home condition yr'+YRS,m('cond').toFixed(1)); }
 
 console.log('homes built/yr',f2(m('builtYr')),'(rebuilds',f2(m('rebuiltYr'))+') | home sales/yr',f1(m('salesYr')),'| empty lots (avg)',f1(m('emptyLots')));
+{ const l=HMline(); if (l) console.log(l); }
 {const ls=R.filter(r=>r.X&&r.X.leaseShare!=null); console.log('business spaces leased (share of occupied lot-days)',(100*ls.reduce((a,r)=>a+r.X.leaseShare,0)/ls.length).toFixed(0)+'%','| empty business buildings (avg)',(ls.reduce((a,r)=>a+r.X.vacant,0)/ls.length).toFixed(1),'| real GDP per capita yr'+YRS+' $',(R.reduce((a,r)=>a+(r.gdpPc||0),0)/R.length).toFixed(0));
  const n=R.reduce((a,r)=>a+r.su.n,0); console.log('startup expected (as founders saw it, scaled by the record) $/month',(R.reduce((a,r)=>a+(r.su.expS||0),0)/n/100).toFixed(0)); }
 if (R[0].ret && R[0].ret.ages) { const a=R.flatMap(r=>r.ret.ages), s=(k)=>R.reduce((x,r)=>x+(r.ret[k]||0),0), sr=R.flatMap(r=>r.ret.sr||[]), pl=R.flatMap(r=>r.ret.plans||[]);
