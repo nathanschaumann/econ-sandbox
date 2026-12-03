@@ -153,6 +153,26 @@ choices; those are settled unless he reopens them.
 - **Founders' loans** (personally guaranteed, 84 months, at least 10% down) and **company loans** (business's own name,
   a year old, payments under 30% of sales, 84 months); **wage loans** (24 months, at most 2 months of sales); three
   missed payments or closing while owing is a default and goes into the industry's record.
+- **Construction loans** (Nathan, 2026-12-02: priced loans secured on the home being built; `conLoan`). A builder whose own
+  money (plus the wage loan it can still get, plus what it has built) doesn't cover the crew cost of its next planned
+  home borrows the gap, at most one home's crew cost not yet secured on a finished home (topped up at the same bank).
+  Priced per borrower like any loan (`conQ`): the home's expected sale value (comparables less price risk) repays it, so
+  loan ÷ value plays the part of payments ÷ income; its other loan payments and construction loans count against it; the
+  builders' default record is the base; a missed payment, or a record under a year (up to 2× the odds when brand new),
+  raises the odds; a forced sale (90% of value) covers most of a default. No age rule: a young builder borrows when its
+  expected loss leaves the bank more than the money costs it. The builder takes the lowest offer at which the home still
+  pays (expected price carried at the offered rate + the normal profit, less the lot, beats crew cost). Interest accrues
+  (off the bank's books until paid); the sale repays it first. Unsold after 2 years, or the builder defaults or closes:
+  the bank takes the home and lot (puts up any home already built first) and sells it like a foreclosure; short is its
+  loss. A home not yet built is backed only by the builder's cash (most losses so far come from builders closing
+  mid-build). Borrowed money isn't paid out as dividends while owed. Builders now put up a home from built stock on any
+  lot where it beats the lot and carrying costs (the building is already paid for), and switch to the size the town is
+  short of when that fits what's built (a stale bigger plan once held a finished home's worth of stock until it closed).
+- **Rebuilding on credit** (`rebuildOnCredit`): an owner of a destroyed home who can't pay the cost (or owes debts)
+  borrows it as a mortgage on the home being built, priced like any mortgage (`mortQ`, backed by the new home's value);
+  taken only when the new home is worth more than what they put in plus the loan and its expected interest, and the
+  payment fits 35% of income. Payments start at once; it becomes the home's mortgage when finished. In 16-seed runs it
+  rarely pays: the builders' quote for a home is usually above what the rebuilt home is worth, so owners sell the lot.
 - **Repair loans** (`repairLoan`): only the repairs a home needs (up to a year's), only if one repair adds more value
   than its price plus expected interest; the money is set aside for repairs only (`c.repFund`).
 - **Debt and bankruptcy** (Nathan asked for negative net worth and bankruptcy). A home sold for less than its mortgage
@@ -214,8 +234,9 @@ choices; those are settled unless he reopens them.
   BUILD_MAX and the 1.2× wage test are gone). Daily, over the next 180 days a builder lists its work and what each unit is
   worth: orders it owes (what they paid), orders it expects at its quote (its recent rate), and homes for sale one by one
   (each worth its expected price less lot and carrying cost; a home is planned only while that beats its crew cost, on a
-  free lot no other builder planned, with a permit, and while its spare money plus the wage loan it can still get
-  covers their crew cost: a home for sale is paid for until it sells; without that, a builder hired crews it couldn't pay). Built stock does the first of it. It wants one more worker while the
+  free lot no other builder planned, with a permit, and while its spare money plus the wage loan it can still get, or a
+  construction loan, covers their crew cost: a home for sale is paid for until it sells; without that, a builder hired
+  crews it couldn't pay). Built stock does the first of it. It wants one more worker while the
   work that worker would do is worth more than their crew cost; orders' share of the planned work goes to orders. More
   workers than that: it lets one go after "Builder layoffs after" days. Its hourly rate's "what a worker's output is
   worth" is what one more worker's work is worth (so its pay can't chase its own quote up).
@@ -338,11 +359,9 @@ for profit, no building-cost formula).
   buyers could pay far less) made every business building cost several times what it earned, so loans for buildings
   went bad. With builders' own prices: defaults 0.195 → 0.154 per loan-year, failures 10.4 → 7.1 per seed; still
   above main (0.089, 5.6). Untraced rest.
-- **Spec homes need money (townRebuilds fails).** A builder plans homes for sale only while its spare money plus the
-  wage loan it can still get covers their crew cost; a young town's builders (no loans before a year old, no savings)
-  build almost none, and owners of storm-destroyed homes mostly can't pay to rebuild, so the storm check's "at least one
-  home rebuilt in 1000 days" fails at both sizes. Open: whether builders should get priced construction loans secured by
-  the home being built.
+- **Construction-loan losses.** Builders that close mid-build leave loans backed by nothing built; banks price them as
+  secured on the finished home and learn the losses only through the builders' default record. Disbursing in draws as
+  work is done, or the bank taking a part-built home, would be the next step if these losses matter.
 - **Homelessness and ownership:** homeowners fall to under 1/3 of households by year 20.
 - **Inequality:** Gini ~0.7+.
 - **Bank failures:** ~7 per seed over 20 years (5.6 on main); the bank count sits at the cap.

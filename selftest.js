@@ -1225,8 +1225,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const f = openFirms().filter(x => ![B, MFG, BANK].includes(x.g) && x.onB === 0 && x.mBud === 0 && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0];
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u = 0; syncKb(f); f.km = 0;   // far short of its target, whatever prices have done since day 0 (one that owns its lot: it builds there)
       const bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash, kb0 = f.kb, inv0 = S.invDay;
-      f.cash += 10000000; { let need = 10000000; for (const c of S.cit.slice().sort((x, y) => y.dep - x.dep)) { if (need <= 0) break; const x = Math.min(need, c.dep, Math.max(0, S.firms[c.bk].res)); c.dep -= x; S.firms[c.bk].res -= x; need -= x; }
-        for (const c of S.cit.slice().sort((x, y) => y.cash - x.cash)) { if (need <= 0) break; const x = Math.min(need, c.cash); c.cash -= x; need -= x; } }   // give it the cash from savers' savings (several if no one has that much; pocket cash if the banks' vaults run short)
+      f.cash += 10000000; { let need = 10000000; for (const c of S.cit.filter(c => !c.trust).sort((x, y) => y.dep - x.dep)) { if (need <= 0) break; const x = Math.min(need, c.dep, Math.max(0, S.firms[c.bk].res)); c.dep -= x; S.firms[c.bk].res -= x; need -= x; }
+        for (const c of S.cit.filter(c => !c.trust).sort((x, y) => y.cash - x.cash)) { if (need <= 0) break; const x = Math.min(need, c.cash); c.cash -= x; need -= x; } }   // give it the cash from savers' savings (several if no one has that much; pocket cash if the banks' vaults run short; never the retirement funds' pool)
       const room0 = buildRoom(), took = invest(f, 5000000), bpart = f.onB * S.mkt.bld;
       out.investPaysBuilders = took > 0 && took <= 5000000 && (f.onB > 0 || room0 === 0) && Math.abs(bs.cash - bc0 - bpart) <= 2 && f.mBud > 0 && Math.abs(f.mBud + bpart - took) <= 2 && S.invDay > inv0 && ok();
       for (const s of openFirms(MFG)) s.stock += 1000;                   // plenty to buy
