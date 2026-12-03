@@ -492,16 +492,65 @@ function termFor(ratePct, rho) { let bn = BL_TERMS[0], bv = Infinity; for (const
 // The term and loan request a borrower picks: for each term, the lowest offer they'd take (accept(o, n)) from any bank,
 // its payments valued at rho; the term worth least. Returns { n, q } (q to ask the banks with; the longest term if no
 // offer at any term, so the refusal's reason is recorded). Pure: no bank counts anything until the borrower asks.
-function pickTerm(qOf, accept, rho) {
+function pickTerm(qOf, accept, rho, risk) {
   let best = null;
   for (const n of BL_TERMS) {
     const q = qOf(n); let o = null;
     for (const b of bankList()) { const x = offerFrom(b, q); if (x && (!accept || accept(x, n)) && (!o || x.r < o.r)) o = x; }
     if (!o) continue;
-    const v = termPV(o.pay, n, rho); if (!best || v < best.v) best = { n, q, v };
+    const v = termPV(o.pay, n, rho) + (risk ? risk(o, n) : 0); if (!best || v < best.v) best = { n, q, v };
   }
   if (best) return best;
   const n = BL_TERMS[BL_TERMS.length - 1]; return { n, q: qOf(n) };
+}
+/* ---- The borrower's own default risk (Nathan 2026-12-03, plan item 12 follow-up) ----
+   Besides what the payments are worth at what its money earns, the borrower counts the chance it can't keep paying and
+   what that would cost it. Its spare cash is a random walk: starting at its cushion b, drifting by d a month (what it
+   clears a month before this loan) with swings of s a month (sd); the payment lowers the drift. Falling too deep to
+   catch up within three missed payments, within the term, is a default; its chance is Brownian first passage (ruinP),
+   and only the extra chance the payments add counts (defaultCost). The swings are
+   its own record (flowSeen: free cash between paydays, the same record the payroll cushion uses); a founder with no
+   record expects a typical business's swings in that industry, else in town (swingSd). A default costs a business's
+   owners the business (its market value); a founder the money they put in and what the business would earn them
+   (ENTRY_YEARS of its expected profit). Swinging sales make big short-term payments risky, so long terms win; a steady
+   business still picks short when its owners' money earns less than the loan costs. */
+// Standard normal CDF (erfc, Numerical Recipes erfcc: fractional error under 1.2e-7).
+function normCdf(x) {
+  const z = Math.abs(x) / Math.SQRT2, t = 1 / (1 + 0.5 * z);
+  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return x >= 0 ? 1 - r / 2 : r / 2;
+}
+// Chance cash starting at b > 0, drifting d a month with sd s a month, touches zero within T months.
+function ruinP(b, d, s, T) {
+  if (b <= 0) return 1;
+  if (!(s > 0)) return b + Math.min(0, d) * T <= 0 ? 1 : 0;
+  const v = s * Math.sqrt(T), e = -2 * d * b / (s * s);
+  const p = normCdf((-b - d * T) / v) + (e > 700 ? (d < 0 ? 1 : 0) : Math.exp(e) * normCdf((-b + d * T) / v));
+  return isFinite(p) ? Math.max(0, Math.min(1, p)) : (d < 0 ? 1 : 0);
+}
+// A business's swings: sd of its free cash a month, from its own payday record (flowSeen).
+const ownSwing = f => Math.sqrt(Math.max(0, f.flowV || 0) * 30 / params.payday);
+// What a newcomer in g expects its cash to swing a month: the typical recorded business's in g (it takes an equal share
+// of the industry, n/(n+1)), else the town's; 0 with no record anywhere.
+let SW_CACHE = null;
+function swingSd(g) {
+  if (!SW_CACHE || SW_CACHE.S !== S || SW_CACHE.day !== S.day) SW_CACHE = { S, day: S.day, v: {} };
+  return SW_CACHE.v[g] ??= swingNow(g);
+}
+function swingNow(g) {
+  const rec = fs => fs.filter(f => f.g !== BANK && (f.flowN || 0) >= 3);
+  let fs = rec(openFirms(g)), k = fs.length / (fs.length + 1);
+  if (!fs.length) { fs = rec(openFirms()); k = 1; }
+  return fs.length ? k * fs.reduce((a, f) => a + ownSwing(f), 0) / fs.length : 0;
+}
+// Expected cost (cents) of the payments of `pay` a month over n months pushing it under, for a borrower whose cash starts
+// at buf, clears d a month before them, swings s a month, and loses `lose` if it goes under. Three missed payments in a
+// row is a default, and a missed month still brings in its usual flow, so it goes under once the hole is deeper than its
+// cushion plus two months' flow. Only the extra chance the payments cause counts (it might go under anyway).
+function defaultCost(buf, d, s, lose, pay, n) {
+  if (!(lose > 0)) return 0;
+  const b = buf + 2 * Math.max(0, d);
+  return lose * Math.max(0, ruinP(b, d - pay, s, n) - ruinP(b, d, s, n));
 }
 // What a typical would-be founder could put in themselves (cents): the median of what people in the workforce have on hand,
 // cached for the day. A newcomer is judged as financed that way (see entryView).
@@ -1827,10 +1876,20 @@ function invest(f, cashMax) {
 const coLoanOf = f => f.cls.reduce((a, id) => a + S.cl[id].bal, 0);
 const coPayOf = f => f.cls.reduce((a, id) => a + S.cl[id].pay, 0);
 const coLoanTotal = () => S.cl.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);   // (a construction loan whose home the bank took is no longer its builder's, but still the bank's)
+// The term a business borrowing amt in its own name picks (see pickTerm): the one its owners' money makes cheapest,
+// counting the chance it can't keep paying (see ruinP): its spare cash is the cushion; it clears its own record's monthly
+// flow (after its other loans) plus what the capital earns at the loan's rate; its own swings (no record yet: its
+// industry's, see swingSd); a default costs the owners the business (its shares at their price). accept(o): it still
+// wants that much capital at the offer's rate.
+function coTerm(f, amt, accept) {
+  const rec = (f.flowN || 0) >= 3, sw = rec ? ownSwing(f) : swingSd(f.g), flow = rec ? (f.flowM || 0) * 30 / params.payday : 0;
+  const buf = Math.max(0, fLiq(f) - f.fund - f.pre - f.mBud), lose = (f.sp || 0) * f.shares;
+  return pickTerm(n => coQ(f, amt, n, RESALE * amt), accept, reqYield(), (o, n) => defaultCost(buf, flow + amt * o.r / 1200, sw, lose, o.pay, n));
+}
 function coLoan(f, amt, split, rate, rev) {
   if (S.day - f.founded < 365) return null;
   const wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / kAdj()); return (w[0] + w[1]) * kAdj(); };
-  const tm = pickTerm(n => coQ(f, amt, n, RESALE * amt), o => wantAt(o.r) >= amt, reqYield());   // the term its owners' money makes cheapest
+  const tm = coTerm(f, amt, o => wantAt(o.r) >= amt);   // the term it picks (see coTerm)
   const o = bestOffer(tm.q, bookMap(), null, 0, o => wantAt(o.r) >= amt); if (!o) return null;   // the lowest offer from a bank with the money, at a rate at which it still wants that much capital
   const bank = o.b; rate = o.r; const pay = o.pay;
   const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, n: tm.n, pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
@@ -3164,7 +3223,12 @@ function financeTerms(c, cost, g, earnMonth, essDay, profitMonth, coll, books) {
   // savings rate, whichever is more (see BL_TERMS).
   const H = ENTRY_YEARS * 365, pays = (o, n) => profitMonth / 30 * H >= cost + loanInterest(loan, o.r, H, n);
   const rho = Math.max(S.firms[c.bk].sav / 100, profitMonth * 12 / Math.max(1, cost));
-  const tm = loan > 0 && g !== BANK ? pickTerm(n => bizQ(c, loan, coll, g, earnMonth, profitMonth, own, n), pays, rho) : null;
+  // ... and the chance they can't keep paying (see ruinP): their spare money is the cushion; what they clear a month is
+  // their pay there and the business's expected profit less their basics and other loan payments; a default loses
+  // their stake and the business.
+  const fBuf = Math.max(0, cashAvail(c) - own), fD = earnMonth + profitMonth - 30 * essDay - depBasics(c) - otherPays(c), fSw = loan > 0 && g !== BANK ? swingSd(g) : 0, fLose = own + Math.max(0, profitMonth) * ENTRY_YEARS * 12;
+  const risk = (o, n) => defaultCost(fBuf, fD, fSw, fLose, o.pay, n);
+  const tm = loan > 0 && g !== BANK ? pickTerm(n => bizQ(c, loan, coll, g, earnMonth, profitMonth, own, n), pays, rho, risk) : null;
   const q = tm ? tm.q : null, o = q ? bestOffer(q, books || bookMap(), c, fromDep, x => pays(x, tm.n)) : null;
   const ok = loan === 0 || !!o;
   return { cost, own, loan, n: tm ? tm.n : null, rate: o ? o.r : bizRate(g), pay: o ? o.pay : 0, ok, bk: o ? o.b.id : null, o, why: q ? q.why || null : null };

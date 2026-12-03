@@ -197,6 +197,19 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let ok3 = true; for (let d = 0; d < 400; d++) { tick(); if (!ok()) ok3 = false; }
     out.bizLoanMoneyConserved = ok3; });
   // Handing off and selling a business instead of closing it.
+  // Loan length (plan item 12 follow-up): a business counts the chance its payments push it under. Same business, same
+  // loan, same offers: with steady cash (no swings) it picks the 3-year loan (its owners' money earns less than the
+  // loan costs); with cash swinging several payments a month it picks a longer one (smaller payments, less chance of
+  // three missed in a row), and the chance a bigger payment pushes it under is higher.
+  sec(["loanTermSteadyShort","loanTermSwingLong"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
+    const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.revY > 0).sort((a, b) => b.revY - a.revY || a.id - b.id)[0];
+    const amt = Math.round(f.revY * 365 * 0.2), pay36 = annuity(amt, bizRate(f.g), 36);
+    f.flowN = 10; f.flowM = pay36 * 2 * params.payday / 30; f.flowV = 0;
+    const steady = coTerm(f, amt, null);
+    out.loanTermSteadyShort = steady.n === 36 && bizRate(f.g) > reqYield() * 100;
+    f.flowV = (2 * pay36 * 6) ** 2 * params.payday / 30;
+    const swing = coTerm(f, amt, null), s = ownSwing(f);
+    out.loanTermSwingLong = swing.n > 36 && ruinP(pay36 * 4, -pay36, s, 36) > ruinP(pay36 * 4, -pay36 / 2, s, 36) && ruinP(pay36, pay36, 0, 36) === 0; });
   sec(["bizSale","handoffKeepsBusiness","saleMovesOwnershipPaysLoan","handoffSaleMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     // (A fresh town's banks have room to lend, before the dry spells when every vault sits at its reserve floor and every
     // loan is refused; spare pocket cash is banked below too, so the loan is judged on the founder.)
@@ -1290,7 +1303,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * kAdj(), wl = capWant(f, bizRate(f.g) / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / kAdj());   // as invest() does: builders booked up = wait
       const amt = Math.round(Math.min((wl[0] + wl[1]) * kAdj(), tc));
       // The offer it should take: the lowest from a bank with the money, at a rate at which it still wants that much capital.
-      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / kAdj()); return (w[0] + w[1]) * kAdj(); }, q = pickTerm(n => coQ(f, amt, n, RESALE * amt), o => wantAt(o.r) >= amt, reqYield()).q;   // the term its owners' money makes cheapest
+      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / kAdj()); return (w[0] + w[1]) * kAdj(); }, q = coTerm(f, amt, o => wantAt(o.r) >= amt).q;   // the term it picks (owners' money, and its risk of not keeping up)
       const best = bankList().map(b => offerFrom(b, q)).filter(o => o && wantAt(o.r) >= amt).sort((x, y) => x.r - y.r || x.b.id - y.b.id).find(o => canLend(o.b, amt, books));
       const canLend_ = amt >= CO_MIN * rev && !!best;
       invest(f, 0); const l = S.cl[n0];
