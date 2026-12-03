@@ -157,7 +157,7 @@ const PARAM_DEFS = [
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
   { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
-  { id: "retireWorth", label: "A year of retirement is worth", tip: "How much people value a year of free time, as a share of a year of their full pay (what they earned before age began to slow them, from 50 on: 1.5% less output, and pay, a year). From 60, once a year, everyone still working weighs another year of pay, plus the bigger pension and savings it brings, against a year of free time; money counts for less the better off they already are, and nobody retires before their savings and pension would last their expected remaining life (from the town's death rates). 80%: a comfortable worker retires at about 63-65, as in the US; poorer people work longer.", stops: [40,60,80,100,150], def: 80, badge: v => `${v}% of a year's pay`, tick: v => `${v}%` },
+  { id: "retireWorth", label: "Retired year is worth", tip: "How much people value a year of free time, as a share of a year of their full pay (what they earned before age began to slow them, from 50 on: 1.5% less output, and pay, a year). From 60, once a year, everyone still working weighs another year of pay, plus the bigger pension and savings it brings, against a year of free time; money counts for less the better off they already are, and nobody retires before their savings and pension would last their expected remaining life (from the town's death rates). 80%: a comfortable worker retires at about 63-65, as in the US; poorer people work longer.", stops: [40,60,80,100,150], def: 80, badge: v => `${v}% of pay`, tick: v => `${v}%` },
   { id: "birthRate",  label: "Birth rate",              tip: "Children per woman in a real country with two-parent families (2.1 keeps the population steady). Here every adult is a single parent, so each adult aged 20-40 with a home of their own has this ÷ 2.1 children over those years: at 2.5, about 1.2 each, and the town grows ~0.5%/yr.", stops: [1.5,2.1,2.5,3,4], def: 2.5, badge: v => `${v} per woman`, tick: v => `${v}` },
   { id: "disasters",  label: "Disasters",               tip: "Random events that destroy homes and hurt businesses, with no insurance. Normal: a house fire hits about 0.3% of homes a year, a storm or flood wrecks a neighborhood about every 20 years, and an earthquake damages the whole town about once a century. Destroyed homes are torn down (their mortgages stay owed), but the land is still the owner's: they rebuild or sell the lot; damaged ones need repairs; hit businesses lose their stock and close for days or weeks. Rare is a third as often, Frequent three times.", stops: [0,0.3,1,3], def: 1, badge: v => ({ 0: "Off", 0.3: "Rare", 1: "Normal", 3: "Frequent" })[v], tick: v => ({ 0: "Off", 0.3: "Rare", 1: "Norm", 3: "Often" })[v] },
   { id: "permits",    label: "Building permits",        tip: "How many new homes builders may put up for sale each year. Land is limited and the best spots go first, so strict rules mean fewer homes for a growing town and higher prices and rents; loose rules mean more building and cheaper homes. An owner rebuilding their own home after a fire or storm doesn't need one.", stops: [1,2,3,5,8,12,0], def: 5, badge: v => v ? `${v} homes/yr` : "No limit", tick: v => v ? `${v}` : "∞" },
@@ -559,18 +559,18 @@ function entryView(g) {
   // pays up front, a lease's rent a running cost over the horizon. No space to be had: nobody can open.
   const sp = spaceOptions(g, cost)[0], H = ENTRY_YEARS * 365, full = sp ? sp.cost : Infinity;
   const qE = p => Q * Math.min(10, Math.max(0.1, Math.pow(p / pRef, e))) / (n + 1);   // p: its own price, dollars
-  const kSu = suTrack();                                              // how past startups did against what their founders expected
+  const kSu = suTrack(), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
   const pStar = e < -1 ? mcE / 100 * e / (e + 1) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
   const rawAt = p => { const np = entP(p), q = qE(np); return (q * np * 100 - Math.max(q, per) * mcE) * H; };   // before the track record
-  const loanE = Math.max(0, full - typicalOwn()), rE = bizRate(g), rhoE = Math.max(0, kSu * rawAt(pMin) / Math.max(1, full) / ENTRY_YEARS);
+  const loanE = Math.max(0, full - typicalOwn()), rE = bizRate(g), rhoE = Math.max(0, sc(rawAt(pMin)) / Math.max(1, full) / ENTRY_YEARS);
   const need = full + (isFinite(full) ? loanInterest(loanE, rE, H, termFor(rE, rhoE)) : 0) + (sp && sp.kind === "lease" ? sp.month * 12 / 365 * (H - 30) : 0);
-  const gainAt = p => kSu * rawAt(p) - need;
+  const gainAt = p => sc(rawAt(p)) - need;
   let pLim = Infinity, lo = mcE / 100 + 0.01;
   if (Q > 0 && mcE > 0) for (let k = 0, p = lo; k < 200; k++, lo = p, p *= 1.05) if (gainAt(p) >= 0) {
     let a = lo, b = p; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; }
     pLim = b; break;
   }
-  return { g, n, Q, qE: qE(entP(pMin)), e, per, mcE, pMin, cost, need, profitH: kSu * rawAt(pMin), rawH: rawAt(pMin), pLim, gainAt, entP,
+  return { g, n, Q, qE: qE(entP(pMin)), e, per, mcE, pMin, cost, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP,
     canFund() {
       if (!EV_FUND || EV_FUND.S !== S || EV_FUND.day !== S.day) EV_FUND = { S, day: S.day, v: {} };
       if (EV_FUND.v[g] == null) { const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30); let ok = false;

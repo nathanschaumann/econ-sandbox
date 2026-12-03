@@ -60,7 +60,7 @@ choices; those are settled unless he reopens them.
   birthday, a worker weighs another year of work against a year of free time (`retireChoice`): resources = money +
   pensions earned (paid from 65, once retired), spread over their expected remaining life from the sim's death rates;
   work adds the year's pay and, at a pension employer, another year of it, valued with log utility (A × ln(R1/R0)). Free
-  time is worth the new setting "A year of retirement is worth" × a year of their full pay, as money at the margin of what
+  time is worth the new setting "Retired year is worth" (a year of retirement is worth X% of a year's pay) × a year of their full pay, as money at the margin of what
   they'd spend a year. Default 80%: the well-off then retire when age has cut their output below 80% of their best, about
   63-64, near the US average; the less well-off later. They retire only if their money and pensions cover their
   household's essentials (what their wants for them cost) and housing for every year they expect to live. The starting
