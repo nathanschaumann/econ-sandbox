@@ -83,10 +83,21 @@ choices; those are settled unless he reopens them.
   best open job; with no loyalty, 5% more → ~1% chance within 30 days, 25% → ~25%, 50% → ~75%, 60%+ → that day; no
   raise, no chance. Loyalty: 0-10% by id plus 1 point a year in the job. Setting "Raise to switch at once" stretches the
   curve. The unemployed take the best job every day.
-- **Undercutting** (Nathan: "no floor"; "all that should matter to a business is the cost per unit of work"). Someone
-  out of work 7+ days offers 5% under a business's rate, then ×0.99 a week, no floor. The business takes it if 5%+
-  cheaper per unit of output than its worst-value worker. Never replaces the founder or anyone there under 30 days; the
-  discount ends after a year.
+- **Hiring** (Nathan 2026-12-02, plan item 9; drops the 3-a-day hiring cap): a business hires as many as its weekly
+  output decision calls for, each only while a worker's output (at today's price) is worth more than the rate it pays; a
+  builder's crew plan and a business with nobody working decide on their own terms.
+- **Undercutting: each side weighs it** (Nathan: "no floor"; "all that should matter to a business is the cost per unit of
+  work"; plan item 9 drops the 7-day wait, 5% opening discount, 1%-a-week steps, the 5% gain the business needed, the
+  30-day protection and the one-year end of the discount). Someone out of work asks at least the share of a rate at which
+  a job now is worth as much as looking on: h ÷ (h + s), h = 1 ÷ (the town's typical spell + days already looking), s =
+  the town's daily job-loss rate; the longer they look, the less they ask, no floor. A business values a worker per unit
+  of output as (what the work is worth − pay) × how long it expects them to stay (job losses plus the switching curve at
+  the raise a full-pay job would be), so a cheap hire who will soon leave is worth less. The bidder offers the most the
+  business would take over its least valuable worker (1% steps, not below their own ask), at the business paying them
+  most. The worker who would go can match (they take any share at least their own first-day ask; a raise when a steadier
+  worker is worth more to it); otherwise they are let go and the bidder keeps that share while in the job. Never the
+  founder. Without matching, seed 1 churned ~900 swaps a year (spells of a day); with it ~10-30 swaps and ~300 matches a
+  year, average share ~0.98.
 - **Experience and skill** (Nathan asked for realism): each industry has a ceiling and years to master it (Farming
   2.2× / 2 yrs … Healthcare 6× / 10), talent lognormal (median 1), classes add part of the ceiling. A seasoned typical
   worker makes 2 units everywhere.

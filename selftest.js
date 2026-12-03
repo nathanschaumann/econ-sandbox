@@ -867,64 +867,81 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const r = crewRun(7);
     out.rateFillsCrew = r.crewWanted >= 3 && r.n0 <= 2 && r.filledDay != null && r.filledStaff >= r.n0 + 2 && r.raisedX > 1.5 && r.ok;
     out.rateFillsCrewCounts = r; });
-  // Undercutting (fixture): one business, its founder (its least productive worker) given the worst value (pay 1.3× the rate), a
-  // worker hired today at 1.2×, the rest at 1.0×; someone out of work 60 days who could fill in for its weakest worker
-  // offers to work for less, its rate set to twice the best any business would pay them so they pick it. It takes the offer and lets go of its least productive
-  // long-time worker (never the founder or the new hire); the newcomer is paid their discount; money adds up. Asked
-  // again with everyone at 0.97×, a 5% discount is under UC_GAIN cheaper per unit: counted as an offer, no swap. A year
-  // on, the discount ends.
-  sec(["undercut","undercutFiresWorstValue","undercutPaysDiscount","undercutNeedsGain","undercutDiscountEnds","undercutMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
+  // Undercutting (fixture; plan item 9). One business is the only one taking offers (the others' rates set to 0 for the
+  // day) and the bidder the only person out of work (the others counted as retired for the day); the town's record is set
+  // by the fixture (typical spell, job-loss rate). Its rate equals what a 1.0x worker's work is worth (no margin), so a
+  // worker paid the full rate is worth nothing extra to it and any lower share is worth something.
+  // (1) Matching: its dearest worker (1.1x) is worth least; the bidder's best offer is the full rate, which that worker
+  //     would take rather than be out of work (at least their first-day ask): their share falls to 1, nobody is let go.
+  // (2) A swap: with a town where a first-day ask is 99.9% of a rate, everyone on the full rate, the bidder (60 days out)
+  //     offers 99%: the business lets go its least valuable worker (ties: the least productive; never the founder, who
+  //     is paid 1.3x) and hires the bidder at that share, paid rate x productivity x share; money adds up.
+  // (3) The longer someone looks, the less they ask, with no floor.
+  sec(["undercut","undercutMatched","undercutFiresWorstValue","undercutPaysDiscount","undercutAskFalls","undercutMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = f => S.cit.filter(c => c.job === f.id);
     const f = openFirms().filter(x => x.g !== BANK && x.g !== B && crewOf(x).length >= 4).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
     if (!S.cit[f.founder - 1] || S.cit[f.founder - 1].job !== f.id) f.founder = crewOf(f).sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0].id;   // fixture: its least productive worker founded it (day-0 businesses have none)
-    const fo = S.cit[f.founder - 1], staff = crewOf(f).filter(c => c !== fo).sort((a, b) => a.id - b.id), fresh = staff[0];
-    for (const c of staff) { c.disc = 1; if (S.day - c.jobSince < UC_TENURE) c.jobSince = S.day - UC_TENURE; }
-    fo.disc = 1.3; fresh.disc = 1.2; fresh.jobSince = S.day;
-    const tenured = staff.filter(c => c !== fresh), weakest = tenured.slice().sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0];
-    for (const c of S.live) if (c.job < 0) c.idleDays = 0;
-    const cand = S.live.filter(c => inWorkforce(c) && c.job !== f.id && !S.firms.some(x => !x.closed && x.founder === c.id) && prodRel(c, f.g) >= prodRel(weakest, f.g)).sort((a, b) => a.id - b.id);
-    const bidder = cand[0]; settleJob(bidder); bidder.job = -1; bidder.idleDays = 60;
-    f.hr = 2 * Math.max(f.hr, ...openFirms().filter(x => x !== f && x.hr > 0).map(x => x.hr * prodRel(bidder, x.g) / prodRel(bidder, f.g))); f.bids = 0;
-    const m0 = money(), swaps = undercutDay(), sw = swaps.find(x => x.f === f);
-    out.undercut = { firm: f.id, staff: staff.length + 1, swaps: swaps.length, fired: sw ? sw.fired.id : null, weakest: weakest.id, founder: fo.id, disc: +bidder.disc.toFixed(3), bids: f.bids };
-    out.undercutFiresWorstValue = !!sw && sw.hired === bidder && sw.fired === weakest && bidder.job === f.id && weakest.job < 0 && fo.job === f.id && fresh.job === f.id && f.fired >= 1;
-    out.undercutPaysDiscount = Math.abs(bidder.disc - ucDisc(60)) < 1e-9 && Math.abs(hourly(bidder, f) - f.hr * prodRel(bidder, f.g) * bidder.disc) < 1e-9;
-    // under UC_GAIN cheaper: an offer, no swap
-    const b2 = cand.filter(c => c !== bidder && c.job >= 0).sort((a, b) => prodRel(b, f.g) - prodRel(a, f.g) || a.id - b.id)[0]; settleJob(b2); b2.job = -1; for (const c of crewOf(f)) c.disc = 0.97; fo.disc = 1.3; for (const c of crewOf(f)) if (c !== fo) c.jobSince = S.day - UC_TENURE;
-    b2.idleDays = UC_IDLE; f.bids = 0; for (const c of S.live) if (c.job < 0 && c !== b2) c.idleDays = 0;
-    const n0 = crewOf(f).length, sw2 = undercutDay().find(x => x.f === f);
-    out.undercutNeedsGain = !sw2 && f.bids >= 1 && crewOf(f).length === n0 && b2.job < 0;
-    // a year on, the discount ends
-    bidder.disc = 0.9; bidder.jobSince = S.day - 365; undercutDay();
-    out.undercutDiscountEnds = bidder.disc === 1;
+    const fo = S.cit[f.founder - 1], staff = crewOf(f).filter(c => c !== fo).sort((a, b) => a.id - b.id);
+    for (const c of staff) c.disc = 1;
+    fo.disc = 1.3;
+    const dear = staff[0];
+    const bidder = S.live.filter(c => inWorkforce(c) && c.job !== f.id && !S.firms.some(x => !x.closed && x.founder === c.id)).sort((a, b) => a.id - b.id)[0];
+    settleJob(bidder); bidder.job = -1; bidder.idleDays = 60;
+    const away = S.live.filter(c => c !== bidder && c.job < 0 && inWorkforce(c)); for (const c of away) c.retired = true;
+    const hrs = S.firms.map(x => x.hr); for (const x of S.firms) if (x !== f) x.hr = 0;
+    f.hr = outVal(f);
+    const m0 = money();
+    // (1) matching
+    S.spell = 60; S.sep = 0.001; dear.disc = 1.1; f.bids = 0;
+    const sw1 = undercutDay();
+    out.undercutMatched = !sw1.length && dear.job === f.id && dear.disc === 1 && bidder.job < 0 && f.bids === 1 && askShare(dear, 0) <= 1;
+    // (2) a swap
+    S.spell = 1; S.sep = 0.001; for (const c of staff) c.disc = 1; f.bids = 0;
+    const weakest = staff.slice().sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0];
+    const swaps = undercutDay(), sw = swaps.find(x => x.f === f);
+    out.undercut = { firm: f.id, staff: staff.length + 1, swaps: swaps.length, fired: sw ? sw.fired.id : null, weakest: weakest.id, founder: fo.id, disc: +bidder.disc.toFixed(3), ask: +askShare(bidder).toFixed(3), firstDayAsk: +askShare(weakest, 0).toFixed(4), bids: f.bids };
+    out.undercutFiresWorstValue = !!sw && sw.hired === bidder && sw.fired === weakest && bidder.job === f.id && weakest.job < 0 && fo.job === f.id && f.fired >= 1;
+    out.undercutPaysDiscount = Math.abs(bidder.disc - 0.99) < 1e-9 && bidder.disc >= askShare({ idleDays: 60 }) && Math.abs(hourly(bidder, f) - f.hr * prodRel(bidder, f.g) * bidder.disc) < 1e-9;
+    // (3) the ask falls with time out of work, never to zero
+    S.spell = 60; S.sep = 0.001;
+    const ak = [0, 60, 365, 5 * 365].map(d => askShare(bidder, d));
+    out.undercutAskFalls = ak.every((x, i) => i === 0 || x < ak[i - 1]) && ak[3] > 0 && ak[0] < 1;
+    S.firms.forEach((x, i) => { if (x !== f) x.hr = hrs[i]; }); for (const c of away) c.retired = false;
     out.undercutMoneyConserved = money() === S.total && m0 === S.total; });
-  // Undercutting has no floor and judges only cost per unit of output (fixture). (1) Someone out of work five years, a
-  // beginner everywhere, asks under 10% of a business's rate: they still get a job, paid less an hour than a week of one
-  // adult's essentials, at a rate above zero. (2) A bidder under 80% as productive as a business's weakest worker, but
-  // cheaper per unit of output, replaces that worker.
+  // Undercutting has no floor and judges only cost per unit of output (fixture; one business taking offers, one bidder,
+  // as above). (1) Someone out of work five years, a beginner everywhere, in a town where jobs end often (0.5% a day), asks
+  // under 10% of a rate; a business whose workers are on 15% of its rate, in a town where nobody leaves a job for a raise
+  // (so a cheaper worker stays as long), takes them at 14%: paid less an hour than a week of one adult's essentials, above zero. (2) A bidder under 80% as productive as a
+  // business's weakest worker, but cheaper per unit of output, replaces that worker.
   sec(["undercutNoFloor","undercutBelowEssentials","undercutLessProductive","undercutLessProductiveWins","undercutNoFloorMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     const crewOf = f => S.cit.filter(c => c.job === f.id), m0 = money();
     const notFounder = c => !S.firms.some(x => !x.closed && x.founder === c.id);
-    for (const c of S.live) if (c.job < 0) c.idleDays = 0;
+    const hrs = S.firms.map(x => x.hr), only = f => { for (const x of S.firms) if (x !== f) x.hr = 0; }, back = () => S.firms.forEach((x, i) => { if (x.hr === 0) x.hr = hrs[i]; });
+    const solo = c => { const away = S.live.filter(x => x !== c && x.job < 0 && inWorkforce(x)); for (const x of away) x.retired = true; return () => { for (const x of away) x.retired = false; }; };
     const poor = S.live.filter(c => inWorkforce(c) && notFounder(c)).sort((a, b) => a.id - b.id)[0];
     settleJob(poor); poor.job = -1; poor.idleDays = 5 * 365; poor.talent = 1; poor.classes = 0; poor.exp = IND.map(() => 0);
-    const sw = undercutDay().find(x => x.hired === poor), pay = poor.job >= 0 ? hourly(poor, S.firms[poor.job]) : null;
-    out.undercutNoFloor = { disc: +poor.disc.toFixed(3), pay$: pay != null ? +(pay / 100).toFixed(2) : null, essentials$: +(minHr(essDay) / 100).toFixed(2) };
-    out.undercutBelowEssentials = !!sw && poor.job === sw.f.id && Math.abs(poor.disc - ucDisc(5 * 365)) < 1e-12 && poor.disc > 0 && poor.disc < 0.1 && pay > 0 && pay < minHr(essDay);
+    const f1 = openFirms().filter(x => x.g !== BANK && x.g !== B && crewOf(x).length >= 2).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    for (const c of crewOf(f1)) c.disc = c.id === f1.founder ? 1.3 : 0.15;
+    f1.price *= 2 * minHr(essDay) / Math.max(1e-9, outVal(f1)); f1.hr = outVal(f1);   // its rate: twice a week of essentials an hour, all of it what a 1.0x worker's work is worth
+    S.spell = 60; S.sep = 0.005; params.hopRaise = 1e9; only(f1); let undo = solo(poor);   // (and nobody leaves a job for a raise, so a cheaper worker stays as long)
+    const ask = askShare(poor), sw = undercutDay().find(x => x.hired === poor), pay = poor.job >= 0 ? hourly(poor, S.firms[poor.job]) : null;
+    back(); undo(); params.hopRaise = 60;
+    out.undercutNoFloor = { ask: +ask.toFixed(3), disc: +poor.disc.toFixed(3), pay$: pay != null ? +(pay / 100).toFixed(2) : null, essentials$: +(minHr(essDay) / 100).toFixed(2) };
+    out.undercutBelowEssentials = !!sw && poor.job === f1.id && ask < 0.1 && ask > 0 && poor.disc >= ask - 1e-9 && poor.disc < 0.15 && pay > 0 && pay < minHr(essDay);
     // (2) a business in a skilled industry, every worker paid the plain rate and seasoned; the bidder a beginner there
-    const f = openFirms().filter(x => x.g !== BANK && x.g !== B && IND[x.g].top >= 3 && crewOf(x).length >= 3).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    const f = openFirms().filter(x => x !== f1 && x.g !== BANK && x.g !== B && IND[x.g].top >= 3 && crewOf(x).length >= 3).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
     const staff = crewOf(f).filter(c => c.id !== f.founder);
-    for (const c of staff) { c.disc = 1; c.exp[f.g] = Math.max(c.exp[f.g], IND[f.g].master * 365); if (S.day - c.jobSince < UC_TENURE) c.jobSince = S.day - UC_TENURE; }
-    const weakest = staff.slice().sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id)[0];
+    for (const c of staff) { c.disc = 1; c.exp[f.g] = Math.max(c.exp[f.g], IND[f.g].master * 365); }
+    const weakest = staff.slice().sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0];
     const bid = S.live.filter(c => inWorkforce(c) && c.job !== f.id && c !== poor && notFounder(c)).sort((a, b) => a.id - b.id)[0];
     settleJob(bid); bid.job = -1; bid.idleDays = 60; bid.exp[f.g] = 0; bid.classes = 0; bid.talent = 1;
-    for (const c of S.live) if (c.job < 0 && c !== bid) c.idleDays = 0;
-    f.hr *= 20;                                                          // so this is the business that would pay them most
+    f.hr = outVal(f); S.spell = 1; S.sep = 0.001; only(f); undo = solo(bid);
     const pb = prodRel(bid, f.g), pw = prodRel(weakest, f.g), sw2 = undercutDay().find(x => x.f === f);
-    out.undercutLessProductive = { firm: f.id, bidderProd: +pb.toFixed(2), weakestProd: +pw.toFixed(2), swapped: !!sw2 };
+    back(); undo();
+    out.undercutLessProductive = { firm: f.id, bidderProd: +pb.toFixed(2), weakestProd: +pw.toFixed(2), swapped: !!sw2, disc: +bid.disc.toFixed(2) };
     out.undercutLessProductiveWins = pb < 0.8 * pw && !!sw2 && sw2.hired === bid && sw2.fired === weakest && bid.job === f.id && weakest.job < 0;
     out.undercutNoFloorMoneyConserved = money() === S.total && m0 === S.total; });
   // Profit pricing (fixtures; see "Pricing"). Startups are off during A-D so the business stays alone unless the fixture

@@ -16,7 +16,7 @@ const IND = [
   { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4, aB: 0.02, aM: 0.08 },
   { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 20, rd: 0, aB: 0, aM: 0 },   // capWk: a new bank's equity
 ];
-const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000, HIRE_CAP = 3, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
+const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000, MAX_FIRMS = 5, LOW_PAY = 0.5, ENTRY_PAY = 1.5, UNDERCUT = 0.95;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, INC_DAYS = 28, SAVE_DAYS = 30, START_INC = 6600, RELIEF = 50;
 // Pricing (see "4. Prices" in tick and priceWeek): one rule for every business that sells to shoppers. It sets the
 // price (and the output and staff to go with it) for the most profit, from its own sales. Once a week (each business on
@@ -67,15 +67,10 @@ const HOP_PTS = [[0, 0], [0.05, 0.01], [0.25, 0.25], [0.5, 0.75], [0.6, 1]], HOP
 // Loyalty: each worker's own pay bonus a new job must beat, 0-LOY_MAX of pay, plus LOY_YEAR a year in the same job
 // (back to their own base on switching).
 const LOY_MAX = 0.10, LOY_YEAR = 0.01;
-// Undercutting. Someone out of work UC_IDLE+ days offers to work for less than a business pays: UC_START below its rate
-// at first, then each further week out of work they ask UC_WEEK less again (×0.99 a week), with no floor: work that
-// doesn't cover the essentials still beats no work. It never reaches zero (a year out: ~44% under; two: ~67%). A business
-// takes the offer when it costs at least UC_GAIN less per unit of output than its worst-value worker (pay ÷ productivity;
-// ties: the least productive), however productive the bidder is, as long as that worker has been there UC_TENURE+ days
-// and isn't the founder. At most one swap a business a day. The discount ends after UC_YEARS in the job.
-const UC_IDLE = 7, UC_START = 0.05, UC_WEEK = 0.01, UC_GAIN = 0.05, UC_TENURE = 30, UC_YEARS = 1;
-// The share of a business's rate someone out of work idle days asks for (1 = no discount).
-const ucDisc = idle => idle < UC_IDLE ? 1 : (1 - UC_START) * Math.pow(1 - UC_WEEK, Math.floor((idle - UC_IDLE) / 7));
+// Undercutting (Nathan 2026-12-02, plan item 9: each side weighs it; replaces the 7-day wait, 5% opening discount, 1%-a-week
+// steps, the business's 5% gain, the 30-day protection and the one-year end of the discount). See undercutDay.
+// Grid of shares of a rate a person out of work considers asking (1 = the full rate).
+const UC_GRID = 0.01;
 // Hourly pay (see "5. Payday" and "Hourly rates" in tick). Each business posts one hourly rate, f.hr, in cents for a 1.0×
 // worker (a beginner, the "Productivity" column's 1.00×); each worker earns f.hr × their productivity there × c.disc (1, or
 // less for someone hired on their own lower offer) for HOURS_WEEK hours a week, paid on payday for the days worked.
@@ -351,40 +346,68 @@ function settleJob(c) {
 }
 // Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
 function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
-// Undercutting (see UC_*). Each day, after hiring, everyone still out of work UC_IDLE+ days offers themselves to the
-// business that would pay them most at their discount, among those with someone they could replace. The business counts
-// the offer (f.bids, a reason to cut its rate) and takes it if it costs at least UC_GAIN less per unit of output than its
-// worst-value worker: that worker is let go (paid for the days worked), the bidder hired at the discount (c.disc).
-// Only cost per unit of output counts, so a less productive bidder can replace a more productive worker.
+// What a 1.0× worker's work is worth to business f an hour, in cents, at today's prices: its output an hour × its price (a
+// builder: what one more worker's work is worth a unit, buildPlans; a bank: its net interest per unit of staff an hour).
+function outVal(f, units) {
+  if (f.g === BANK) { const u = units ?? S.cit.reduce((a, c) => a + (c.job === f.id ? prodRel(c, f.g) : 0), 0); return u > 0 ? Math.max(0, f.bkInc ?? bankNet(f)) / (u * HOURS_DAY) : 0; }
+  return IND[f.g].per * f.tech * f.kx * (1 - f.rs) * (f.g === B ? (f.mv ?? S.mkt.bld) : cents(f.price)) / seasoned(f.g) / HOURS_DAY;
+}
+// Someone out of work: the share of a rate at which a job now is worth as much as looking on for a full-pay one. They
+// expect to find one at the daily chance h = 1 ÷ (the town's typical spell out of work + the days they have already been
+// looking: each day without an offer tells them their own chance is lower), and to keep a job until the town's daily
+// job-loss rate s ends it; working now at share d for the job's length is worth as much as waiting for full pay when
+// d = h ÷ (h + s). The longer they look, the less they ask (no floor).
+const askShare = (c, idle = c.idleDays) => { const h = 1 / ((S.spell ?? SPELL0) + Math.max(0, idle)), s = S.sep ?? SEP0; return h / (h + s); };
+// How long business f expects a worker paid share d of its rate to stay: until the town's job-loss rate ends the job or
+// they leave for a full-pay job (jobHop at the raise that is, 1/d − 1). Days.
+const stayDays = d => 1 / ((S.sep ?? SEP0) + jobHop(1 / Math.max(1e-6, d) - 1));
+// What a worker is worth to the business per unit of their output: the margin of its value over their pay (rate × share)
+// for as long as it expects them to stay. Only cost per unit of output counts (Nathan): productivity cancels.
+const workerVal = (f, v, d) => (v - f.hr * d) * stayDays(d);
+// Undercutting. Each day, after hiring, everyone out of work offers to replace a worker for less. For each business with a
+// worker it could let go (not the founder) they find the most they could ask that the business would take: it takes the
+// offer when the newcomer is worth more to it than its least valuable worker (workerVal: margin per unit of output over the
+// expected stay; a cheaper hire is likelier to leave for a full-pay job). They ask that, if it is at least their own
+// askShare, in UC_GRID steps, and pick the business where it pays them most. The business counts the offer (f.bids) and
+// lets the worker go (paid for the days worked); the newcomer keeps the share (c.disc) while in that job.
 // Returns the swaps made [{f, hired, fired}].
 function undercutDay() {
   const crew = S.firms.map(() => []), done = new Set(), swaps = [];
   for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
-  const bidders = S.cit.filter(c => c.job < 0 && inWorkforce(c) && c.idleDays >= UC_IDLE).sort((a, b) => b.idleDays - a.idleDays || a.id - b.id);
+  const bidders = S.cit.filter(c => c.job < 0 && inWorkforce(c)).sort((a, b) => b.idleDays - a.idleDays || a.id - b.id);
+  if (!bidders.length) return swaps;
+  const vals = new Map();
+  for (const f of S.firms) if (!f.closed && f.hr > 0) vals.set(f.id, outVal(f, crew[f.id].reduce((a, c) => a + prodRel(c, f.g), 0)));
   for (const c of bidders) {
-    const disc = ucDisc(c.idleDays);
+    const lo = askShare(c);
     let best = null;
     for (const f of S.firms) {
       if (f.closed || !(f.hr > 0) || done.has(f.id)) continue;
-      const pr = prodRel(c, f.g);
-      const outs = crew[f.id].filter(w => w.id !== f.founder && S.day - w.jobSince >= UC_TENURE);
+      const outs = crew[f.id].filter(w => w.id !== f.founder);
       if (!outs.length) continue;
-      const worst = outs.reduce((x, w) => { const vx = f.hr * x.disc, vw = f.hr * w.disc; return vw > vx + 1e-9 || (Math.abs(vw - vx) <= 1e-9 && (prodRel(w, f.g) < prodRel(x, f.g) || (prodRel(w, f.g) === prodRel(x, f.g) && w.id < x.id))) ? w : x; });
-      const pay = f.hr * pr * disc;
-      if (!best || pay > best.pay) best = { f, pay, worst };
+      const v = vals.get(f.id);
+      let worst = null, wv = Infinity;
+      for (const w of outs) { const x = workerVal(f, v, w.disc); if (x < wv - 1e-9 || (Math.abs(x - wv) <= 1e-9 && (prodRel(w, f.g) < prodRel(worst, f.g) || (prodRel(w, f.g) === prodRel(worst, f.g) && w.id < worst.id)))) { worst = w; wv = x; } }
+      let d = null;
+      for (let k = Math.floor(1 / UC_GRID); k * UC_GRID >= lo - 1e-9 && k > 0; k--) if (workerVal(f, v, k * UC_GRID) > wv + 1e-9) { d = k * UC_GRID; break; }
+      if (d == null) continue;
+      const pay = f.hr * prodRel(c, f.g) * d;
+      if (!best || pay > best.pay) best = { f, pay, worst, d };
     }
     if (!best) continue;
-    const { f, worst } = best;
+    const { f, worst, d } = best;
     f.bids++;
-    if (f.hr * disc > (1 - UC_GAIN) * f.hr * worst.disc + 1e-9) continue;   // not cheap enough per unit of output
+    // The worker it would let go may match the offer: they take the same share rather than look for work, if it is at
+    // least what they would ask on their first day out of work (askShare at 0 days); the business, as well off either way,
+    // keeps them on those terms (a cut, or a raise when a steadier worker is worth more to it). Then nobody is let go.
+    if (d >= askShare(worst, 0) - 1e-9) { if (d !== worst.disc) { worst.disc = d; S.ucMatched = (S.ucMatched || 0) + 1; } continue; }
     layOff(worst, f); f.fired++; S.undercuts = (S.undercuts || 0) + 1;
     crew[f.id] = crew[f.id].filter(w => w !== worst);
-    if (c.run > 0) rehired(c, f.hr * prodRel(c, f.g) * disc * HOURS_WEEK);
-    c.job = f.id; c.jobSince = S.day; c.disc = disc; c.offerSince = S.day;
-    c.postAt = f.hr * prodRel(c, f.g) * disc * HOURS_WEEK; c.offerAt = offerValue(c, f, c.postAt);
+    if (c.run > 0) rehired(c, f.hr * prodRel(c, f.g) * d * HOURS_WEEK);
+    c.job = f.id; c.jobSince = S.day; c.disc = d; c.offerSince = S.day;
+    c.postAt = f.hr * prodRel(c, f.g) * d * HOURS_WEEK; c.offerAt = offerValue(c, f, c.postAt);
     crew[f.id].push(c); done.add(f.id); swaps.push({ f, hired: c, fired: worst });
   }
-  for (const c of S.cit) if (c.job >= 0 && c.disc < 1 && S.day - c.jobSince >= UC_YEARS * 365) c.disc = 1;
   return swaps;
 }
 // Output a business doesn't need (see "Pricing"): let go of enough workers to bring output (made a day) down to the
@@ -3907,8 +3930,9 @@ function tick() {
   // 6. Job market. Everyone knows every open job. A business has openings when it's short-handed (turning shoppers
   //    away, or nobody working; a builder below its crew size). The unemployed apply to the best-paying one every day.
   //    Every day, each worker with a job compares it with their own last 30 days of pay (pay30) and applies with the
-  //    daily chance jobHop gives for that raise, counted against their pay × (1 + loyalty). A business hires up to
-  //    HIRE_CAP a day, most productive applicants first. The rest are turned down.
+  //    daily chance jobHop gives for that raise, counted against their pay × (1 + loyalty). A business hires as many as it
+  //    wants (no daily cap) while a worker's output is worth more than their pay, most productive applicants first. The rest
+  //    are turned down.
   for (const x of counts.keys()) { counts[x] = 0; effSum[x] = 0; }
   for (const c of S.cit) if (c.job >= 0) { counts[c.job]++; effSum[c.job] += eff(c, indOf(c)); }
   // Posted pay: its hourly rate × their productivity there, for a 40-hour week (what they will be paid). A pension is worth
@@ -3946,7 +3970,10 @@ function tick() {
     if (f.closed) continue;
     // Builders hire up to their crew size; others enough workers (at their average output) to make what they want.
     const need = f.g === B ? Math.max(0, (f.crew || 0) - counts[f.id]) : f.g === BANK || !counts[f.id] ? 0 : wantN(f);
-    f.openings = Math.min(HIRE_CAP, counts[f.id] === 0 ? Math.max(1, need) : need);
+    // Each one is hired only while their work is worth more than their pay (outVal over the rate; a builder's crew plan and
+    // a business with nobody working decide on their own terms).
+    const pays = counts[f.id] === 0 || f.g === B || f.g === BANK || outVal(f) > f.hr;
+    f.openings = counts[f.id] === 0 ? Math.max(1, need) : pays ? need : 0;
     f.applicants = apps[f.id].length; f.hired = 0;
     apps[f.id].sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
     for (const c of apps[f.id]) {
