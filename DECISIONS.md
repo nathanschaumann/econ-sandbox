@@ -341,7 +341,18 @@ for profit, no building-cost formula).
 | Real GDP per capita, year 20 | $13,158 | $13,779 |
 | Gini / open businesses / layoffs a year / missed payrolls a year | 0.726 / 29.9 / 235 / 436 | 0.702 / 30.2 / 220 / 425 |
 
+**Construction loans, first pass (2026-12-02, 16 seeds × 20 years, run before the last two fixes: seized loans staying
+the builder's debt, and the capital fixture skipping the pension pool):** collapses 1 (seed 14: 271 days over 20% in
+years 3-4) · unemployment 5.08% · homeless 13.1 (yr20 18.2) · owners 53% (yr20 37%) · homes built/yr 1.65 (rebuilds 0.22)
+· real GDP per person yr20 $13,264 · company-loan defaults 0.138/loan-year · bank failures 5.1/seed · loan rates 10.0 /
+13.8 / 16.5%. Not yet in the table above: it needs a clean full.sh on the current code.
+
 ## Open questions
+- **Self-test after construction loans (2026-12-02): townRebuilds, rateFillsCrew and barrierUnfundedAbove15x fail at
+  both sizes.** In Node the storm fixture builds 4 homes in 1000 days; in Chrome none (the paths split earlier now). The
+  short-handed builder (rateFillsCrew, day 730) carries old construction loans and misses 3 payrolls, so its crew never
+  fills; the unfunded-barrier fixture now sees one newcomer funded. All three depend on the town's path, so the next step
+  is to have them build their case directly (a builder without construction loans; an industry with no bank money).
 - **Early overshoot and slump.** The start's spare money drives prices up ~10-18× in two years (most of the CPI path),
   and the years-3-5 slump brings most unemployment. Matching the start's prices to its money would remove it.
 - **Missed payrolls** (~450 a year): mostly businesses whose sales don't cover pay, many one-person businesses whose
