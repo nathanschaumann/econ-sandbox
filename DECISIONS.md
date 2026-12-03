@@ -47,7 +47,20 @@ choices; those are settled unless he reopens them.
   whatever the budget (people with money used to go hungry). Round 2: everything else within the budget.
 - **Demand grows with technology:** each good's want rate × its industry's tech (not repairs), so cheaper goods are
   bought in larger amounts.
-- **Healthcare** (Nathan asked for realism): ~1 checkup a year plus sickness (0.5%/day default) ≈ 3 visits a year.
+- **Healthcare** (Nathan asked for realism): ~1 checkup a year plus sickness. **Sickness rises with age** (Nathan
+  2026-12-03: "A 95-year-old, if they haven't died yet, should get sick a lot more than a 15-year-old"; replaces a flat
+  0.5%/day for everyone). Each person's daily chance follows US sick visits a year by age (`SICK_AGE`, straight lines
+  between group middles, flat past age 90): under 1: 3.2, 1-4: 1.5, 5-14: 0.8, 15-24: 1.1, 25-44: 1.4, 45-64: 3.1,
+  65-74: 5.7, 75-84: 6.0, 85+: 8.3. Source: NAMCS 2019 National Summary Tables (Santo & Kang, CDC/NCHS,
+  doi 10.15620/cdc:123251), Table 3 visits per 100 people × Table 10 share not for preventive care (the sim's checkups
+  stand in for those); NAMCS stops at 75+, so 75+ is split into 75-84 and 85+ by HCUP Statistical Brief 103 hospital
+  stays (2008: 418 vs 577 per 1,000) and a 70/30 population mix. A sickness still adds 80 to the doctor want (≈1.6
+  visits); only how often it comes depends on age. Sickness has no link to work or death (deaths follow the death
+  table), so there's no severity to raise. A 90-year-old's daily chance is 8.8× a 15-year-old's (1.4% vs 0.16%). The
+  starting town averages ~2.5 sick visits a person a year (was ~2.9 flat). "Sickness" setting = a multiple of this
+  curve: off / 0.5× / 1× / 2× / 5×; browsers with an old %/day value get 1× (`econ.migr4`). Starting doctors are sized
+  from the town's own ages. Visits actually made run below wants (~2.2 a person a year over the first 5 years, both
+  before and after), since people can't always find or afford a doctor.
 - **A turned-away shopper** counts as one lost sale until their want has grown by another unit (`c.miss`): counting
   every return visit as new demand made businesses chase demand that wasn't there and drove the early price overshoot.
 - **Pocket cash follows the savings rate** (`cashKeep`): 30 days of costs at 2%, square-root rule, 7-60 days.
@@ -634,6 +647,29 @@ Seed-to-seed noise is large (one run path change moves collapses by several), so
 proof the change helps. CPI year 20 up (seed 2's lone farm at 3,977× cost, seed 11's utility at 1,294×: protected
 sellers, see Prices). Self-test: the 11 known failures plus populationChanges (the long-run fixture's births/deaths
 count, path-dependent).
+
+**Sickness by age (2026-12-03, 16 seeds × 20 years):**
+
+| Measure | Loan-length risk | Sickness by age |
+|---|---|---|
+| Collapses | 3 (seeds 1, 5, 14) | 4 (seeds 3, 12, 13, 15: 202-266 days over 20%) |
+| Unemployment | 6.06% | 5.57% |
+| Homeless (year 20) | 39.8 (49.3) | 37.2 (50.4) |
+| Homeowners (year 20) | 31% (19%) | 31% (18%) |
+| Real GDP per person, year 20 | $8,465 | $9,409 |
+| Company-loan defaults per loan-year | 0.387 (founder loans 0.529) | 0.382 (founder loans 0.546) |
+| Bank failures per seed | 5.6 | 4.4 |
+| CPI years 1 / 2 / 5 / 10 / 20 | 2,426 / 2,286 / 2,390 / 2,333 / 4,805 | 2,428 / 2,447 / 2,586 / 2,319 / 2,516 |
+
+The sickness roll changes who is sick each day, so every run takes a new path; the differences above are within
+seed-to-seed noise (the collapsed seeds changed entirely). Doctor visits made, first 5 years, seeds 1-4: ~2.2 a person a
+year and healthcare ~11.6% of jobs, both before and after; starting doctors 3 in each. Self-test (Chrome, both sizes):
+5 fail, the same at both sizes: interbankBorrows, interbankRepaid (known) and three new path-dependent ones,
+rentDebtWipedByBankruptcy (the tenant isn't made bankrupt within the fixture's 400 days), pensionsPaid (20-year run of
+seed 3) and poorOwnerSellsLot (lot decision on a long-run town). Ten of the previous 12 now pass (stockSoldDownByPrice,
+handoffKeepsBusiness, saleMovesOwnershipPaysLoan, barrierUnfundedAbove15x, closedLoanBecomesDebt, estateSplitEqually,
+barrierFullAbove15x, easyEntryLimitPrices, richOwnerRebuilds, populationChanges), also by path. Not traced. New checks
+sickRisesWithAge, sickScales, sickStaffsDoctors pass; no old check tested the flat rule, so none was rewritten.
 
 ## Open questions
 - **Items 12-14 and planned retirement (2026-12-03): 4-6 collapses, real GDP per person $7-8k, homeless up.** Not
