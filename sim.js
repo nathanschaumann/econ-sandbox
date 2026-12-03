@@ -2881,7 +2881,7 @@ function housingDay(essDay) {
     let cheaper = null;
     if (h.owed <= 0) {                                                 // a better home for them: worth more to them, less its rent, by more than moving costs
       const tt = tasteOf(t), top = Math.min(maxRent(t, h.rent), t.cash + t.dep), here = homeTaste(t, h, tt) - h.rent;
-      const v = rentalFor(t, vacant(), top, tt); if (v && 12 * (homeTaste(t, v, tt) - v.rentAsk - here) > moveCost) cheaper = v;
+      const v = rentalFor(t, vacant(), top, tt); if (v && 12 * (homeTaste(t, v, tt) - v.rentAsk - here) > moveCost) { cheaper = v; t.moveTop = top; t.moveDay = S.day; }
     }
     if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; homeVacant(h); continue; }
     const wasBehind = h.owed > 0, bill = h.owed + h.rent, pay = Math.min(bill, t.cash + Math.min(t.dep, S.firms[t.bk].res));
@@ -2953,7 +2953,7 @@ function housingDay(essDay) {
     }
     if (h.occ < 0 && h.ownerC >= 0 && !h.fore && S.day > h.vacantSince) {
       if ((S.day - h.vacantSince) % 7 === 0 || h.rk == null) h.rk = rentCut(h);
-      h.rentAsk = Math.max(rentFloor(), Math.round(h.rentAsk * Math.exp(-h.rk)));
+      h.rentAsk = Math.max(S.rentFl = rentFloor(), Math.round(h.rentAsk * Math.exp(-h.rk)));   // (S.rentFl: the floor today, for the self-test)
     }
   }
   // 7. Buyers. Renters and the homeless buy to live in when owning pays them (Nathan, 2026-12-02, plan item 7; by their own
@@ -3055,7 +3055,7 @@ function housingDay(essDay) {
     const mine = homesOf(c).find(h => h.occ < 0 && !h.fore);
     if (mine) { if (mine.sale && mine.ownerC === c.id - 1 && !mine.fore) mine.sale = null; mine.occ = c.id - 1; c.home = mine.id; c.with = -1; continue; }
     if (atHome && c.job < 0) continue;
-    const can = c.cash + Math.min(c.dep, S.firms[c.bk].res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), maxRent(c, 0)) : can;   // the homeless: a roof is an essential, like groceries
+    const can = c.cash + Math.min(c.dep, S.firms[c.bk].res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), maxRent(c, 0)) : c.moveDay === S.day ? Math.min(can, c.moveTop) : can;   // a renter moving: their budget; the homeless: a roof is an essential, like groceries
     if (!vac) vac = vacant();
     const h = rentalFor(c, vac, max);
     if (!h) continue;

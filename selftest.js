@@ -1470,12 +1470,16 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.richOwnerRebuilds = ordered && ok && !!back && back.ownerC === ci && back.bed === bed && back.q === q && S.rebuilds === rb0 + 1;
       out.rebuildDays = back ? back.built - d0 : null; }
     params.disasters = 0;
-    // Choosing a home: a household with children rents (or buys) one with enough bedrooms when there is one it can pay for.
+    // Choosing a home: a household with children rents one with enough bedrooms when there is one it can pay for.
+    // (Rewritten 2026-12-03, choosing by taste: it tested "the cheapest home with enough bedrooms" for renters and the
+    // buyers' "enough bedrooms, then empty, then lowest ask ÷ value" order, both gone. Now each household takes the home
+    // worth most to it less its ask; with the same money tastes, crowding a family costs more than the dearer home.)
     { const kid = S.live.filter(c => !isMinor(c) && c.with < 0 && bedsNeeded(c) >= 2).sort((a, b) => bedsNeeded(b) - bedsNeeded(a))[0], nb = bedsNeeded(kid);
+      const t = Object.assign(tasteOf(kid), { R: S.mkt.rent, kap: COMP0[2], wx: null }), r = S.mkt.rent;
       const mk = (bed, ask) => ({ occ: -1, bed, rentAsk: ask, sale: { ask: ask * 200 }, lot: 0, cond: 100, q: 1 });
-      const small = mk(1, 50000), big = mk(nb, 80000), small2 = mk(nb - 1, 60000);
-      out.kidsGetBedrooms = nb >= 2 && rentalFor([small, small2, big], 90000, nb) === big && rentalFor([small, small2, big], 70000, nb) === small
-        && buyOrder([small, small2, big], nb)[0] === big && bedsNeeded(kid) === Math.min(4, 1 + S.live.filter(x => x.with === kid.id - 1 && !isMinor(x)).length + Math.ceil(S.live.filter(x => x !== kid && isMinor(x) && (x.with === kid.id - 1 || (x.par === kid.id - 1 && x.with < 0))).length / 2)); }
+      const small = mk(1, Math.round(0.6 * r)), big = mk(nb, Math.round(0.8 * r)), small2 = mk(nb - 1, Math.round(0.7 * r));
+      out.kidsGetBedrooms = nb >= 2 && t.need === nb && rentalFor(kid, [small, small2, big], 0.9 * r, t) === big && [small, small2].includes(rentalFor(kid, [small, small2, big], 0.75 * r, t))
+        && bedsNeeded(kid) === Math.min(4, 1 + S.live.filter(x => x.with === kid.id - 1 && !isMinor(x)).length + Math.ceil(S.live.filter(x => x !== kid && isMinor(x) && (x.with === kid.id - 1 || (x.par === kid.id - 1 && x.with < 0))).length / 2)); }
     // Building permits: never more buildings for sale (a house, or an apartment building) in a year than allowed.
     { params.permits = 1; reset(7); const log = []; let built0 = S.bldgsUp || 0;
       for (let d = 0; d < 365 * 4; d++) { tick(); const n = S.bldgsUp || 0; if (n > built0) { for (let k = built0; k < n; k++) log.push(S.day); built0 = n; } }
@@ -1642,6 +1646,70 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         && bankList().every(b => H.bkRate[b.id].at(-1) === b.rate && H.bkSav[b.id].at(-1) === b.sav);
       out.bankRateChart = k > 200 && !!rateGeom && rateGeom.open.length === bankList().length && rateGeom.legendAll;
       out.citizenBankColumn = !!tCit.colMap.bank && tCit.colMap.bank.get(S.live[0]) === S.firms[S.live[0].bk].name; } });
+  // Asks start high and come down (Nathan 2026-12-03): every home for sale or to let starts at 2× its going rate and its owner
+  // cuts it daily at the speed it chooses; buyers and renters choose by their own taste; banks still lend on the appraisal.
+  sec(["askStartsHigh","askFallsUntilDeal","rentFallsUntilLet","higherCostCutsFaster","pressedCutsFaster","tasteBigFamily","tasteSingle","tasteCloserToWork","tasteRichCondition","renterWithinBudget","banksLendOnAppraisal","askMoneyConserved","askRun"], () => { params.disasters = 0;
+    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
+    reset(7); for (let d = 0; d < WARM; d++) tick();
+    // (1) A new listing starts at 2× the comparables' value, a new vacancy at 2× its market rent (or the rent floor).
+    { const h = liveHouses().find(x => !x.sale && x.ownerC >= 0 && !x.fore && x.occ === x.ownerC && owes(S.cit[x.ownerC]) <= 0);
+      const v = houseValue(h); list(h); const a0 = h.sale.ask; h.sale = null;
+      const r = liveHouses().find(x => x.ownerC >= 0 && x.occ >= 0 && x.occ !== x.ownerC); const rr = rentRef(r), keep = [r.occ, r.rent, r.due, r.owed, r.rentAsk, r.vacantSince, r.rk, r.rent0];
+      homeVacant(r); const ra = r.rentAsk; [r.occ, r.rent, r.due, r.owed, r.rentAsk, r.vacantSince, r.rk, r.rent0] = keep;
+      out.askStartsHigh = Math.abs(a0 - 2 * v) <= 2 && Math.abs(ra - Math.max(rentFloor(), Math.round(2 * rr))) <= 2; }
+    // (2) A year: every listed home's ask only falls while listed and every sale is at most its first ask; every empty rental's
+    // asking rent only falls (or sits at the rent floor) and every letting is at most its first ask, within the tenant's budget.
+    { const sale = new Map(), rent = new Map(), s0 = { ...(S.sold || { n: 0 }) }, l0 = { ...(S.lets || { n: 0 }) }; let up = 0, rup = 0, over = 0, overR = 0, budget = 0, lets = 0, bad = 0, sales = 0;
+      const homeOf = new Map(S.live.map(c => [c, c.home]));
+      // (Banks lend on the appraisal: every mortgage a sale takes was priced (mortQ) on the home's comparables' value.)
+      const realQ = window.mortQ, realT = window.transfer, vals = new Set(); let appr = 0, notAppr = 0, offAsk = 0;
+      window.mortQ = (c, amt, value, own) => { vals.add(Math.round(value)); return realQ(c, amt, value, own); };
+      window.transfer = (h, b, price, loan, mi, o) => { if (loan > 0) { if (vals.has(Math.round(houseValue(h)))) appr++; else notAppr++; if (Math.abs(price - houseValue(h)) > 100) offAsk++; } return realT(h, b, price, loan, mi, o); };
+      try {
+      for (let d = 0; d < 365; d++) { vals.clear();
+        const prevSale = new Map(liveHouses().filter(h => h.sale).map(h => [h, [h.sale.ask, h.sale.ask0, h.ownerC, h.ownerF]]));
+        const prevRent = new Map(liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore).map(h => [h, [h.rentAsk, h.rent0, h.vacantSince]]));
+        tick(); if (!money()) bad++;
+        for (const [h, [a, a0, oc, of]] of prevSale) { if (h.sale && h.sale.ask0 === a0 && h.sale.ask > a) up++; if (h.lastSaleDay === S.day && (h.ownerC !== oc || h.ownerF !== of)) { sales++; if (h.lastSale > Math.max(a0, a) + 1 && h.lastSale > a0) over++; } }
+        for (const [h, [a, a0, vs]] of prevRent) { if (h.occ < 0 && h.vacantSince === vs && h.rentAsk > Math.max(a, S.rentFl) + 1) rup++; if (h.occ >= 0 && h.occ !== h.ownerC && h.due === S.day + LEASE_DAYS && h.rent > a0 + 1) overR++; }
+        for (const c of S.live) { const was = homeOf.get(c); if (c.home >= 0 && c.home !== was) { const h = S.houses[c.home]; if (h.occ === c.id - 1 && h.ownerC !== c.id - 1 && h.due === S.day + LEASE_DAYS) { lets++; if (!(h.rent <= c.moveCap + 1)) budget++; } } homeOf.set(c, c.home); }
+      }
+      } finally { window.mortQ = realQ; window.transfer = realT; }
+      out.banksLendOnAppraisal = appr > 0 && notAppr === 0 && offAsk > 0;
+      out.appraisalLoans = { onAppraisal: appr, other: notAppr, pricedAwayFromValue: offAsk };
+      const dS = (S.sold?.n || 0) - (s0.n || 0), dL = (S.lets?.n || 0) - (l0.n || 0);
+      out.askRun = { sales: dS, lets: dL, salesSeen: sales, askRose: up, rentRose: rup, saleOverFirstAsk: over, rentOverFirstAsk: overR, overBudget: budget, avgDaysToSell: dS ? Math.round((S.sold.days - (s0.days || 0)) / dS) : null, avgDaysToLet: dL ? Math.round((S.lets.days - (l0.days || 0)) / dL) : null };
+      out.askFallsUntilDeal = dS > 0 && up === 0 && over === 0 && (S.sold.drop - (s0.drop || 0)) < 0;
+      out.rentFallsUntilLet = dL > 0 && rup === 0 && overR === 0 && (S.lets.drop - (l0.drop || 0)) < 0;
+      out.renterWithinBudget = lets > 0 && budget === 0;
+      out.askMoneyConserved = bad === 0; }
+    // (3) The cut speed each owner chooses (cutPlan, on a fixture record: a 60-day wait at the going rate): a higher holding
+    // cost, or a dearer wait, cuts faster; a seller whose money runs out in 14 days (then the bank sells it for 30% of its
+    // value) cuts faster than one who can wait.
+    { const Hz = hzNew(60), k = (c, r, D = 0, dv = 0) => cutPlan(Hz, ASK_HIGH, 1, r / 365, c / 365, z => Math.exp(z), HZ_LO, D, dv).k;
+      const kc = [0, 0.05, 0.2, 0.5].map(c => k(c, 0.02)), kr = [0.01, 0.05, 0.2, 0.5].map(r => k(0.05, r));
+      out.higherCostCutsFaster = kc.every((x, i) => i === 0 || x >= kc[i - 1]) && kc[3] > kc[0] && kr.every((x, i) => i === 0 || x >= kr[i - 1]) && kr[3] > kr[0];
+      out.pressedCutsFaster = k(0.05, 0.02, 14, 0.3) > k(0.05, 0.02);
+      out.cutSpeeds = { byHoldingCost: kc, byWaitingCost: kr, pressed: k(0.05, 0.02, 14, 0.3) }; }
+    // (4) Taste. Same money tastes, two homes on one lot: a family needing 4 bedrooms takes the 4-bedroom one, a single person
+    // the cheaper 1-bedroom; a worker takes the home next to work over one far away that a person without a job would
+    // pick; a rich household pays more for good condition than a poor one.
+    { const r = S.mkt.rent, fam = S.live.find(c => !isMinor(c)), base = Object.assign(tasteOf(fam), { R: r, kap: COMP0[2], wx: null, pay: 0 });
+      const mk = (bed, ask, lot = 0, cond = 100) => ({ occ: -1, bed, rentAsk: ask, lot, cond, q: 1 }), one = mk(1, Math.round(0.8 * r)), four = mk(4, Math.round(1.2 * r));
+      out.tasteBigFamily = rentalFor(fam, [one, four], 2 * r, { ...base, need: 4 }) === four;
+      out.tasteSingle = rentalFor(fam, [one, four], 2 * r, { ...base, need: 1 }) === one;
+      const w = S.live.find(c => c.job >= 0 && c.inc > 0), tw = tasteOf(w), wl = (tw.wx | 0) + MAP_W * (tw.wy | 0), far = S.lots.map((L, i) => i).sort((a, b) => Math.hypot(b % MAP_W - tw.wx, (Math.floor(b / MAP_W) - tw.wy) * 1.5) - Math.hypot(a % MAP_W - tw.wx, (Math.floor(a / MAP_W) - tw.wy) * 1.5))[0];
+      const A = mk(1, 0, wl), Bf = mk(1, 0, far), t0 = { ...tw, wx: null };
+      Bf.rentAsk = Math.max(1, Math.round(homeTaste(w, Bf, t0) - 0.1 * r)); A.rentAsk = Math.round(homeTaste(w, A, t0) - 0.1 * r + 100);   // without a commute: B is the better deal by a dollar
+      out.tasteCloserToWork = rentalFor(w, [A, Bf], Infinity, t0) === Bf && rentalFor(w, [A, Bf], Infinity, tw) === A;
+      const byW = S.live.filter(c => !isMinor(c)).map(c => [c, tasteOf(c)]).sort((a, b) => a[1].w - b[1].w || a[0].id - b[0].id), [pc, pt] = byW[0], [rc, rt] = byW.at(-1);
+      const good = mk(2, 0, 1, 100), worn = mk(2, 0, 1, 40), tp = { ...pt, wx: null }, trr = { ...rt, wx: null };
+      const gp = homeTaste(pc, good, tp) - homeTaste(pc, worn, tp), gr = homeTaste(rc, good, trr) - homeTaste(rc, worn, trr);
+      worn.rentAsk = Math.round(0.5 * r); good.rentAsk = Math.round(worn.rentAsk + (gp + gr) / 2);
+      out.tasteRichCondition = rt.w > pt.w && gr > gp && homeTaste(rc, good, trr) / homeTaste(rc, worn, trr) > homeTaste(pc, good, tp) / homeTaste(pc, worn, tp)
+        && rentalFor(rc, [good, worn], Infinity, trr) === good && rentalFor(pc, [good, worn], Infinity, tp) === worn;
+      out.tasteGaps = { poorW: +pt.w.toFixed(2), richW: +rt.w.toFixed(2), poorPays$: Math.round(gp / 100), richPays$: Math.round(gr / 100) }; }
+  });
   Object.assign(params, P0); params.disasters = dis0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   out.errors = errors;
