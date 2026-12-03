@@ -402,12 +402,25 @@ homes built/yr 1.43 (rebuilds 0.22) · real GDP per person yr20 $13,482 · compa
 failures 6.9/seed · loan rates 9.2 / 13.3 / 17.8%. Construction-loan losses, seeds 1-4 × 10 years: lent up front $2.65M,
 lost $1.88M (71%); drawn as work is done $0.26M, lost $0.08M (32%).
 
+**Housing group, plan items 3, 4, 6, 7 (2026-12-02, 16 seeds × 20 years):**
+
+| Measure | Main | Land before | Housing group |
+|---|---|---|---|
+| Collapses | 0 | 1 | 0 |
+| Unemployment | 5.42% | 5.02% | 4.86% |
+| Homeless (year 20) | 10.2 (5.9) | 13.0 (14.5) | 26.6 (37.3) |
+| Homeowners (year 20) | 49% | 55% (37%) | 36% (17%) |
+| Homes built a year / home sales a year | 0.72 / 6.1 | 1.43 / | 1.14 / 9.6 |
+| Real GDP per person, year 20 | $13,158 | $13,482 | $10,370 |
+| Company-loan defaults per loan-year | 0.089 | 0.175 | 0.241 |
+| Bank failures per seed | 5.6 | 6.9 | 14.1 |
+| Loan rates: mortgages / founders / companies | 9.9 / 11.5 / 14.1% | 9.2 / 13.3 / 17.8% | 14.5 / 17.4 / 21.7% |
+
+Self-test: all pass at 1280×800 and 1680×1050 (the posted-pay fixture now gets its payroll money moved to it).
+
 ## Open questions
-- **Self-test (2026-12-02, a3cb437): all pass at both sizes except `startupBecomesCapital`.** The new startup (leased
-  premises) gets its machines (km 2.2) without spending its machine budget (invTot 0, budget untouched): most likely
-  bought secondhand from a closing rival (sellCapital), which the check doesn't count. Fixture fix for next time: keep its
-  industry's rivals from closing during the wait, or count secondhand machines in what it invested. Not done (Nathan,
-  2026-12-02: collapses and slow fixes wait until all 14 plan items are built).
+- **Self-test (2026-12-02, housing group): all pass at both sizes.** `startupBecomesCapital` (failing at a3cb437) passes on
+  this path; its fixture still doesn't count machines bought secondhand from a closing rival, so it may fail again.
 - **Collapses** (Nathan, 2026-12-02: no longer blocking; dealt with after all 14 plan items): seed 15 (257 days over
   20%) in the run above; seed 3 is fragile in quick.sh runs (firms fall to ~15 and rates near 34% in years 2-4 on some
   paths). Not traced.
@@ -431,6 +444,11 @@ lost $1.88M (71%); drawn as work is done $0.26M, lost $0.08M (32%).
 - **Construction-loan losses.** Builders that close mid-build leave loans backed by nothing built; banks price them as
   secured on the finished home and learn the losses only through the builders' default record. Disbursing in draws as
   work is done, or the bank taking a part-built home, would be the next step if these losses matter.
-- **Homelessness and ownership:** homeowners fall to under 1/3 of households by year 20.
+- **Homelessness and ownership (worse after the housing group, 2026-12-02):** homeowners fall to 17% and homeless climb to
+  ~37 by year 20 (16 seeds). Not the expected-price-change term: with it set to 0, 4 seeds × 12 years end at 25% owners vs
+  24%. Suspects, untested: landlords asking near the top of the range the record has tried (renters take the cheapest home
+  that fits, a rank effect the letting record can't see, so only the tight prior on e holds rents down); sellers' asks
+  measured against wages × the opening price-to-rent ratio while mortgage rates run 14-20%; landlord-buyers' share test.
+  Bank failures doubled (14 per seed) with ~30% mortgage rates in scarce years; untraced.
 - **Inequality:** Gini ~0.7+.
 - **Bank failures:** ~7 per seed over 20 years (5.6 on main); the bank count sits at the cap.
