@@ -320,7 +320,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       tick();
       if (kid.dead) break;
       if (kid.with >= 0 && dwelling(kid) < 0 && dwelling(p) >= 0) homeOk = false;
-      if (kid.with < 0 && kid.home >= 0) { const h = S.houses[kid.home]; moveOk = kid.job >= 0 && (h.ownerC === kid.id - 1 || h.rent <= HOME_SHARE * kid.inc / INC_DAYS * 30 + 1); }
+      if (kid.with < 0 && kid.home >= 0) { const h = S.houses[kid.home]; moveOk = kid.job >= 0 && (h.ownerC === kid.id - 1 || h.rent <= kid.moveCap + 1); }   // (rewritten for plan item 14: the 35%-of-income renter's cap is gone; the rent must fit what their own budget allowed when they left home)
     }
     out.adultCanWork = inWorkforce(kid) && !isMinor(kid);
     out.adultStaysUntilAffordable = homeOk && wasHome >= 0 && moveOk !== false;
@@ -1287,10 +1287,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     while (S.day < 366) tick();
     { const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.founded === 0 && !x.cls.some(id => !S.cl[id].wage) && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0] || openFirms().filter(x => ![B, BANK].includes(x.g) && tenure(x) === "Owned").sort((a, b) => a.founded - b.founded)[0], wage0 = coLoanOf(f);
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u *= 0.8; syncKb(f); f.km *= 0.8; const n0 = S.cl.length, v0 = vaultTotal(), bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash;
-      const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * K_ADJ, wl = capWant(f, bizRate(f.g) / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / K_ADJ);   // as invest() does: builders booked up = wait
-      const amt = Math.round(Math.min((wl[0] + wl[1]) * K_ADJ, tc));
+      const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * kAdj(), wl = capWant(f, bizRate(f.g) / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / kAdj());   // as invest() does: builders booked up = wait
+      const amt = Math.round(Math.min((wl[0] + wl[1]) * kAdj(), tc));
       // The offer it should take: the lowest from a bank with the money, at a rate at which it still wants that much capital.
-      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / K_ADJ); return (w[0] + w[1]) * K_ADJ; }, q = pickTerm(n => coQ(f, amt, n, RESALE * amt), o => wantAt(o.r) >= amt, reqYield()).q;   // the term its owners' money makes cheapest
+      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / kAdj()); return (w[0] + w[1]) * kAdj(); }, q = pickTerm(n => coQ(f, amt, n, RESALE * amt), o => wantAt(o.r) >= amt, reqYield()).q;   // the term its owners' money makes cheapest
       const best = bankList().map(b => offerFrom(b, q)).filter(o => o && wantAt(o.r) >= amt).sort((x, y) => x.r - y.r || x.b.id - y.b.id).find(o => canLend(o.b, amt, books));
       const canLend_ = amt >= CO_MIN * rev && !!best;
       invest(f, 0); const l = S.cl[n0];

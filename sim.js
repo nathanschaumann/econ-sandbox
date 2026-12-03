@@ -85,9 +85,9 @@ const HOURS_WEEK = 40, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24, WAGE_LOAN_CAP =
 const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
-  RESERVE = 0.1, DTI = 0.35, INVEST_YIELD = 0.07, LIST_VACANT_DAYS = 60, SELL_CHANCE = 0.0003, MOVE_CHEAPER = 0.85,
+  RESERVE = 0.1, DTI = 0.35, INVEST_YIELD = 0.07, LIST_VACANT_DAYS = 60, MOVE_DAYS = 7,
   PERMIT_DAYS = 365,   // "Building permits" caps the homes builders put up for sale in any PERMIT_DAYS
-  GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, WALK_LTV = 1.2, WALK_CHANCE = 0.002, FORE_COST = 0.08;   // debt collection, bankruptcy, walking away
+  GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, FORE_COST = 0.08;   // debt collection, bankruptcy
 // Home values and lots (see "Home values, empty lots and builders" below, and DECISIONS "Housing and land"). Nathan
 // (2026-12-02): no land estimate anywhere. A home is valued as a whole from recent comparable sales; an empty lot by supply
 // and demand (builders' bids and recent empty-lot sales); builders build when a new home sells for more than its full cost.
@@ -101,12 +101,12 @@ const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30
 // can). Empty lots: LOT_BID_W = weight of the builders' bid beside recent empty-lot sales. Business property: BIZ_Q_W =
 // weight of "replacement cost" beside recent sales. BUILD_T: days from starting a home to selling it.
 const BED_UNITS = [0.7, 1, 1.3, 1.65], QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_NAMES = ["Basic", "Standard", "Good", "Luxury"],
-  BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, LOC_K = 1.4, LOC_NB = 0.35, ROOMIER = 1.3,
+  BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, LOC_K = 1.4, LOC_NB = 0.35,
   COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
 const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
-  ISSUE_FRAC = 0.05, ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
+  ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
 // Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
 // wage (× the "Startup costs" setting), paid to the builders. Founders pay what they can, keeping a month of costs; a bank
 // lends the rest over the term they pick (BL_TERMS) at a rate priced for that founder (see "Pricing each loan": what the business should earn
@@ -1675,7 +1675,11 @@ function bizLoanDay() {
    (r + DEP) × its price. So the stock worth having is a × sales ÷ ((r + DEP) × price). r is the yield owners want
    (reqYield) when it's paid from cash, the business-loan rate when it's borrowed. Sales are a half-year average
    (f.revY) and machines are priced at a half-year average (S.pmY): capital lasts years, so one good or dear month doesn't
-   swing plans. Each payday a business closes K_ADJ of the gap to the cash target, paid from the profit of that
+   swing plans. Each payday a business orders the share of the gap to the cash target that its evidence supports (kAdj,
+   plan item 14; replaces a fixed 10%): its target rests on a REV_Y_DAYS sales average, and each payday brings payday ÷
+   REV_Y_DAYS of fresh evidence; capital it could resell only at RESALE of its price isn't worth buying on sales it hasn't
+   seen yet (ordering the whole gap at once was tried: it drained tills and banks, 78% unemployment on a worst day in
+   4 seeds × 5 years), paid from the profit of that
    payday (retained earnings); the part that would still pay at the loan rate and the cash didn't cover, it borrows as a
    company loan (S.cl, see coLoan) if the bank lends (not in its first year: no record to lend on).
    Buying: buildings are built to order: the builder is paid now (f.pre, earned as it builds), builds orders before
@@ -1683,7 +1687,7 @@ function bizLoanDay() {
    building plans wait. Machines are bought like any good: the money is set aside
    (f.mBud) and spent a little each day from manufacturers' stock, cheapest first, at most ORDER_SHARE of a seller's stock
    (shoppers keep the rest); what can't be bought counts as turned away, so manufacturers raise prices and hire. */
-const BUILD_QUEUE = 60, REV_Y_DAYS = 180, DEP_B = 0.03, DEP_M = 0.10, K_ADJ = 0.1, K_FLOOR = 0.05, K_CAP = 50, RESALE = 0.5, ORDER_SHARE = 0.5, CO_MIN = 0.01, MFG = 7;
+const BUILD_QUEUE = 60, REV_Y_DAYS = 180, DEP_B = 0.03, DEP_M = 0.10, K_FLOOR = 0.05, K_CAP = 50, RESALE = 0.5, ORDER_SHARE = 0.5, CO_MIN = 0.01, MFG = 7;
 const bQuote = f => f.bp ?? S.mkt.bld;                                 // a builder's quote a unit (cents)
 function buildingSeller() {                                             // the cheapest quote (ties: the most staff)
   const n = f => S.cit.filter(c => c.job === f.id).length;
@@ -1731,6 +1735,24 @@ function deliverOrders(f) {
 const backlog = f => f.bo.reduce((a, o) => a + (S.firms[o.f].closed ? 0 : o.u), 0);
 // Cents of new building orders the builders will take: up to BUILD_QUEUE days of what they built yesterday (at least a
 // quarter of a home) in all orders waiting. Past that a business puts off building (it tries again next payday).
+// Walking away from a mortgage (plan item 14): on a due date an owner who owes more than the home is worth compares a year
+// ahead. Keeping it: their stake (value − what's owed) and a year of payments. Walking away: the bank sells it (FORE_COST
+// billed), the shortfall becomes their debt, and they'd pay of it only what collection would get before bankruptcy wipes
+// the rest (all of it if their debts would stay under a year's income; else their cash above BK_EXEMPT and shares); and a
+// year of rent for a home like it (its market rent). They walk when that costs them less.
+function walkAway(c, h, l) {
+  const v = houseValue(h); if (!(l.bal > v)) return false;
+  const short = l.bal - (1 - FORE_COST) * v, incY = c.inc / INC_DAYS * 365;
+  const paid = (c.debt || 0) + short <= incY ? short : Math.min(short, Math.max(0, cashAvail(c) - BK_EXEMPT) + stocksOf(c));
+  return -paid - 12 * rentTarget(h) > v - l.bal - 12 * l.pay;
+}
+// Holding a let home pays its landlord o when a year of its rent, less a year of upkeep (repairs to keep pace with wear),
+// earns at least their bank's savings rate on what it would sell for.
+function holdPays(o, h) {
+  const v = houseValue(h); if (!(v > 0)) return true;
+  return 12 * h.rent - DECAY * 365 / REPAIR_PTS * cents(indPrice(REP)) >= v * (S.firms[o.bk]?.sav || 0) / 100;
+}
+const kAdj = () => Math.min(1, params.payday / REV_Y_DAYS);   // share of the capital gap ordered a payday (see "Investing")
 function buildRoom() {
   const bs = openFirms(B), queued = bs.reduce((a, f) => a + backlog(f), 0), cap = Math.max(0.25, BUILD_QUEUE * bs.reduce((a, f) => a + f.made * (f.ordFrac ?? 1), 0));
   return Math.max(0, cap - queued) * S.mkt.bld;   // at the going quote
@@ -1777,16 +1799,16 @@ function invest(f, cashMax) {
   const rev = f.revY * 365;
   if (!(rev > 0)) return 0;
   const wc = capWant(f, reqYield(), rev);
-  { const room = buildRoom() / K_ADJ, s = buildingSeller();             // builders booked up: wait (the cheapest builder counts it as turned away)
-    if (wc[0] > room && s) orderSeen(s, (wc[0] - room) * K_ADJ / bQuote(s), true); wc[0] = Math.min(wc[0], room); }
+  { const room = buildRoom() / kAdj(), s = buildingSeller();            // builders booked up: wait (the cheapest builder counts it as turned away)
+    if (wc[0] > room && s) orderSeen(s, (wc[0] - room) * kAdj() / bQuote(s), true); wc[0] = Math.min(wc[0], room); }
   let land = 0;                                                        // somewhere to build (see bizRoom)
   if (wc[0] > 0) { const r = bizRoom(f, wc[0] / S.mkt.bld, rev, cashMax); land = r.land; if (!r.ok) wc[0] = 0; }
-  const tc = (wc[0] + wc[1]) * K_ADJ;
+  const tc = (wc[0] + wc[1]) * kAdj();
   const fromCash = Math.floor(Math.max(0, Math.min(tc, cashMax - land, fLiq(f) - f.pre - f.mBud)));
   if (fromCash > 0) { const kb = Math.floor(fromCash * wc[0] / (wc[0] + wc[1])); fPay(f, kb); orderBuildings(f, kb); budgetMachines(f, fromCash - kb); }
   // Borrow only what would still pay at the loan rate and the cash didn't cover.
-  const rate = bizRate(f.g), wl = capWant(f, rate / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / K_ADJ); if (!(wc[0] > 0)) wl[0] = 0;
-  const want = Math.round(Math.min((wl[0] + wl[1]) * K_ADJ, tc - fromCash));
+  const rate = bizRate(f.g), wl = capWant(f, rate / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / kAdj()); if (!(wc[0] > 0)) wl[0] = 0;
+  const want = Math.round(Math.min((wl[0] + wl[1]) * kAdj(), tc - fromCash));
   if (want >= CO_MIN * rev && want > 0) coLoan(f, want, wl, rate, rev);
   return fromCash + land;
 }
@@ -1805,7 +1827,7 @@ const coPayOf = f => f.cls.reduce((a, id) => a + S.cl[id].pay, 0);
 const coLoanTotal = () => S.cl.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);   // (a construction loan whose home the bank took is no longer its builder's, but still the bank's)
 function coLoan(f, amt, split, rate, rev) {
   if (S.day - f.founded < 365) return null;
-  const wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / K_ADJ); return (w[0] + w[1]) * K_ADJ; };
+  const wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / kAdj()); return (w[0] + w[1]) * kAdj(); };
   const tm = pickTerm(n => coQ(f, amt, n, RESALE * amt), o => wantAt(o.r) >= amt, reqYield());   // the term its owners' money makes cheapest
   const o = bestOffer(tm.q, bookMap(), null, 0, o => wantAt(o.r) >= amt); if (!o) return null;   // the lowest offer from a bank with the money, at a rate at which it still wants that much capital
   const bank = o.b; rate = o.r; const pay = o.pay;
@@ -2566,17 +2588,27 @@ function housingDay(essDay) {
   //    the arrears, paying arrears first; if they're still a full month or more behind, they're evicted
   //    and the arrears become their debt to the landlord (see addRentDebt). While behind they can't move to a cheaper home. At renewal the
   //    landlord sets the rent it would ask if the home were empty (rentTarget: a higher rent against the chance and cost of
-  //    it sitting empty), moving at most "Price change per week" from the old rent. The tenant moves if an empty home rents for much less.
+  //    it sitting empty), moving at most "Price change per week" from the old rent. The tenant moves (plan item 14: their
+  //    own choice; replaces moving for 15% less, or for room at up to 1.3× the rent and 35% of income) when it pays them:
+  //    - to a cheaper home with the bedrooms they need (and at least as many as now, up to that), when a year of the rent
+  //      saved beats the cost of moving (MOVE_DAYS of their household income: time off, hauling);
+  //    - out of a home with fewer bedrooms than they need, to one with enough, when the extra rent is at most what the
+  //      market charges for the bedrooms they lack (the town's rent per bedroom) less the cost of moving, and the rent
+  //      fits their own budget (maxRent: what their spending plan leaves after the household's essentials).
   const vacant = () => liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore);   // empty homes a citizen owns (listed ones too)
+  // The town's rent per bedroom (homes let now), and the most rent a household would pay (cents a month): what they pay now
+  // (cur) plus their spending plan's month less a month of their household's basics.
+  let RPB = null; const rentPerBed = () => { if (RPB == null) { let r = 0, b = 0; for (const x of liveHouses()) if (x.occ >= 0 && x.ownerC >= 0 && x.occ !== x.ownerC && x.rent > 0) { r += x.rent; b += x.bed; } RPB = b ? r / b : 0; } return RPB; };
+  const maxRent = (c, cur) => cur + 30 * spendPlan(c, essDay) - 30 * (cents(indPrice(0)) + cents(indPrice(1))) * (1 + depsOf(c));
   const essGoods = cents(indPrice(0)) + cents(indPrice(1)), depCost = c => depsOf(c) * 30 * essGoods;   // a month of basics for the people they pay for
   for (const h of liveHouses()) {
     if (h.occ < 0 || h.ownerC < 0 || h.occ === h.ownerC || h.due !== S.day) continue;
     const t = S.cit[h.occ];
     h.rent = Math.max(rentFloor(), stepTo(h.rent, rentTarget(h), P.priceWeek / 100));
-    let cheaper = h.owed > 0 ? null : vacant().filter(v => v.rentAsk <= h.rent * MOVE_CHEAPER && v.rentAsk <= t.cash + t.dep && v.bed >= Math.min(h.bed, need(t))).sort((a, b) => a.rentAsk - b.rentAsk)[0];
-    // A household that has outgrown its home (fewer bedrooms than it needs) moves to one with enough, if the rent is at most
-    // ROOMIER × what they pay now and HOME_SHARE of their income.
-    if (!cheaper && h.owed <= 0 && h.bed < need(t)) cheaper = vacant().filter(v => v.bed >= need(t) && v.rentAsk <= Math.max(h.rent * ROOMIER, 0) && v.rentAsk <= HOME_SHARE * monthlyInc(t) && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    const moveCost = MOVE_DAYS * monthlyInc(t) / 30;
+    let cheaper = h.owed > 0 ? null : vacant().filter(v => 12 * (h.rent - v.rentAsk) > moveCost && v.rentAsk <= t.cash + t.dep && v.bed >= Math.min(h.bed, need(t))).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    if (!cheaper && h.owed <= 0 && h.bed < need(t)) { const perBed = rentPerBed(), lack = need(t) - h.bed, top = maxRent(t, h.rent);
+      cheaper = vacant().filter(v => v.bed >= need(t) && 12 * (v.rentAsk - h.rent) <= 12 * lack * perBed - moveCost && v.rentAsk <= top && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0]; }
     if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = rentTarget(h); continue; }
     const wasBehind = h.owed > 0, bill = h.owed + h.rent, pay = Math.min(bill, t.cash + Math.min(t.dep, S.firms[t.bk].res));
     if (pay > 0) { payOut(t, pay); const ll = S.cit[h.ownerC]; ll.cash += pay; addInc(ll, pay); addOut(pay); ll.rentIn += pay; t.rentPaid += pay; S.sp += pay; S.gdpD.rent += pay; }
@@ -2585,15 +2617,15 @@ function housingDay(essDay) {
     h.due = S.day + LEASE_DAYS;
   }
   // 4. Mortgage payments: interest is the bank's income, principal goes back to its reserves.
-  //    Three missed payments and the bank forecloses and sells the house. An owner who owes
-  //    WALK_LTV× what the home is worth or more may decide to stop paying (WALK_CHANCE a day).
+  //    Three missed payments and the bank forecloses and sells the house. An owner who owes more than the home is
+  //    worth weighs walking away on each due date (plan item 14; replaces 1.2× the value and a 0.2% daily chance; walkAway).
   S.mr.exp *= BL_KEEP; S.mr.def *= BL_KEEP;                          // the town's mortgage record (see mortBase): ~5-year memory
   for (const l of S.loans) {
     if (l.closed) continue;
     S.mr.exp += (l.m || 1) / 365;
     const c = S.cit[l.ci], h = l.h != null ? S.houses[l.h] : null;   // h null: a rebuild on credit not finished yet
-    if (h && !l.walk && !h.fore && l.bal > WALK_LTV * houseValue(h) && rng() < WALK_CHANCE) { l.walk = true; S.walkaways++; }
     if (l.due !== S.day) continue;
+    if (h && !l.walk && !h.fore && walkAway(c, h, l)) { l.walk = true; S.walkaways++; }
     l.due += 30;
     if (!l.walk && payOut(c, l.pay)) {
       addOut(l.pay);
@@ -2616,14 +2648,16 @@ function housingDay(essDay) {
     const bank = fBank(f), int = Math.min(Math.max(0, bank.cash), Math.floor(f.dep * bank.sav / 100 / 12));
     if (int > 0) { bank.cash -= int; bank.res += int; f.dep += int; f.depInt = (f.depInt || 0) + int; }
   }
-  // 6. Listings: long-empty rentals, owners short of cash, and the occasional landlord cashing out.
+  // 6. Listings: long-empty rentals, owners short of cash, and landlords cashing out (plan item 14; replaces a 0.03% daily
+  //    chance): on each rent day a landlord sells a let home when a year of its rent, less upkeep, earns less on its value
+  //    than their savings would (holdPays).
   for (const h of liveHouses()) {
     if (h.sale || h.ownerC < 0) continue;
     const o = S.cit[h.ownerC];
     if (owes(o) > 0 && h.id !== o.home) list(h);                      // in debt: homes they don't live in are sold to pay it
     else if (h.occ < 0 && S.day - h.vacantSince >= LIST_VACANT_DAYS) list(h);
     else if (o.cash + o.dep < 14 * essDay && h.occ !== h.ownerC) list(h);
-    else if (h.occ >= 0 && h.occ !== h.ownerC && rng() < SELL_CHANCE) list(h, "cash");
+    else if (h.occ >= 0 && h.occ !== h.ownerC && h.due === S.day + LEASE_DAYS && !holdPays(o, h)) list(h, "cash");
   }
   for (const c of S.cit) if (c.home >= 0 && c.cash + c.dep < 7 * essDay) {   // broke owner-occupier sells and rents
     const h = S.houses[c.home]; if (h.ownerC === c.id - 1 && !h.sale && homesOf(c).length === 1) list(h);
@@ -2725,8 +2759,9 @@ function housingDay(essDay) {
     }
   }
   // 8. Anyone without a home: move into a home they own, else rent the cheapest empty one they can pay for.
-  //    A grown child living with their parent moves out only with a job, when the rent is at most HOME_SHARE of
-  //    their income and they'd still have a month of costs left; until then they stay (never homeless for turning 18).
+  //    A grown child living with their parent moves out only with a job, when the rent fits their own budget (maxRent:
+  //    what their spending plan leaves after their basics) and they'd still have a month of costs left; until then they
+  //    stay (never homeless for turning 18).
   let vac = null;
   for (const c of S.live) {
     if (c.home >= 0 || isMinor(c)) continue;
@@ -2734,10 +2769,11 @@ function housingDay(essDay) {
     const mine = homesOf(c).find(h => h.occ < 0 && !h.fore);
     if (mine) { if (mine.sale && mine.ownerC === c.id - 1 && !mine.fore) mine.sale = null; mine.occ = c.id - 1; c.home = mine.id; c.with = -1; continue; }
     if (atHome && c.job < 0) continue;
-    const can = c.cash + Math.min(c.dep, S.firms[c.bk].res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), HOME_SHARE * monthlyInc(c)) : can;
+    const can = c.cash + Math.min(c.dep, S.firms[c.bk].res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), maxRent(c, 0)) : can;
     if (!vac) vac = vacant().sort((a, b) => a.rentAsk - b.rentAsk);
     const h = rentalFor(vac, max, need(c));
     if (!h) continue;
+    if (atHome) c.moveCap = max;                                       // (the most they'd pay, leaving home: for the self-test)
     c.with = -1;
     payOut(c, h.rentAsk); const ll = S.cit[h.ownerC]; ll.cash += h.rentAsk; addInc(ll, h.rentAsk); addOut(h.rentAsk); ll.rentIn += h.rentAsk; c.rentPaid += h.rentAsk; S.sp += h.rentAsk; S.gdpD.rent += h.rentAsk;
     hzHit(S.hz.R, Math.log(h.rentAsk / letRef(h))); if (!h.lk) h.lk = { d: 0, L: 0 }; h.lk.d++;   // a letting at this ask
@@ -3020,10 +3056,14 @@ function stockDay(essDay) {
     f.revEma = (1 - REV_EMA) * f.revEma + REV_EMA * (f.totalSales - f.salesPrev); f.salesPrev = f.totalSales;
     f.shortRun = f.short > 0 ? f.shortRun + 1 : 0;
     // New shares: a business turning shoppers away for SHORT_RUN days in a row whose shares
-    // trade at or above what its dividends and cash are worth sells ISSUE_FRAC more, at most
-    // once every ISSUE_GAP days. The cash goes into extra wages over the next few paydays.
-    if (f.g !== BANK && f.shortRun >= SHORT_RUN && S.day - f.lastIssue >= ISSUE_GAP && f.sp >= fund[f.id] && S.cit.some(c => c.job === f.id))
-      asks.get(f.id).push({ ci: -1, k: "issue", lim: Math.round(f.sp * (1 - 3 * MOVE_CAP / 10)), qty: Math.ceil(f.shares * ISSUE_FRAC) });
+    // trade at or above what its dividends and cash are worth, at most once every ISSUE_GAP days, sells as many as raise
+    // the money it can use (plan item 14; replaces a fixed 5%): the cost of making the units it turns away (today's,
+    // at its marginal cost) for FUND_PAYDAYS paydays, less the spare cash it already has. The cash goes into extra
+    // wages over the next few paydays. Selling at or above what a share is worth costs its owners nothing.
+    if (f.g !== BANK && f.shortRun >= SHORT_RUN && S.day - f.lastIssue >= ISSUE_GAP && f.sp >= fund[f.id] && S.cit.some(c => c.job === f.id)) {
+      const lim = Math.round(f.sp * (1 - 3 * MOVE_CAP / 10)), need = f.short * margCost(f) * params.payday * FUND_PAYDAYS - Math.max(0, fLiq(f) - f.fund - f.pre - f.mBud);
+      if (need > 0 && lim > 0) asks.get(f.id).push({ ci: -1, k: "issue", lim, qty: Math.ceil(need / lim) });
+    }
   }
   for (const i of shuffledOrder(S.cit.length, rng)) {
     const c = S.cit[i];

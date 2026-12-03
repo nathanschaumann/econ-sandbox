@@ -253,7 +253,9 @@ choices; those are settled unless he reopens them.
 - **Debt and bankruptcy** (Nathan asked for negative net worth and bankruptcy). A home sold for less than its mortgage
   leaves debt; foreclosure bills 8%; an evicted tenant owes their arrears to the landlord (a claim, not money).
   Collection each payday: 25% of income above basics and housing, plus savings above two months of costs; bank first,
-  then landlords. Walking away: owing 1.2× the home's value, 0.2%/day. Bankruptcy: debt over a year's income or not
+  then landlords. Walking away (plan item 14; replaces 1.2× the value and 0.2%/day): on a due date an owner under water compares a year
+  ahead: keeping (value − owed, a year of payments) vs walking (the shortfall + 8% as debt, of which they'd pay only
+  what collection gets before bankruptcy, and a year of the home's market rent) (`walkAway`). Bankruptcy: debt over a year's income or not
   falling for a year; cash above $1,000 and shares go first, the rest is wiped. No bar on later loans: bankruptcy is
   priced.
 
@@ -293,8 +295,9 @@ choices; those are settled unless he reopens them.
   normal profit). The listing is worth (λp − c) ÷ (λ + ρ); the seller asks the p that maximizes it within the asks tried,
   re-chosen weekly (at most "Price change per week"). A seller who needs the money (in debt or nearly broke) asks no more
   than sells within the days their cash lasts. One who isn't pressed delists when keeping it (rent, or the rent they'd
-  ask times the share of time let, less wear, at their ρ) is worth more; a landlord cashing out (the random listing) stays
-  listed. Business property uses the same choice against its value (wear of the building less rent; never below a
+  ask times the share of time let, less wear, at their ρ) is worth more; a landlord cashing out stays listed. Cashing
+  out (plan item 14; replaces a 0.03% daily chance): on a let home's rent day, when a year of its rent less a year of
+  upkeep earns less on its value than the landlord's savings rate (`holdPays`). Business property uses the same choice against its value (wear of the building less rent; never below a
   builder's bid for the lot).
 - **Buy vs rent** (Nathan, 2026-12-02, plan item 7; BUY_VS_RENT and HOME_STOCKS are gone). A renter (or someone living
   with family: the market rent) buys when the full monthly cost of owning is at most their rent: interest on the loan at
@@ -305,6 +308,11 @@ choices; those are settled unless he reopens them.
   stayed homeless). Their most they'd bid: the price at which owning costs what renting does, within their down payment.
   A landlord-buyer counts their shares (at the quick-sale price) when the home's rent yield beats the dividends their
   shares pay.
+- **Renters move when it pays them** (plan item 14; replaces moving for 15% less rent, or for room at up to 1.3× the rent
+  and 35% of income): to a cheaper home with the bedrooms they need when a year of rent saved beats a week of household
+  income (moving costs); out of a home too small, when the extra rent is at most the town's rent per bedroom for the
+  bedrooms they lack less moving costs, within their own budget (`maxRent`: their spending plan's month less household
+  basics). A grown child leaves home on the same budget. 35% of income stays only as the banks' lending limit.
 - **Buyers bid** (replaces "+2% per extra bidder, at most 10%", which can't lift prices that come only from sales): each has
   a most they'd pay (a buyer moving in: down payment and a payment within the rent comparison; a landlord: spare cash and
   shares, at most a 7% yield). The top bidder pays what the runner-up would (at least the ask); if they can't close, the next.
@@ -361,7 +369,9 @@ choices; those are settled unless he reopens them.
 ## Business property and capital
 - **Capital** (Nathan: "Machines and buildings that businesses invest in"): buildings (from Construction, wear 3%/yr)
   and machines (from Manufacturing, 10%/yr) multiply output with per-industry weights; each business aims where one more
-  unit earns back interest and wear, closing 10% of the gap a payday, paid from the owners' cut then company loans.
+  unit earns back interest and wear, closing payday ÷ 180 days of the gap a payday (plan item 14: the share of its
+  half-year sales evidence that is new; ordering the whole gap at once drained tills and banks, 78% unemployment on a
+  worst day in quick runs), paid from the owners' cut then company loans.
   Buildings are built to order; machines bought off manufacturers' shelves.
 - **Business real estate** (Nathan: "add business real estate"). Every business but a bank stands on lots of the town
   grid (about 4 building units a lot); a lot holds a home or a business, never both. Day 0: businesses take the central
@@ -387,7 +397,8 @@ choices; those are settled unless he reopens them.
 ## Stock market, pensions, research, disasters
 - **Stock market** (Nathan asked for one): shares per business (1,000 at opening), one daily call auction per
   business; value = last year's dividends ÷ wanted yield + book value per share, × mood, momentum and opinion.
-  New shares when turning shoppers away and priced at or above value. Cash a business keeps belongs to its owners as
+  New shares when turning shoppers away and priced at or above value, as many as raise what it can use (plan item 14;
+  replaces 5% of its shares): making the units it turns away, at its marginal cost, for 4 paydays, less spare cash. Cash a business keeps belongs to its owners as
   share value (Nathan's rule).
 - **How much each investor holds is their own choice** (Nathan 2026-12-02, plan item 11; replaces half of spare savings
   per buy or bid, the 1.3× take-profit and the 95%-of-wealth rebalance). Money at risk = shares held + savings free to
