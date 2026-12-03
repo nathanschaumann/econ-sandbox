@@ -357,12 +357,21 @@ years 3-4) · unemployment 5.08% · homeless 13.1 (yr20 18.2) · owners 53% (yr2
 · real GDP per person yr20 $13,264 · company-loan defaults 0.138/loan-year · bank failures 5.1/seed · loan rates 10.0 /
 13.8 / 16.5%. Not yet in the table above: it needs a clean full.sh on the current code.
 
+**Construction loans drawn as work is done (2026-12-02, commit a3cb437, 16 seeds × 20 years):** collapses 1 (seed 15:
+257 days over 20%) · money adds up every day · unemployment 5.02% · homeless 13.0 (yr20 14.5) · owners 55% (yr20 37%) ·
+homes built/yr 1.43 (rebuilds 0.22) · real GDP per person yr20 $13,482 · company-loan defaults 0.175/loan-year · bank
+failures 6.9/seed · loan rates 9.2 / 13.3 / 17.8%. Construction-loan losses, seeds 1-4 × 10 years: lent up front $2.65M,
+lost $1.88M (71%); drawn as work is done $0.26M, lost $0.08M (32%).
+
 ## Open questions
-- **Self-test after construction loans (2026-12-02): townRebuilds, rateFillsCrew and barrierUnfundedAbove15x fail at
-  both sizes.** In Node the storm fixture builds 4 homes in 1000 days; in Chrome none (the paths split earlier now). The
-  short-handed builder (rateFillsCrew, day 730) carries old construction loans and misses 3 payrolls, so its crew never
-  fills; the unfunded-barrier fixture now sees one newcomer funded. All three depend on the town's path, so the next step
-  is to have them build their case directly (a builder without construction loans; an industry with no bank money).
+- **Self-test (2026-12-02, a3cb437): all pass at both sizes except `startupBecomesCapital`.** The new startup (leased
+  premises) gets its machines (km 2.2) without spending its machine budget (invTot 0, budget untouched): most likely
+  bought secondhand from a closing rival (sellCapital), which the check doesn't count. Fixture fix for next time: keep its
+  industry's rivals from closing during the wait, or count secondhand machines in what it invested. Not done (Nathan,
+  2026-12-02: collapses and slow fixes wait until all 14 plan items are built).
+- **Collapses** (Nathan, 2026-12-02: no longer blocking; dealt with after all 14 plan items): seed 15 (257 days over
+  20%) in the run above; seed 3 is fragile in quick.sh runs (firms fall to ~15 and rates near 34% in years 2-4 on some
+  paths). Not traced.
 - **Early overshoot and slump.** The start's spare money drives prices up ~10-18× in two years (most of the CPI path),
   and the years-3-5 slump brings most unemployment. Matching the start's prices to its money would remove it.
 - **Missed payrolls** (~450 a year): mostly businesses whose sales don't cover pay, many one-person businesses whose
