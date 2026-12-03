@@ -700,6 +700,33 @@ handoffKeepsBusiness, saleMovesOwnershipPaysLoan, barrierUnfundedAbove15x, close
 barrierFullAbove15x, easyEntryLimitPrices, richOwnerRebuilds, populationChanges), also by path. Not traced. New checks
 sickRisesWithAge, sickScales, sickStaffsDoctors pass; no old check tested the flat rule, so none was rewritten.
 
+**Builders choose designs by profit; apartments (2026-12-03, 16 seeds × 20 years):**
+
+| Measure | Sickness by age | Designs by profit + apartments |
+|---|---|---|
+| Collapses | 4 (seeds 3, 12, 13, 15) | 2 (seed 8: 367 days over 20%, seed 15: 200) |
+| Money adds up every day | yes | yes |
+| Unemployment | 5.57% | 5.19% |
+| Homeless (year 20) | 37.2 (50.4) | 25.9 (19.6) |
+| Homeowners (year 20) | 31% (18%) | 36% (32%) |
+| Homes standing, year 20 (of which apartments) | 39.2 | 83.1 (41.3, in 12.2 buildings) |
+| Homes built a year (rebuilds) / home sales a year | 2.71 (1.11) / 16.3 | 5.47 (0.97) / 21.7 |
+| Real GDP per person, year 20 | $9,409 | $8,694 |
+| Company-loan defaults per loan-year | 0.382 | 0.372 |
+| Bank failures per seed | 4.4 | 5.7 |
+| CPI years 1 / 2 / 5 / 10 / 20 | 2,428 / 2,447 / 2,586 / 2,319 / 2,516 | 2,119 / 2,320 / 2,145 / 2,049 / 6,827 |
+
+What builders put up, all 16 seeds: 737 houses and 706 apartments in 210 buildings, every one Basic quality; the houses
+all 1-bedroom, the apartments all studios. Apartments per building: 2 in 138 buildings, 3 in 21, 4 in 8, 5-9 in 35,
+10-17 in 8. Apartments' share of homes standing in year 20: 8% (seed 5) to 67% (seed 9). Why only the smallest and
+plainest: comparables price size and quality together as units^β with β ≈ 0.55 while building cost is linear in units,
+so a smaller, plainer home always earns more per unit of crew cost, and a shared lot makes small apartments cheapest;
+nothing in the price model pays for the bedrooms families need except through β (bedrooms and quality are also
+interchangeable to it: only size × quality units count). Buildings stay small because each further apartment waits
+longer to sell (new homes sell a few a year). The home stock no longer shrinks to ~40 by year 20, and year-20
+homelessness falls from 50 to 20. CPI year 20 is up on one protected seller's runaway price (highest markup 772×, a lone
+utility; see Prices). Seed-to-seed noise is large.
+
 ## Open questions
 - **Items 12-14 and planned retirement (2026-12-03): 4-6 collapses, real GDP per person $7-8k, homeless up.** Not
   traced. Retirement is no longer a suspect of its own: people now plan and save, but essentials eat most pay (see the
