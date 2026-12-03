@@ -1475,7 +1475,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.permitSetting = PARAM_DEFS.some(d => d.id === "permits"); });
   // Several banks: two on day 0; a new bank founded with its owner's money as equity; borrowers go to the
   // cheapest bank that will lend; the overnight market; savers moving toward a better rate; a failure; a long run.
-  sec(["day0TwoBanks","bankFounded","cheapestLenderWins","interbankBorrows","interbankRepaid","interbank","saversMoveToBetterRate","saversMoved","bankFails","failSaversProRata","bankFailure","bankFailBanner","depositsBackedPerBank","banksLongRun","banksAfter15y","bankRateSeries","bankRateChart","citizenBankColumn"], () => { params.disasters = 0;
+  sec(["day0TwoBanks","bankFounded","cheapestLenderWins","interbankBorrows","interbankRepaid","interbank","saversMoveToBetterRate","saversMoved","bankFails","failSaversProRata","bankFailure","bankFailLogged","depositsBackedPerBank","banksLongRun","banksAfter15y","bankRateSeries","bankRateChart","citizenBankColumn"], () => { params.disasters = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total;
     const ok = () => money() && depositsBacked();
     reset(7); out.day0TwoBanks = bankList().length === 2 && bankList().every(b => b.eq > 0) && ok();
@@ -1542,8 +1542,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         && !S.ibl.some(z => z.from === x.id || z.to === x.id) && !S.firms.some(z => z.g !== BANK && z.bk === x.id) && !x.owners.length && own.every(c => !c.hold.some(h => h.f === x.id)) && !S.cit.some(c => c.job === x.id) && ok();
       out.failSaversProRata = e.lost > 0 && savers.every(([c, d]) => Math.abs(c.dep - d * (1 - e.lost / D)) <= 1.01) && Math.abs(savers.reduce((a, [c, d]) => a + d - c.dep, 0) - e.lost) <= 1;
       out.bankFailure = { lost$: Math.round(e.lost / 100), pct: +(e.lost / D * 100).toFixed(1), loans: loans.length, to: e.to };
-      ui.bankSeen = S.bankLog.length - 1; disUI(); const ban = document.getElementById("disBanner");
-      out.bankFailBanner = !ban.hidden && ban.textContent.includes(x.name) && ban.textContent.includes(e.to); ban.hidden = true;
+      setTab("map"); disUI(); const logEl = document.getElementById("disLog");   // no pop-up: the failure is in the Map tab's log
+      out.bankFailLogged = logEl.textContent.includes(x.name) && logEl.textContent.includes(e.to) && !document.getElementById("disBanner");
       // 6. Deposits are backed both in total and bank by bank: moving 1,000 dollars between two vaults breaks only the second.
       const [p1, p2] = bankList(); p1.res -= 100000; p2.res += 100000;
       const brk = depositsBacked(false) && !depositsBacked(true); p1.res += 100000; p2.res -= 100000;

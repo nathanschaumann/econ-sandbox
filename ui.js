@@ -387,22 +387,12 @@ function disText(e) {
 const bankText = e => `${e.name} failed (${e.why === "cash" ? "it ran out of cash to pay savers" : e.why === "losses" ? "loan losses wiped out its owners' money" : e.why}); ${e.to} took over its savers and loans`
   + (e.lost > 0 ? `; its savers lost ${fmtUSD(e.lost / 100, 0)} (${Math.max(1, Math.round(e.lost / Math.max(1, e.D) * 100))}% of their savings)` : ", no saver lost money")
   + (e.lostIB > 0 ? `, other banks ${fmtUSD(e.lostIB / 100, 0)}` : "");
-function disUI() {                                                     // banner for a new disaster or bank failure; the Map tab's log
-  const log = S.dis ? S.dis.log : [], b = document.getElementById("disBanner"), bl = S.bankLog || [];
-  if (ui.bankSeen == null || bl.length < ui.bankSeen) ui.bankSeen = bl.length;
-  if (bl.length > ui.bankSeen) {
-    ui.bankSeen = bl.length; const e = bl[bl.length - 1];
-    b.textContent = `Day ${fmtNum(e.day)}: ${bankText(e)}`; b.title = b.textContent; b.hidden = false; clearTimeout(ui.disTimer); ui.disTimer = setTimeout(() => { b.hidden = true; }, 8000);
-  }
-  if (ui.disSeen == null || log.length < ui.disSeen) ui.disSeen = log.length;
-  if (log.length > ui.disSeen) {
-    ui.disSeen = log.length; const e = log[log.length - 1];
-    b.textContent = `Day ${fmtNum(e.day)}: ${disText(e)}`; b.hidden = false; clearTimeout(ui.disTimer); ui.disTimer = setTimeout(() => { b.hidden = true; }, 8000);
-  }
+function disUI() {                                                     // the Map tab's log: every disaster and bank failure, kept for good (no pop-ups)
+  const log = S.dis ? S.dis.log : [], bl = S.bankLog || [];
   if (tab === "map") {
-    const el = document.getElementById("disLog"), n = log.length, rows = log.slice(-3).reverse().map(e => `<div><b>Day ${fmtNum(e.day)}</b>: ${esc(disText(e))}</div>`);
-    el.innerHTML = (n ? `<div><b>Disasters</b>: ${fmtNum(n)} so far; latest first</div>` + rows.join("") : `<div><b>Disasters</b>: none yet${params.disasters ? "" : " (the setting is Off)"}</div>`)
-      + (bl.length ? `<div><b>Bank failures</b>: ${fmtNum(bl.length)} so far; latest first</div>` + bl.slice(-3).reverse().map(e => `<div><b>Day ${fmtNum(e.day)}</b>: ${esc(bankText(e))}</div>`).join("") : `<div><b>Bank failures</b>: none yet</div>`);
+    const el = document.getElementById("disLog"), list = (a, txt) => `<div class="ev-log">` + a.slice().reverse().map(e => `<p><b>Day ${fmtNum(e.day)}</b>: ${esc(txt(e))}</p>`).join("") + `</div>`;
+    el.innerHTML = (log.length ? `<div><b>Disasters</b>: ${fmtNum(log.length)} so far; latest first</div>` + list(log, disText) : `<div><b>Disasters</b>: none yet${params.disasters ? "" : " (the setting is Off)"}</div>`)
+      + (bl.length ? `<div><b>Bank failures</b>: ${fmtNum(bl.length)} so far; latest first</div>` + list(bl, bankText) : `<div><b>Bank failures</b>: none yet</div>`);
   }
 }
 /* ---- What homes and businesses are worth: two lines, total market value ---- */

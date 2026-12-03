@@ -138,9 +138,9 @@ h1 { font-size: 1.25rem; letter-spacing: -0.4px; white-space: nowrap; }
 .map-wrap { flex: 1 1 auto; min-height: 0; position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .dis-log { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
 .dis-log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dis-log .ev-log { white-space: normal; overflow: auto; max-height: 110px; text-overflow: clip; margin-bottom: 4px; }
+.dis-log .ev-log p { margin: 0; }
 .dis-log b { color: var(--text, #111827); font-weight: 600; }
-#disBanner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 50; background: #7a2e12; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.25); max-width: 92vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-#disBanner[hidden] { display: none; }
 .map-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .tab { border: 0; background: transparent; padding: 4px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--muted); }
 .tab.on { background: #eaf0ff; color: var(--accent); }
