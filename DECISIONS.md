@@ -769,6 +769,44 @@ not homes), mapDrawn / mapDrawsBizLots (one marker per apartment building), valu
 lotValueFromSalesAndBids and lotSurvivesFire's bid (no planned size: the best design's bid). The suite now takes ~930 s
 (857 s before), so selftest.sh's watchdog is 30 minutes.
 
+**Asks start high and come down; homes chosen by taste (2026-12-03, 16 seeds × 20 years):**
+
+| Measure | Designs by profit + apartments | Asks fall + taste |
+|---|---|---|
+| Collapses | 2 | 2 (seed 3: 357 days over 20%, seed 8: 268) |
+| Money adds up every day | yes | yes |
+| Unemployment | 5.19% | 5.58% |
+| Homeless (year 20) | 25.9 (19.6) | 18.7 (17.9) |
+| Homeowners (year 20) | 36% (32%) | 38% (26.5%) |
+| Homes standing, year 20 | 83.1 | 89.4 (31.6 apartments in 9.9 buildings) |
+| Homes built a year (rebuilds) / home sales a year | 5.47 (0.97) / 21.7 | 4.64 (0.81) / 15.5 |
+| Real GDP per person, year 20 | $8,694 | $7,326 |
+| Company-loan defaults per loan-year | 0.372 | 0.324 |
+| Bank failures per seed | 5.7 | 6.1 |
+
+New measures (all seeds): a home for sale is listed 338 days on average (seed averages 206-481) and sells when its ask
+has fallen to 14% of its first ask (about 28% of its appraised value; price paid 16% of the first ask); an empty home
+lets after 76 days (56-108) at 45% of its first asking rent (about 90% of its market rent). Homeless average 18.7 while
+30.2 homes stand empty on average (22.1 of them citizens' homes to let); 92% of days have both. Why (seen in seed 1,
+year 2): the empty rentals sit at the rent floor (1.5 repair visits a month), which is above the market rent and above
+what the homeless have in cash; asks can't fall below that floor. Sales are slow and deep because buyers are few:
+the fitted sale record says a buyer comes every few years at the value and every few months at a third of it, so
+sellers who can wait (let homes bringing rent, a 2% savings rate) choose slow cuts and those who can't cut fast.
+
+Self-test (Chrome, both sizes, same at both): 5 fail. rentFallsUntilLet failed only because the rent floor (1.5 repair
+visits) rose past a home's first ask while it sat empty; the check now allows the floor and passes (ONLY run, both sizes).
+Still failing, all fixtures on the town's moved path, not traced: interbankBorrows / interbankRepaid (the chosen bank's
+vault is mostly its own equity, so savers leaving can't take it below its reserve), buildingsDelivered (the builder
+doesn't deliver within 400 days), bigMacFromRate (the posted-rate average strays over 20% from the hourly average).
+easyEntryLimitPrices, failing before, passes. Rewritten because it tested removed rules: kidsGetBedrooms (cheapest
+home with enough bedrooms; buyers' ask ÷ value order). Fixtures changed (the town's path moved, checks unchanged):
+startupSpace1's self-funded founder is topped up from others' savings to cover the startup (land prices on day 60 now
+exceed the richest's money); builderBuildsPlan prices homes at 2.5× cost (was 4×: the best building's crew then cost
+more than the town's spendable money) and takes the builder's funding from money it hasn't set aside, then other
+businesses' tills. New checks: askStartsHigh, askFallsUntilDeal, rentFallsUntilLet, higherCostCutsFaster,
+pressedCutsFaster, tasteBigFamily, tasteSingle, tasteCloserToWork, tasteRichCondition, renterWithinBudget,
+banksLendOnAppraisal (every mortgage in a year's sales was priced on the comparables' value, not the price), askMoneyConserved.
+
 ## Open questions
 - **Items 12-14 and planned retirement (2026-12-03): 4-6 collapses, real GDP per person $7-8k, homeless up.** Not
   traced. Retirement is no longer a suspect of its own: people now plan and save, but essentials eat most pay (see the

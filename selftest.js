@@ -1677,7 +1677,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         const prevRent = new Map(liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore).map(h => [h, [h.rentAsk, h.rent0, h.vacantSince]]));
         tick(); if (!money()) bad++;
         for (const [h, [a, a0, oc, of]] of prevSale) { if (h.sale && h.sale.ask0 === a0 && h.sale.ask > a) up++; if (h.lastSaleDay === S.day && (h.ownerC !== oc || h.ownerF !== of)) { sales++; if (h.lastSale > Math.max(a0, a) + 1 && h.lastSale > a0) over++; } }
-        for (const [h, [a, a0, vs]] of prevRent) { if (h.occ < 0 && h.vacantSince === vs && h.rentAsk > Math.max(a, S.rentFl) + 1) rup++; if (h.occ >= 0 && h.occ !== h.ownerC && h.due === S.day + LEASE_DAYS && h.rent > a0 + 1) overR++; }
+        for (const [h, [a, a0, vs]] of prevRent) { if (h.occ < 0 && h.vacantSince === vs && h.rentAsk > Math.max(a, S.rentFl) + 1) rup++; if (h.occ >= 0 && h.occ !== h.ownerC && h.due === S.day + LEASE_DAYS && h.rent > Math.max(a0, S.rentFl) + 1) overR++; /* (the rent floor, 1.5 repair visits, can rise past a first ask) */ }
         for (const c of S.live) { const was = homeOf.get(c); if (c.home >= 0 && c.home !== was) { const h = S.houses[c.home]; if (h.occ === c.id - 1 && h.ownerC !== c.id - 1 && h.due === S.day + LEASE_DAYS) { lets++; if (!(h.rent <= c.moveCap + 1)) budget++; } } homeOf.set(c, c.home); }
       }
       } finally { window.mortQ = realQ; window.transfer = realT; }
