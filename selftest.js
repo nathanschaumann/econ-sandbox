@@ -782,6 +782,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // eight people from other businesses (never a founder), each posted the business's rate × their productivity there and
   // staying put (loyal); nothing gives it a job-market reason to move its rate (no unfilled openings, quits, surplus
   // applicants or cheaper offers) until the next payday, when each one's paycheck per hour is compared with their posting.
+  // It is given the money for that payroll (moved from the richest others).
   sec(["postedPayIsPaid","postedPay"], () => { reset(7); for (let d = 0; d < 60; d++) tick();
     while (S.day % params.payday !== 0) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
@@ -792,6 +793,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     for (const w of S.live.filter(c => c.job >= 0 && c.job !== f.id && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && c.disc === 1).sort((a, b) => a.id - b.id)) {
       if (hires.length >= 8) break; if (crewOf(S.firms[w.job]).length < 2) continue;
       settleJob(w); w.job = f.id; w.jobSince = S.day; w.loy = 10; w.postAt = f.hr * prodRel(w, f.g) * HOURS_WEEK; w.offerAt = offerValue(w, f, w.postAt); w.offerSince = S.day; hires.push(w); }
+    // It can make the payroll (whether this business has the cash on day 60 depends on the town's path): money for a
+    // payday of its whole crew at their postings, moved to its till from the richest others (money stays the same).
+    { let need = crewOf(f).reduce((a, c) => a + Math.ceil((c.postAt || f.hr * prodRel(c, f.g) * HOURS_WEEK) * params.payday / 7), 0) * 2;
+      for (const r of S.live.filter(c => c.job !== f.id).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (need <= 0) break; const m = Math.min(need, r.cash); r.cash -= m; f.cash += m; need -= m; } }
     const hr0 = f.hr, day0 = S.day; let ok = true;
     while (S.day < day0 + params.payday) { f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0; for (const c of S.cit) if (c.job < 0) c.idleDays = 0; tick(); if (money() !== S.total) ok = false; }
     const paid = hires.filter(c => c.job === f.id && c.lastPayDay === S.day && !f.payShort), ratios = paid.map(c => { const e = c.pays.at(-1); return e[1] / e[2] * HOURS_WEEK / c.postAt; }).sort((a, b) => a - b);
