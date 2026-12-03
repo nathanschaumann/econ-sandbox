@@ -201,6 +201,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // loan, same offers: with steady cash (no swings) it picks the 3-year loan (its owners' money earns less than the
   // loan costs); with cash swinging several payments a month it picks a longer one (smaller payments, less chance of
   // three missed in a row), and the chance a bigger payment pushes it under is higher.
+  // Sickness by age (SICK_AGE, US rates): a 90-year-old's daily chance of falling sick is several times a 15-year-old's,
+  // "Sickness" scales the whole curve (off = none), and the starting town's doctors follow the setting and its age mix.
+  sec(["sickRisesWithAge","sickScales","sickStaffsDoctors"], () => {
+    out.sickRisesWithAge = sickChance(90, 1) >= 4 * sickChance(15, 1) && sickChance(70, 1) > sickChance(40, 1) && sickChance(40, 1) > sickChance(15, 1);
+    out.sickScales = sickChance(0, 0) === 0 && sickChance(90, 0) === 0 && Math.abs(sickChance(50, 2) - 2 * sickChance(50, 1)) < 1e-12;
+    const docs = () => S.cit.filter(c => c.job >= 0 && indOf(c) === H).length;
+    params.sick = 0; reset(3); const d0 = docs(); params.sick = 5; reset(3); const d5 = docs();
+    out.sickStaffsDoctors = d5 > d0; });
   sec(["loanTermSteadyShort","loanTermSwingLong"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.revY > 0).sort((a, b) => b.revY - a.revY || a.id - b.id)[0];
     const amt = Math.round(f.revY * 365 * 0.2), pay36 = annuity(amt, bizRate(f.g), 36);

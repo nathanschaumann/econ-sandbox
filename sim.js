@@ -137,6 +137,19 @@ const RS_MAX = 0.3, RS_START = 0.05, RS_STEP = 0.02, RD_P = 0.5, RD_GAIN_LO = 0.
 // (classes in full), bought by whoever they live with. N_CIT is the starting population.
 const ADULT = 18, RETIRE0 = 65, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
   MORT_M = 0.0005, MORT_A = 3.8e-5, MORT_B = 0.09, HOME_SHARE = 0.35, GROWTH0 = 0.0058;
+// Sickness by age (Nathan 2026-12-03: "a 95-year-old ... should get sick a lot more than a 15-year-old"). SICK_AGE: sick
+// doctor visits a person makes a year at 1× ("Sickness"), at each age group's middle, straight lines between, flat past
+// the ends. Source: NAMCS 2019 National Summary Tables (Santo & Kang, CDC/NCHS) Table 3 visits per 100 people × Table 10
+// share NOT for preventive care (checkups are modelled separately, ~1 a year); 75+ split into 75-84 and 85+ by HCUP
+// 2008 hospital stays (418 vs 577 per 1,000) and the 2019 population mix (70/30). A sickness adds SICK_WANT to the
+// doctor want, ≈ SICK_WANT / RELIEF visits, so the daily chance is visits a year / 365 / that.
+const SICK_AGE = [[0.5, 3.19], [2.5, 1.48], [10, 0.78], [20, 1.12], [35, 1.40], [55, 3.10], [70, 5.72], [80, 6.03], [90, 8.32]], SICK_WANT = 80;
+function sickVisits(age) {
+  const T = SICK_AGE; if (age <= T[0][0]) return T[0][1]; if (age >= T[T.length - 1][0]) return T[T.length - 1][1];
+  let i = 1; while (T[i][0] < age) i++;
+  const [a0, v0] = T[i - 1], [a1, v1] = T[i]; return v0 + (v1 - v0) * (age - a0) / (a1 - a0);
+}
+const sickChance = (age, mult) => mult * sickVisits(age) / 365 / (SICK_WANT / RELIEF);   // daily chance of falling sick
 // Retirement (Nathan 2026-12-02, plan item 13: no forced age). Output falls with age: OUT_DROP of a worker's output a year
 // past OUT_AGE (at least OUT_MIN of it; studies of older workers find small, steady declines), and their pay with it.
 // Each working adult plans their own retirement age (retPlanAge) and saves for it (spendPlan); once a year on their
@@ -158,7 +171,7 @@ const PARAM_DEFS = [
   { id: "research",   label: "Research payoff",         tip: "How easily research pays off. Each business sends some of its workers to research instead of producing (it learns how many from what past research earned); research brings breakthroughs that raise output per worker 5-15% for good, and rivals slowly copy them. Farming and manufacturing gain the most, healthcare and education the least, banking nothing. Off = no research at all.", stops: [0,0.25,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "off", tick: v => v ? `${v}` : "off" },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
   { id: "wantMult",   label: "How fast wants grow",     tip: "Speeds up or slows down how fast every want meter rises each day.", stops: [0.5,0.75,1,1.25,1.5,2], def: 1, badge: v => `${v}×`, tick: v => `${v}` },
-  { id: "sick",       label: "Sickness chance",  tip: "Each citizen's daily chance of falling sick enough to need a doctor. 0.5% is about 2 sick visits a year; with about 1 checkup a year that's close to the US average of roughly 3 doctor visits a person.", stops: [0,0.25,0.5,1,2,5], def: 0.5, badge: v => `${v}%/day`, tick: v => `${v}` },
+  { id: "sick",       label: "Sickness",                tip: "How often people fall sick enough to need a doctor, by age, as a multiple of US rates. At 1×: about 1 sick visit a year at 5-14, 1.1 at 15-24, 1.4 at 25-44, 3.1 at 45-64, 5.7 at 65-74, 6 at 75-84 and 8.3 at 85+, plus about 1 checkup a year (CDC/NCHS National Ambulatory Medical Care Survey 2019, visits not for preventive care; 85+ split from 75+ by HCUP 2008 hospital stays). Off = checkups only.", stops: [0,0.5,1,2,5], def: 1, badge: v => v ? `${v}× US rates` : "off", tick: v => v ? `${v}` : "off" },
   { id: "retireWorth", label: "Retired year is worth", tip: "How much people value a year of free time, as a share of a year of their full pay (what they earned before age began to slow them, from 50 on: 1.5% less output, and pay, a year). Each working adult plans to retire at the first age where a year of free time beats that year's pay plus the pension it adds, and saves toward that date; at that age they retire if their savings and pension cover their essentials and housing for their expected remaining life (from the town's death rates), and otherwise put it off a year. 80%: about 63 without a pension, later with one.", stops: [40,60,80,100,150], def: 80, badge: v => `${v}% of pay`, tick: v => `${v}%` },
   { id: "birthRate",  label: "Birth rate",              tip: "Children per woman in a real country with two-parent families (2.1 keeps the population steady). Here every adult is a single parent, so each adult aged 20-40 with a home of their own has this ÷ 2.1 children over those years: at 2.5, about 1.2 each, and the town grows ~0.5%/yr.", stops: [1.5,2.1,2.5,3,4], def: 2.5, badge: v => `${v} per woman`, tick: v => `${v}` },
   { id: "disasters",  label: "Disasters",               tip: "Random events that destroy homes and hurt businesses, with no insurance. Normal: a house fire hits about 0.3% of homes a year, a storm or flood wrecks a neighborhood about every 20 years, and an earthquake damages the whole town about once a century. Destroyed homes are torn down (their mortgages stay owed), but the land is still the owner's: they rebuild or sell the lot; damaged ones need repairs; hit businesses lose their stock and close for days or weeks. Rare is a third as often, Frequent three times.", stops: [0,0.3,1,3], def: 1, badge: v => ({ 0: "Off", 0.3: "Rare", 1: "Normal", 3: "Frequent" })[v], tick: v => ({ 0: "Off", 0.3: "Rare", 1: "Norm", 3: "Often" })[v] },
@@ -177,7 +190,7 @@ const params = {};
 const savedParams = lsGet("econ.params") || {};
 for (const d of PARAM_DEFS) params[d.id] = d.stops.includes(savedParams[d.id]) ? savedParams[d.id] : d.def;
 if (!lsGet("econ.migr3")) { Object.assign(params, { payday: 14, owners: 10, startCash: 10000 }); lsSet("econ.params", params); lsSet("econ.migr3", 1); }   // one-time: realistic 2026 US defaults
-if (!lsGet("econ.migr2")) { params.sick = 0.5; lsSet("econ.params", params); lsSet("econ.migr2", 1); }   // one-time: realistic sickness default
+if (!lsGet("econ.migr4")) { params.sick = 1; lsSet("econ.params", params); lsSet("econ.migr4", 1); }   // one-time: sickness became a multiple of US rates by age (old value was a flat %/day)
 
 function mulberry32(a) {
   return function () {
@@ -754,7 +767,8 @@ function coldStart(seed) {
   // Construction, Home repair and Banking get set numbers; shopped goods share the rest.
   const nHouse = Math.round(N_HOUSE / 100 * yrs.filter(y => y >= ADULT).length * 0.95);
   const fixed = { [B]: 3, [REP]: Math.max(1, Math.round(nHouse * 12 / 365 / IND[REP].per / startEff(REP))), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
-  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? params.sick / 100 * 80 : 0)) / RELIEF * consumers / g.per / startEff(k)), needSum = need.reduce((a, b) => a + b, 0);
+  const sickWant = yrs.reduce((a, y) => a + sickChance(y, params.sick) * SICK_WANT, 0) / consumers;   // the town's sickness, from its own age mix
+  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? sickWant : 0)) / RELIEF * consumers / g.per / startEff(k)), needSum = need.reduce((a, b) => a + b, 0);
   const slots = need.map((n, k) => fixed[k] != null ? fixed[k] : Math.max(1, Math.round(n / needSum * (NW - nFixed))));
   while (slots.reduce((a, b) => a + b, 0) > NW) slots[slots.indexOf(Math.max(...slots))]--;   // trim/pad the biggest
   while (slots.reduce((a, b) => a + b, 0) < NW) slots[slots.indexOf(Math.max(...slots))]++;
@@ -4026,7 +4040,7 @@ function tick() {
     const keep = Math.round(cashKeep(S.firms[c.bk].sav) * (essDay * (1 + depsOf(c)) + housingCost(c) / 30));
     if (c.cash > 2 * keep) deposit(c, c.cash - keep);
     else if (c.cash < keep && c.dep > 0) withdraw(c, Math.round(keep * 1.5) - c.cash);
-    if (rng() < P.sick / 100) c.want[H] = Math.min(200, c.want[H] + 80);
+    if (rng() < sickChance(ageOf(c), P.sick)) c.want[H] = Math.min(200, c.want[H] + SICK_WANT);   // sicker with age (SICK_AGE)
   }
   if (wf) { S.uRate = (S.uRate ?? U0) + (idle / wf - (S.uRate ?? U0)) / MEMORY_DAYS; S.sep = (S.sep ?? SEP0) + (lost / Math.max(1, wf - idle + lost) - (S.sep ?? SEP0)) / MEMORY_DAYS; }   // unemployment and job losses a worker-day, the town's record over ~3 years
   // 2. Production, per business. Unsold stock spoils at its industry's rate: services lose
