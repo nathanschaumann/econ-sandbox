@@ -828,7 +828,7 @@ function coldStart(seed) {
     h.ownerC = heads[Math.floor(rng() * heads.length)];
     S.houses.push(h);
   }
-  initComps(S.mkt.price); S.pr0 = S.mkt.price / yrRent();              // the opening price-to-rent ratio (sellers' yardstick, saleRef)
+  initComps(S.mkt.price); S.pr0 = S.mkt.price / yrRent();              // the opening price-to-rent ratio
   for (const h of S.houses) { const c = cit[h.ownerC]; if (c.home < 0) { c.home = h.id; h.occ = h.ownerC; } }
   const renters = shuffledOrder(heads.length, rng).map(k => heads[k]).filter(i => cit[i].home < 0);
   for (const h of S.houses) if (h.occ < 0 && renters.length) {
@@ -1019,10 +1019,51 @@ function bedsNeeded(c) {
   for (const x of S.live) if (x !== c && (x.with === ci || (x.par === ci && isMinor(x) && x.with < 0))) { if (isMinor(x)) kids++; else adults++; }
   return Math.min(4, 1 + adults + Math.ceil(kids / 2));
 }
-// Choosing a home. Renting: the cheapest empty home with enough bedrooms they can pay for, else the cheapest they can.
-// Buying to live in: homes with enough bedrooms first, then empty ones, then the best deal (asking price ÷ value).
-const rentalFor = (vac, max, nb) => vac.find(h => h.occ < 0 && h.rentAsk <= max && fitB(h) >= nb) || vac.find(h => h.occ < 0 && h.rentAsk <= max);
-const buyOrder = (listings, nb) => listings.slice().sort((a, b) => (fitB(a) < nb) - (fitB(b) < nb) || (a.occ >= 0) - (b.occ >= 0) || a.sale.ask / houseValue(a) - b.sale.ask / houseValue(b) || a.sale.ask - b.sale.ask);
+/* ---- Choosing a home by one's own taste (Nathan, 2026-12-03; replaces "the cheapest empty home with enough bedrooms" for
+   renters and "enough bedrooms, then empty, then the lowest ask ÷ value" for buyers). Each person puts a money value a month
+   on living in each home (homeTaste): a standard home (a new standard 2-bedroom on a lot of average location, no commute)
+   is worth R to them, the market rent × (their spending plan per person ÷ the town's)^TASTE_RICH (richer households put
+   more money on housing); bigger and better homes are worth more by the size, quality, location, condition and apartment
+   weights below; bedrooms beyond what their household needs count only TASTE_EXTRA as much; each bedroom short of it costs
+   TASTE_CROWD (log points); condition weighs more the richer they are (κ × (their plan ÷ the town's)^TASTE_COND); and the
+   commute to their workplace costs COMMUTE_K of a day's pay per lot of distance, every working day. Renters take the home
+   whose value less its asking rent is highest, within their rent budget; buyers the one whose value less the monthly cost
+   of owning it at its ask is highest and beats where they live now (see housingDay). Banks still lend on the comparables'
+   value (houseValue). Assumed taste weights: size 0.55, location 0.45, condition 0.6, apartment −0.15 (the comparables'
+   starting weights, COMP0: the town's tastes, which sales then reveal); TASTE_RICH 0.7 (the usual income elasticity of
+   housing, ~0.5-0.8); TASTE_EXTRA 0.3, TASTE_CROWD 0.5, TASTE_COND 0.5, COMMUTE_K 1% (about 5 minutes a lot, both ways,
+   in an 8-hour day). ---- */
+const TASTE_RICH = 0.7, TASTE_EXTRA = 0.3, TASTE_CROWD = 0.5, TASTE_COND = 0.5, COMMUTE_K = 0.01;
+// Today's town-wide inputs: the average spending plan per person (payers who planned today) and where each business works.
+function tasteDay() {
+  if (S.tasteD && S.tasteD.day === S.day) return S.tasteD;
+  let n = 0, sum = 0; const wl = new Map();
+  for (const p of S.live) if (p.planDay === S.day && p.planD > 0) { sum += p.planD / (1 + depsOf(p)); n++; }
+  S.lots.forEach((L, i) => { if (L.biz && L.biz.occ >= 0 && !wl.has(L.biz.occ)) wl.set(L.biz.occ, i); });
+  return (S.tasteD = { day: S.day, avg: n ? sum / n : 0, wl });
+}
+// A person's tastes today: R (cents a month for a standard home), ω (their plan per person ÷ the town's), κ (condition
+// weight), need (bedrooms), and their workplace (lot coordinates; banks have no lot: the town centre) and day's pay.
+function tasteOf(c) {
+  const T = tasteDay(), p = payerOf(c), pp = p.planDay === S.day ? p.planD / (1 + depsOf(p)) : null;
+  const w = pp != null && T.avg > 0 ? Math.max(0.2, Math.min(5, pp / T.avg)) : 1;
+  let wx = null, wy = null; if (c.job >= 0) { const i = T.wl.get(c.job); if (i != null) { wx = i % MAP_W; wy = Math.floor(i / MAP_W); } else { wx = TOWN_CX; wy = TOWN_CY; } }
+  return { R: S.mkt.rent * Math.pow(w, TASTE_RICH), w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wx, wy, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
+}
+// What living in home h is worth to them a month (cents).
+function homeTaste(c, h, t = tasteOf(c)) {
+  const uN = BED_UNITS[t.need], uH = BED_UNITS[h.bed], size = uH <= uN ? uH : uN + TASTE_EXTRA * (uH - uN), short = Math.max(0, t.need - fitB(h));
+  const L = S.lots[h.lot], x = h.lot % MAP_W, y = Math.floor(h.lot / MAP_W);
+  const v = t.R * Math.exp(COMP0[0] * Math.log(size * QUAL_UNITS[h.q]) + COMP0[1] * Math.log(L.w) - t.kap * wearOf(h.cond) + APT0 * (h.apt ? 1 : 0) - TASTE_CROWD * short);
+  const commute = t.wx == null ? 0 : COMMUTE_K * Math.hypot(x - t.wx, (y - t.wy) * 1.5) * t.pay * 30;
+  return v - commute;
+}
+// A renter's pick: the empty home whose value to them less its asking rent is highest, among those asking at most max.
+function rentalFor(c, vac, max, t = tasteOf(c)) {
+  let best = null, bv = -Infinity;
+  for (const h of vac) { if (h.occ >= 0 || !(h.rentAsk <= max)) continue; const v = homeTaste(c, h, t) - h.rentAsk; if (v > bv) { bv = v; best = h; } }
+  return best;
+}
 // Permits: homes put up for sale on any lot count (an owner rebuilding their own destroyed home doesn't).
 const permitsUsed = () => { while (S.permitLog.length && S.permitLog[0] <= S.day - PERMIT_DAYS) S.permitLog.shift(); return S.permitLog.length; };
 const permitOk = () => !(params.permits > 0) || permitsUsed() < params.permits;
@@ -1627,9 +1668,9 @@ function payOut(c, amt) {                                              // spend 
 }
 function evict(h, counted) {
   if (h.occ >= 0 && h.owed > 0 && h.ownerC >= 0 && h.occ !== h.ownerC) addRentDebt(S.cit[h.occ], S.cit[h.ownerC], h.owed);   // unpaid rent goes with the tenant
-  if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = rentTarget(h); }
-// Listing a home: the seller picks its asking price (homeAsk). why "cash": a landlord cashing out (they keep it listed).
-function list(h, why = "") { if (!h.sale) { h.sale = { ask: 0, since: S.day, why }; const a = homeAsk(h); h.sale.ask = a.ask; } }
+  if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.owed = 0; homeVacant(h); }
+// Listing a home: the ask starts high and the seller picks how fast to cut it (saleStart, homeCut). why "cash": a landlord cashing out (they keep it listed).
+function list(h, why = "") { if (!h.sale) { const a0 = saleStart(h); h.sale = { ask: a0, ask0: a0, since: S.day, why, k: 0 }; const a = homeCut(h); h.sale.k = a.k; if (a.s.pressed) h.sale.pressed = true; } }
 // A sale (or demolition) that doesn't cover the mortgage leaves the rest as the borrower's debt.
 function closeLoan(l, paid) {                                          // paid = cents put toward it from a sale
   const bank = S.firms[l.bk], toBank = Math.min(paid, l.bal);
@@ -2389,7 +2430,8 @@ function tenureDay0(seed, heads) {
 }
 function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's offer for the new mortgage (if loanAmt > 0; see bestOffer)
   const buyer = S.cit[buyerCi], lender = o && o.b;
-  if (h.sale && h.sale.ask > 0) hzHit(S.hz.S, Math.log(h.sale.ask / saleRef(h)));   // a sale at this ask (sellers' record)
+  if (h.sale && h.sale.ask > 0) { hzHit(S.hz.S, Math.log(h.sale.ask / saleRef(h)));   // a sale at this ask (sellers' record)
+    const L = S.sold || (S.sold = { n: 0, days: 0, drop: 0, pdrop: 0 }); L.n++; L.days += S.day - h.sale.since; if (h.sale.ask0 > 0) { L.drop += Math.log(h.sale.ask / h.sale.ask0); L.pdrop += Math.log(price / h.sale.ask0); } }   // (time to sell, how far the ask fell)
   if (loanAmt > 0) { lender.res -= loanAmt; buyer.cash += loanAmt; }
   if (!payOut(buyer, price)) throw new Error("buyer short");
   // Seller: a builder books it as a sale; otherwise any mortgage is paid off first.
@@ -2436,9 +2478,9 @@ function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's of
   }
   if (moveIn) {
     if (h.occ >= 0 && h.occ !== buyerCi) evict(h);
-    if (buyer.home >= 0) { const old = S.houses[buyer.home]; if (old.occ === buyerCi) { if (old.ownerC === buyerCi) { old.occ = -1; old.vacantSince = S.day; old.rentAsk = rentTarget(old); } else evict(old); } }
+    if (buyer.home >= 0) { const old = S.houses[buyer.home]; if (old.occ === buyerCi) { if (old.ownerC === buyerCi) { old.occ = -1; homeVacant(old); } else evict(old); } }
     h.occ = buyerCi; buyer.home = h.id; h.rent = 0; buyer.with = -1;   // a grown child buying moves out
-  }
+  } else if (h.occ < 0) homeVacant(h);                                     // a landlord's new home: its asking rent starts high
 }
 
 /* ---- Construction prices and crews (Nathan, 2026-12-02: every business chooses for its own profit; no building-cost formula) ----
@@ -2656,13 +2698,55 @@ function wageRefDay() { const w = avgWageNow() * 30 / 7; if (w > 0) { S.wRefM = 
 const ownLet = h => h.lk ? (h.lk.d + 1) / (h.lk.L + 1) : 1;
 const rentTarget = h => Math.max(rentFloor(), Math.round(askFor(S.hz.R, letRef(h), ownLet(h), S.hz.RE)));
 const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (1 + k), target)));   // at most k of the way a step
-// A seller's asking price (Nathan, 2026-12-02, plan item 6: no starting markup, weekly 2% cuts, 85% floor or 180-day
-// give-up). Listed at price p, a sale comes at λ(p) a day (its market's record, hzFit), and until then the seller pays c a
-// day to hold it (wear on the home, less any rent coming in) and gives up interest at ρ a day on the money (their mortgage
-// rate, else their bank's savings rate; a bank, its mortgage rate plus how short of money it is; a builder, its loan rate
-// plus a normal profit). What the listing is worth: W(p) = (λ(p)·p − c) ÷ (λ(p) + ρ); the seller asks the p that makes it
-// largest. A seller who needs the money (in debt, or their cash and savings last D days) asks no more than sells within D
-// on average. Returns { z: log(ask ÷ ref), w: W }.
+/* ---- Asks start high and come down (Nathan, 2026-12-03; replaces choosing one ask from the market record, plan items 3 and
+   6). Every home put up for sale or to let (new homes from builders, resales, banks' foreclosures, apartments, re-lets)
+   starts at ASK_HIGH (2×) its going rate (for sale: its comparables' value; to let: its market rent), and
+   its owner cuts it every day by the share it chooses (k, log points a day) until someone buys or rents it. Faster cuts
+   sell sooner at a lower price, with less holding cost and waiting; slower ones get more but wait longer. Each owner picks
+   the k that makes the listing worth most to them (cutPlan), from the market's record of how fast homes sell or let at
+   each ask (hzFit: still kept, now over the whole range of asks the falling asks pass through), their own holding cost a
+   day (c) and what waiting costs them (ρ a day). Re-chosen weekly from where the ask stands. A seller who needs the money
+   weighs it the same way: its money runs out in D days, and then the bank takes the home and sells it (forcedWorth: what
+   such a sale brings, less foreclosure costs), so it cuts faster; in debt, waiting costs it the debt's rate; a bank holding
+   a foreclosure waits at its mortgage rate plus how short of money it is. Asks are measured against the home's
+   comparables' value (saleRef) and the home's market rent (letRef). Renewing a sitting tenant's rent is unchanged
+   (rentTarget, plan item 3), as are business property's rents and asks. ---- */
+const ASK_HIGH = Math.LN2, CUT_KS = [0.0005, 0.001, 0.002, 0.004, 0.007, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12], CUT_DZ = 0.02;
+// What a listing falling at k a day from z0 (log ask ÷ ref) is worth today: deals come at f·λ(z) a day (H's record); pay(z):
+// what a deal at z brings (a sale's price; a letting's rent until the tenancy ends); payJ(z): how much of the value of the
+// home falling empty again (J) a deal at z brings back (a letting: the discounted chance the tenancy has ended); c a day to
+// hold it until then; ρ a day on the money; at zMin the ask stops falling (a floor) and it waits there. D > 0: after D days it
+// goes for dv. Returns [w, wJ]: its worth is w + wJ·J.
+function cutWorth(H, z0, k, f, rho, c, pay, payJ, zMin, D, dv) {
+  let z = Math.max(z0, zMin), Sv = 1, disc = 1, t = 0, w = 0, wJ = 0;
+  for (let it = 0; it < 2000; it++) {
+    if (D > 0 && t >= D - 1e-9) { w += disc * Sv * dv; break; }
+    if (z <= zMin + 1e-9) { const l = f * hzRate(H, zMin); w += disc * Sv * (l * pay(zMin) - c) / (l + rho); if (payJ) wJ += disc * Sv * l * payJ(zMin) / (l + rho); break; }
+    if (Sv * disc < 1e-6) break;
+    const dz = Math.min(CUT_DZ, z - zMin, D > 0 ? k * (D - t) : Infinity), dt = dz / k, zm = z - dz / 2;
+    const l = f * hzRate(H, zm), q = Math.exp(-l * dt), dh = Math.exp(-rho * dt / 2);
+    w += disc * Sv * ((1 - q) * pay(zm) * dh - c * dt * (1 + q) / 2 * dh); if (payJ) wJ += disc * Sv * (1 - q) * payJ(zm) * dh;
+    Sv *= q; disc *= dh * dh; t += dt; z -= dz;
+  }
+  return [w, wJ];
+}
+// The cut speed that makes the listing worth most. A sale: its worth from where the ask stands. A letting (payJ given): the
+// home falls empty again when the tenancy ends and its ask starts high again (zF); with this speed every time, that fresh
+// vacancy is worth J = w ÷ (1 − wJ) (from zF), and the listing w + wJ·J (from z0). Returns { k, w }.
+function cutPlan(H, z0, f, rho, c, pay, zMin, D = 0, dv = 0, payJ = null, zF = z0) {
+  let best = { k: CUT_KS[0], w: -Infinity };
+  for (const k of CUT_KS) {
+    const [w, wJ] = cutWorth(H, z0, k, f, rho, c, pay, payJ, zMin, D, dv);
+    let v = w;
+    if (payJ) { const [wf, wfJ] = Math.abs(zF - z0) < 1e-9 ? [w, wJ] : cutWorth(H, zF, k, f, rho, c, pay, payJ, zMin, D, dv); v = w + wJ * wf / Math.max(1e-9, 1 - wfJ); }
+    if (v > best.w) best = { k, w: v };
+  }
+  return best;
+}
+// Business property's asking price (plan item 6, unchanged: homes now start high and come down, see above). Listed at price
+// p, a sale comes at λ(p) a day (its market's record), holding costs c a day and waiting costs ρ a day: W(p) = (λ(p)·p − c) ÷
+// (λ(p) + ρ); the seller asks the p that makes it largest, within the asks the record has tried; one who needs the money
+// within D days asks no more than sells within D on average. Returns { z: log(ask ÷ ref), w: W }.
 function sellerAsk(H, ref, rho, c, D = 0) {
   const [lo, hi] = hzSeen(H), zD = D > 0 ? hzM(H) + (H.a + Math.log(D)) / H.e : Infinity;
   let best = -Infinity, bz = lo;
@@ -2673,6 +2757,19 @@ function sellerAsk(H, ref, rho, c, D = 0) {
   }
   return { z: bz, w: best };
 }
+// The share of the time a home is let at rent r and the value of a letting at r (cents: its rent for the expected tenancy,
+// discounted at ρ a day; tenancies end at μ(r), the record of tenancies ending at each rent).
+const letPay = (h, rho) => z => { const r = letRef(h) * Math.exp(z), m = hzRate(S.hz.RE, z); return r / 30 / (m + rho); };
+const letJ = rho => z => { const m = hzRate(S.hz.RE, z); return m / (m + rho); };
+// A landlord's waiting cost: their mortgage rate on it, else their bank's savings rate (a day).
+const llRho = h => { const o = S.cit[h.ownerC], l = h.loan != null ? S.loans[h.loan] : null; return Math.max(1e-6, (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500); };
+const rentStart = h => Math.max(rentFloor(), Math.round(Math.exp(ASK_HIGH) * rentRef(h)));
+function rentCut(h) {                                                  // the landlord's cut speed for an empty home's asking rent
+  const ref = letRef(h), rho = llRho(h);
+  return cutPlan(S.hz.R, Math.log(h.rentAsk / ref), ownLet(h), rho, 0, letPay(h, rho), Math.log(rentFloor() / ref), 0, 0, letJ(rho), Math.log(rentStart(h) / ref)).k;
+}
+// A home falls empty: its owner starts the asking rent high and picks how fast to cut it.
+function homeVacant(h) { h.vacantSince = S.day; h.rentAsk = h.ownerC >= 0 ? rentStart(h) : 0; h.rent0 = h.rentAsk; h.rk = h.ownerC >= 0 ? rentCut(h) : 0; }
 // How much a household expects home prices to change in a year (a fraction): the town's home prices over the last two
 // years (one, early on; none in the first year), as a yearly rate.
 function homeGainExp() {
@@ -2687,14 +2784,29 @@ function homeSeller(h) {
   if (h.fore && h.loan != null) { const b = S.firms[S.loans[h.loan].bk]; return { rho: (S.rate + (b.lam || 0)) / 36500, c, D: 0, pressed: true, forced: true }; }
   if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; return { rho: (f.g === BANK ? S.rate + (f.lam || 0) : buildRate() * 100) / 36500, c, D: 0, pressed: !!h.fore, forced: true }; }
   const l = h.loan != null ? S.loans[h.loan] : null, rho = (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500;
-  const pressed = owes(o) > 0 || o.cash + o.dep < 14 * essDay;
-  return { rho: Math.max(1e-6, rho), c, D: pressed ? Math.max(7, (o.cash + o.dep) / essDay) : 0, pressed, forced: false, o };
+  const pressed = owes(o) > 0 || o.cash + o.dep < 14 * essDay, dr = o.debt > 0 && S.firms[o.debtBk] ? S.firms[o.debtBk].rate / 36500 : 0;   // in debt: what the debt costs them
+  return { rho: Math.max(1e-6, rho, dr), c, D: pressed ? Math.max(7, (o.cash + o.dep) / essDay) : 0, pressed, forced: false, o };
 }
-// Sellers measure asks against a year of the landlords' yardstick (letRef: what renters earn) at the town's opening
-// price-to-rent ratio (saleRef): what buyers can pay follows what they earn (measured against the comparables' value,
-// sellers' own low asks fed back into the value they measured against).
-const saleRef = h => 12 * letRef(h) * S.pr0;
-function homeAsk(h) { const s = homeSeller(h), R = saleRef(h), a = sellerAsk(S.hz.S, R, s.rho, s.c, s.D); return { ask: Math.max(1, Math.round(R * Math.exp(a.z))), w: a.w, s }; }
+// Sellers measure asks against the home's comparables' value (saleRef). (With one ask chosen from the record, plan item 6,
+// that fed sellers' low asks back into the value, so it was a year of the rent yardstick at the opening price-to-rent ratio;
+// with asks falling from high until a buyer's own most is reached, the price is set by what buyers would pay, and the wage
+// yardstick drifted 20× away from what homes fetch, so asks measured against it fell outside the record.)
+const saleRef = h => Math.max(1, houseValue(h));
+const saleStart = h => Math.max(1, Math.round(Math.exp(ASK_HIGH) * saleRef(h)));
+// What a forced sale brings (cents): what the listing is worth to a bank selling it after a foreclosure (the best ask held
+// from the record, at the bank's waiting cost: its mortgage rate plus how short of money it is), less the foreclosure costs.
+function forcedWorth(h, c) {
+  const R = saleRef(h), Hz = S.hz.S, b = h.loan != null ? S.firms[S.loans[h.loan].bk] : null, rho = (S.rate + (b && b.lam || 0)) / 36500;
+  let best = 0; for (let z = HZ_LO; z <= 1 + 1e-9; z += 0.05) { const l = hzRate(Hz, z); best = Math.max(best, (l * R * Math.exp(z) - c) / (l + rho)); }
+  return best * (1 - FORE_COST);
+}
+// The seller's cut speed from where the ask stands (cutPlan): { k, w: the listing's worth, s: homeSeller }. A pressed seller's
+// money runs out in s.D days; then the bank takes it and sells it (forcedWorth).
+function homeCut(h, ask = h.sale.ask) {
+  const s = homeSeller(h), R = saleRef(h);
+  const a = cutPlan(S.hz.S, Math.log(Math.max(1, ask) / R), 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, s.D > 0 ? forcedWorth(h, s.c) : 0);
+  return { k: a.k, w: a.w, s };
+}
 // What keeping it is worth to an owner who isn't pressed: the rent it brings (or would: the rent they'd choose and the share
 // of the time it would be let at it; their own home, its market rent) less wear, for as long as they'd hold it, at their ρ.
 function keepWorth(h, s) {
@@ -2721,7 +2833,7 @@ function housingDay(essDay) {
     if (isLet) { h.letZ = Math.log(h.rent / letRef(h)); hzSee(S.hz.RE, h.letZ); }
     h.wasLet = isLet;
     if (h.occ < 0 && h.ownerC >= 0 && !h.fore) {
-      if (!(h.rentAsk > 0)) h.rentAsk = rentTarget(h);
+      if (!(h.rentAsk > 0)) homeVacant(h);
       const z = Math.log(h.rentAsk / letRef(h)); hzSee(S.hz.R, z);
       if (!h.lk) h.lk = { d: 0, L: 0 }; h.lk.L += hzRate(S.hz.R, z);
     }
@@ -2741,7 +2853,7 @@ function housingDay(essDay) {
       if (f.stock < o.u) break;
       f.stock -= o.u; f.pre -= o.c; S.hq.splice(oi, 1);
       const h = newHouse(o.lot, 100, S.day, o.bed, o.q), c = S.cit[o.ci]; S.houses.push(h); S.built++; S.rebuilds++; S.gdpD.home += o.c0 ?? o.c;   // GDP: what the owner paid
-      if (c.dead) { h.ownerF = f.id; list(h); } else { h.ownerC = o.ci; h.rentAsk = rentTarget(h); }
+      if (c.dead) { h.ownerF = f.id; list(h); } else { h.ownerC = o.ci; homeVacant(h); }
       if (o.loan != null && !S.loans[o.loan].closed) { const l = S.loans[o.loan]; if (c.dead) { closeLoan(l, 0); } else { l.h = h.id; h.loan = l.id; } }   // a rebuild on credit: the loan is now a mortgage on it
       continue;
     }
@@ -2752,17 +2864,13 @@ function housingDay(essDay) {
   //    the arrears, paying arrears first; if they're still a full month or more behind, they're evicted
   //    and the arrears become their debt to the landlord (see addRentDebt). While behind they can't move to a cheaper home. At renewal the
   //    landlord sets the rent it would ask if the home were empty (rentTarget: a higher rent against the chance and cost of
-  //    it sitting empty), moving at most "Price change per week" from the old rent. The tenant moves (plan item 14: their
-  //    own choice; replaces moving for 15% less, or for room at up to 1.3× the rent and 35% of income) when it pays them:
-  //    - to a cheaper home with the bedrooms they need (and at least as many as now, up to that), when a year of the rent
-  //      saved beats the cost of moving (MOVE_DAYS of their household income: time off, hauling);
-  //    - out of a home with fewer bedrooms than they need, to one with enough, when the extra rent is at most what the
-  //      market charges for the bedrooms they lack (the town's rent per bedroom) less the cost of moving, and the rent
-  //      fits their own budget (maxRent: what their spending plan leaves after the household's essentials).
+  //    it sitting empty), moving at most "Price change per week" from the old rent. The tenant moves (their own choice) when an
+  //    empty home is worth more to them (homeTaste) less its asking rent than this one less its rent, by more than a year's
+  //    worth of the cost of moving (MOVE_DAYS of their household income: time off, hauling), within their own rent budget
+  //    (maxRent: what their spending plan leaves after the household's essentials) and their cash.
   const vacant = () => liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore);   // empty homes a citizen owns (listed ones too)
-  // The town's rent per bedroom (homes let now), and the most rent a household would pay (cents a month): what they pay now
+  // The most rent a household would pay (cents a month): what they pay now
   // (cur) plus their spending plan's month less a month of their household's basics.
-  let RPB = null; const rentPerBed = () => { if (RPB == null) { let r = 0, b = 0; for (const x of liveHouses()) if (x.occ >= 0 && x.ownerC >= 0 && x.occ !== x.ownerC && x.rent > 0) { r += x.rent; b += fitB(x); } RPB = b ? r / b : 0; } return RPB; };
   const maxRent = (c, cur) => cur + 30 * spendPlan(c, essDay) - 30 * (cents(indPrice(0)) + cents(indPrice(1))) * (1 + depsOf(c));
   const essGoods = cents(indPrice(0)) + cents(indPrice(1)), depCost = c => depsOf(c) * 30 * essGoods;   // a month of basics for the people they pay for
   for (const h of liveHouses()) {
@@ -2770,10 +2878,12 @@ function housingDay(essDay) {
     const t = S.cit[h.occ];
     h.rent = Math.max(rentFloor(), stepTo(h.rent, rentTarget(h), P.priceWeek / 100));
     const moveCost = MOVE_DAYS * monthlyInc(t) / 30;
-    let cheaper = h.owed > 0 ? null : vacant().filter(v => 12 * (h.rent - v.rentAsk) > moveCost && v.rentAsk <= t.cash + t.dep && fitB(v) >= Math.min(fitB(h), need(t))).sort((a, b) => a.rentAsk - b.rentAsk)[0];
-    if (!cheaper && h.owed <= 0 && fitB(h) < need(t)) { const perBed = rentPerBed(), lack = need(t) - fitB(h), top = maxRent(t, h.rent);
-      cheaper = vacant().filter(v => fitB(v) >= need(t) && 12 * (v.rentAsk - h.rent) <= 12 * lack * perBed - moveCost && v.rentAsk <= top && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0]; }
-    if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = rentTarget(h); continue; }
+    let cheaper = null;
+    if (h.owed <= 0) {                                                 // a better home for them: worth more to them, less its rent, by more than moving costs
+      const tt = tasteOf(t), top = Math.min(maxRent(t, h.rent), t.cash + t.dep), here = homeTaste(t, h, tt) - h.rent;
+      const v = rentalFor(t, vacant(), top, tt); if (v && 12 * (homeTaste(t, v, tt) - v.rentAsk - here) > moveCost) cheaper = v;
+    }
+    if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; homeVacant(h); continue; }
     const wasBehind = h.owed > 0, bill = h.owed + h.rent, pay = Math.min(bill, t.cash + Math.min(t.dep, S.firms[t.bk].res));
     if (pay > 0) { payOut(t, pay); const ll = S.cit[h.ownerC]; ll.cash += pay; addInc(ll, pay); addOut(pay); ll.rentIn += pay; t.rentPaid += pay; S.sp += pay; S.gdpD.rent += pay; }
     h.owed = bill - pay;
@@ -2826,29 +2936,39 @@ function housingDay(essDay) {
   for (const c of S.cit) if (c.home >= 0 && c.cash + c.dep < 7 * essDay) {   // broke owner-occupier sells and rents
     const h = S.houses[c.home]; if (h.ownerC === c.id - 1 && !h.sale && homesOf(c).length === 1) list(h);
   }
-  // Weekly, each seller re-chooses its asking price (homeAsk, moving at most "Price change per week"); one who isn't pressed
-  // takes it off the market when keeping it is worth more than the listing (keepWorth). Empty rentals' asks likewise.
+  // Every day each listed home's ask is cut by its seller's chosen speed (h.sale.k), and each empty rental's asking rent by
+  // its landlord's (h.rk), never below the rent floor. Weekly each re-chooses its speed from where the ask stands
+  // (homeCut, rentCut); a seller who isn't pressed takes the home off the market when keeping it is worth more than the
+  // listing (keepWorth).
   for (const h of liveHouses()) {
-    if (h.sale) hzSee(S.hz.S, Math.log(h.sale.ask / saleRef(h)));    // a day listed at this ask (sellers' record)
-    if (h.sale && S.day > h.sale.since && (S.day - h.sale.since) % 7 === 0) {
-      const a = homeAsk(h);
-      if (a.s.pressed) h.sale.pressed = true;                            // an owner selling under pressure: the sale won't be a comparable
-      if (!a.s.forced && !a.s.pressed && h.sale.why !== "cash" && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it
-      else h.sale.ask = Math.max(1, stepTo(h.sale.ask, a.ask, P.priceWeek / 100));
+    if (h.sale && h.cond > 10) hzSee(S.hz.S, Math.log(h.sale.ask / saleRef(h)));   // a day listed at this ask (sellers' record; homes too run down for any buyer aren't on offer)
+    if (h.sale && S.day > h.sale.since) {
+      if ((S.day - h.sale.since) % 7 === 0) {
+        const a = homeCut(h);
+        if (a.s.pressed) h.sale.pressed = true;                          // an owner selling under pressure: the sale won't be a comparable
+        if (!a.s.forced && !a.s.pressed && h.sale.why !== "cash" && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it
+        else h.sale.k = a.k;
+      }
+      if (h.sale) h.sale.ask = Math.max(1, Math.round(h.sale.ask * Math.exp(-h.sale.k)));
     }
-    if (h.occ < 0 && h.ownerC >= 0 && S.day > h.vacantSince && (S.day - h.vacantSince) % 7 === 0) h.rentAsk = Math.max(rentFloor(), stepTo(h.rentAsk, rentTarget(h), P.priceWeek / 100));   // weekly: toward what it would choose now
+    if (h.occ < 0 && h.ownerC >= 0 && !h.fore && S.day > h.vacantSince) {
+      if ((S.day - h.vacantSince) % 7 === 0 || h.rk == null) h.rk = rentCut(h);
+      h.rentAsk = Math.max(rentFloor(), Math.round(h.rentAsk * Math.exp(-h.rk)));
+    }
   }
-  // 7. Buyers. Renters and the homeless buy to live in when owning costs them no more than renting (Nathan, 2026-12-02,
-  //    plan item 7; BUY_VS_RENT and HOME_STOCKS are gone). The full monthly cost of owning: interest on the loan (at the
-  //    offer's rate), the interest the down payment no longer earns (their bank's savings rate), upkeep (the repairs a month
-  //    of wear needs), less the price change they expect (homeGainExp); principal repaid is saving, not a cost. (The sim has
-  //    no moving costs.) Renting costs their rent (living with family: the market rent; homeless: anything beats it). They
-  //    also need a bank's offer (the bank judges whether their income carries the payment).
-  //    Owners with lots of savings buy as landlords when the rent would earn 7%+ a year; their shares count when the home
-  //    earns more than the shares pay them.
-  //    Each buyer has a most they'd pay (bidMax): a buyer moving in, the price at which owning (at the lowest rate in town)
-  //    costs what renting does, within their down payment; a landlord, their spare cash (and shares), at most the
-  //    price at which the rent earns INVEST_YIELD. Two or more buyers for one home bid against each other: the top bidder
+  // 7. Buyers. Renters and the homeless buy to live in when owning pays them (Nathan, 2026-12-02, plan item 7; by their own
+  //    taste 2026-12-03). The full monthly cost of owning: interest on the loan (at the offer's rate), the interest the down
+  //    payment no longer earns (their bank's savings rate), upkeep (the repairs a month of wear needs), less the price change
+  //    they expect (homeGainExp); principal repaid is saving, not a cost. (The sim has no moving costs.) Each listed home is
+  //    worth something to them a month (homeTaste); they pick the one whose worth less the cost of owning it at its ask is
+  //    highest, and buy it when that beats where they live now (its worth to them less their rent; living with family: a
+  //    standard home at the market rent; homeless: anything beats it) and a bank will lend (the bank judges whether their
+  //    income carries the payment, and lends against the comparables' value).
+  //    Owners with lots of savings buy as landlords when the rent would earn 7%+ a year (the best-earning home); their shares
+  //    count when the home earns more than the shares pay them.
+  //    Each buyer has a most they'd pay (bidMax): a buyer moving in, the price at which owning it (at the lowest rate in town)
+  //    is just as good as where they live now, within their down payment; a landlord, their spare cash (and shares), at most
+  //    the price at which the rent earns INVEST_YIELD. Two or more buyers for one home bid against each other: the top bidder
   //    pays what the runner-up would (at least the ask, at most their own most); if they can't close (no bank offer at
   //    that price), the next tries the same way.
   let wanted = 0, rationed = 0;
@@ -2860,43 +2980,44 @@ function housingDay(essDay) {
     if (c.dead || isMinor(c)) continue;
     const avail = c.cash + Math.min(c.dep, S.firms[c.bk].res), cushion = 30 * essDay * (1 + depsOf(c));
     if (owes(c) > 0) continue;                                         // debt gets paid before anything new is bought
-    const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask);
-    // Buyers moving in look first at homes with enough bedrooms for their household, then empty ones, then the best deal
-    // (lowest asking price for what the home is worth: location, size, quality and condition).
-    const emptyFirst = buyOrder(listings, need(c));
+    const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask || a.id - b.id);
     const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
     if (!ownsHome) {
       const curRent = c.home >= 0 ? S.houses[c.home].rent : c.with >= 0 && dwelling(c) >= 0 ? S.mkt.rent : Infinity;   // living with family: compare with the market rent
+      const tt = tasteOf(c), here = c.home >= 0 ? homeTaste(c, S.houses[c.home], tt) : tt.R;
+      const slack = curRent === Infinity ? Infinity : curRent - here;  // what where they live now costs them beyond its worth to them, a month
       // A home they could buy: the down payment, and if they borrow, the lowest offer from a bank with the money at which
-      // owning costs no more than renting. Cheap tests first: no bank offers less than
+      // owning it is at least as good as where they live now. Cheap tests first: no bank offers less than
       // the lowest rate in town. why: set to "money" when the only thing missing was a bank with the money.
       const minRate = S.rate, sav = S.firms[c.bk].sav;
       const ownCost = (price, loan, r) => loan * r / 1200 + (price - loan) * sav / 1200 + upkeep - price * gain / 12;   // a month
-      const fits = (price, loan, pay, r) => ownCost(price, loan, r) <= curRent;   // whether they can carry the payment is the bank's judgement (mortQ prices it)
-      const ok = (price, value, why) => {
-        const own = Math.min(price, avail - cushion);
+      const fits = V => (price, loan, pay, r) => ownCost(price, loan, r) <= V + slack;   // whether they can carry the payment is the bank's judgement (mortQ prices it)
+      const loanAt = price => price - Math.max(0, Math.min(price, avail - cushion));
+      const ok = (price, value, V, why) => {
+        const own = Math.min(price, avail - cushion), fit = fits(V);
         if (own < price * P.downPct / 100) return null;
         const loan = price - Math.max(0, own);
         if (loan > 0) {
-          if (!fits(price, loan, mortgagePay(loan, minRate), minRate)) return null;
-          const q = mortQ(c, loan, value, own), o = bestOffer(q, books, c, Math.max(0, own - c.cash), o => fits(price, loan, o.pay, o.r));
+          if (!fit(price, loan, mortgagePay(loan, minRate), minRate)) return null;
+          const q = mortQ(c, loan, value, own), o = bestOffer(q, books, c, Math.max(0, own - c.cash), o => fit(price, loan, o.pay, o.r));
           if (!o) { if (why && q.why === "money") why.money = loan; return null; }
-        } else if (!fits(price, 0, 0, 0)) return null;
+        } else if (!fit(price, 0, 0, 0)) return null;
         return loan;
       };
-      const why = {}, h = emptyFirst.find(h => ok(h.sale.ask, houseValue(h)) != null);
+      const byTaste = listings.map(h => { const V = homeTaste(c, h, tt); return { h, V, s: V - ownCost(h.sale.ask, loanAt(h.sale.ask), minRate) }; }).sort((x, y) => y.s - x.s || x.h.id - y.h.id);
+      const why = {}, pick = byTaste.find(x => ok(x.h.sale.ask, houseValue(x.h), x.V) != null), h = pick ? pick.h : null;
       const own = Math.max(0, avail - cushion);
-      // bidMax: owning costs what renting does at p(r − g)/12 − own(r − s)/12 + upkeep = rent.
-      const rg = (minRate / 100 - gain), byCost = curRent === Infinity || rg <= 0 ? Infinity : (12 * (curRent - upkeep) + own * (minRate - sav) / 100) / rg;
+      // bidMax: owning it is as good as where they live now at p(r − g)/12 − own(r − s)/12 + upkeep = its worth + slack.
+      const rg = (minRate / 100 - gain), byCost = !h || slack === Infinity || rg <= 0 ? Infinity : (12 * (pick.V + slack - upkeep) + own * (minRate - sav) / 100) / rg;
       if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: true, max: Math.max(h.sale.ask, Math.floor(Math.min(own / (P.downPct / 100 || 1e-9), byCost))) }); }
-      else if (ok(S.mkt.price, S.mkt.price, why) != null) wanted++;
+      else if (ok(S.mkt.price, S.mkt.price, tt.R, why) != null) wanted++;
       else if (why.money) rationed += why.money;                        // turned down only because no bank had the money
     } else {
       // Their shares count too (at what a quick sale fetches, HOME_DISC) for a home whose rent earns more than the shares
       // pay them (last year's dividends on what they're worth): they'd sell some to pay for it (see below).
       const sv = stocksOf(c), divs = c.hold.reduce((a, x) => a + divYear(S.firms[x.f]) * x.shares, 0), shareYield = sv > 0 ? divs / sv : 0;
       const liquidFor = h => avail + (rentRef(h) * 12 / Math.max(1, h.sale.ask) > shareYield ? Math.floor(sv * HOME_DISC) : 0);
-      const h = listings.find(h => h.sale.ask <= liquidFor(h) - 60 * essDay && rentRef(h) * 12 / h.sale.ask >= INVEST_YIELD);
+      let h = null; for (const x of listings) if (x.sale.ask <= liquidFor(x) - 60 * essDay && rentRef(x) * 12 / x.sale.ask >= INVEST_YIELD && (!h || rentRef(x) / x.sale.ask > rentRef(h) / h.sale.ask)) h = x;   // the best-earning one
       const liquid = h ? liquidFor(h) : 0;
       if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: false, max: Math.max(h.sale.ask, Math.floor(Math.min(liquid - 60 * essDay, S.mkt.rent * rentF(h) * 12 / INVEST_YIELD))) }); }
     }
@@ -2922,10 +3043,11 @@ function housingDay(essDay) {
       transfer(h, b.i, price, loan, b.moveIn, o); if (o) books.get(o.b.id).L += loan; break;
     }
   }
-  // 8. Anyone without a home: move into a home they own, else rent the cheapest empty one they can pay for.
-  //    A grown child living with their parent moves out only with a job, when the rent fits their own budget (maxRent:
-  //    what their spending plan leaves after their basics) and they'd still have a month of costs left; until then they
-  //    stay (never homeless for turning 18).
+  // 8. Anyone without a home: move into a home they own, else rent the empty home worth most to them less its asking rent
+  //    (homeTaste, rentalFor). The homeless treat a roof as an essential (like groceries, bought whatever their spending plan
+  //    says): any rent their cash covers. A grown child living with their parent moves out only with a job, within their
+  //    rent budget (maxRent: what their spending plan leaves after their household's basics, so they keep saving), and still
+  //    keeps a month of costs; until then they stay (never homeless for turning 18).
   let vac = null;
   for (const c of S.live) {
     if (c.home >= 0 || isMinor(c)) continue;
@@ -2933,11 +3055,12 @@ function housingDay(essDay) {
     const mine = homesOf(c).find(h => h.occ < 0 && !h.fore);
     if (mine) { if (mine.sale && mine.ownerC === c.id - 1 && !mine.fore) mine.sale = null; mine.occ = c.id - 1; c.home = mine.id; c.with = -1; continue; }
     if (atHome && c.job < 0) continue;
-    const can = c.cash + Math.min(c.dep, S.firms[c.bk].res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), maxRent(c, 0)) : can;
-    if (!vac) vac = vacant().sort((a, b) => a.rentAsk - b.rentAsk);
-    const h = rentalFor(vac, max, need(c));
+    const can = c.cash + Math.min(c.dep, S.firms[c.bk].res), max = atHome ? Math.min(can - 30 * essDay * (1 + depsOf(c)), maxRent(c, 0)) : can;   // the homeless: a roof is an essential, like groceries
+    if (!vac) vac = vacant();
+    const h = rentalFor(c, vac, max);
     if (!h) continue;
-    if (atHome) c.moveCap = max;                                       // (the most they'd pay, leaving home: for the self-test)
+    c.moveCap = max;                                                   // (the most they'd pay: for the self-test)
+    const L = S.lets || (S.lets = { n: 0, days: 0, drop: 0 }); L.n++; L.days += S.day - h.vacantSince; if (h.rent0 > 0) L.drop += Math.log(h.rentAsk / h.rent0);   // (time to let, how far the ask fell)
     c.with = -1;
     payOut(c, h.rentAsk); const ll = S.cit[h.ownerC]; ll.cash += h.rentAsk; addInc(ll, h.rentAsk); addOut(h.rentAsk); ll.rentIn += h.rentAsk; c.rentPaid += h.rentAsk; S.sp += h.rentAsk; S.gdpD.rent += h.rentAsk;
     hzHit(S.hz.R, Math.log(h.rentAsk / letRef(h))); if (!h.lk) h.lk = { d: 0, L: 0 }; h.lk.d++;   // a letting at this ask
@@ -3660,7 +3783,7 @@ function die(d, essDay) {
   if (h0 && h0.ownerC !== di) {                                        // renting: the eldest grown child keeps the lease, or it ends
     if (h0.owed > 0 && h0.ownerC >= 0) { addRentDebt(d, S.cit[h0.ownerC], h0.owed); h0.owed = 0; }
     if (newHead) { h0.occ = newHead.id - 1; newHead.home = h0.id; newHead.with = -1; } else evict(h0);
-  } else if (h0) { h0.occ = -1; h0.vacantSince = S.day; h0.rentAsk = rentTarget(h0); if (newHead) newHead.with = -1; }   // owned: see the homes below
+  } else if (h0) { h0.occ = -1; homeVacant(h0); if (newHead) newHead.with = -1; }   // owned: see the homes below
   d.home = -1;
   for (const x of grown) if (x !== newHead) x.with = newHead ? newHead.id - 1 : d.with;
   for (const m of members) if (isMinor(m)) { const g = guardianFor(m, d); m.with = g ? g.id - 1 : -1; }
@@ -3736,7 +3859,7 @@ function lifeDay(essDay) {
     const h = c.home >= 0 ? S.houses[c.home] : null;
     if (h && !(c.retired && h.ownerC !== c.id - 1 && c.cash + c.dep < housingCost(c) + (h.owed || 0))) continue;
     const fam = familyWithHome(c); if (!fam) continue;
-    if (h) { if (h.owed > 0 && h.ownerC >= 0) addRentDebt(c, S.cit[h.ownerC], h.owed); h.occ = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = rentTarget(h); c.home = -1; }
+    if (h) { if (h.owed > 0 && h.ownerC >= 0) addRentDebt(c, S.cit[h.ownerC], h.owed); h.occ = -1; h.rent = 0; h.owed = 0; homeVacant(h); c.home = -1; }
     c.with = fam.id - 1; c.movedIn = S.day; S.movedIn++;
   }
   const p = params.birthRate / REPLACE / ((FERT_HI - FERT_LO) * 365);
@@ -4121,7 +4244,7 @@ function tick() {
   // tech level), so the extra output is bought rather than leaving workers idle. Repairs and homes are tied to the homes.
   const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
   // Each payer's spending plan for today (see spendPlan), and the town's job-loss record it uses.
-  const plans = new Map(), richs = new Map(), planOf = p => { let v = plans.get(p); if (v == null) { v = spendPlan(p, essDay); plans.set(p, v); } return v; };
+  const plans = new Map(), richs = new Map(), planOf = p => { let v = plans.get(p); if (v == null) { v = spendPlan(p, essDay); plans.set(p, v); p.planD = v; p.planDay = S.day; } return v; };   // (kept on the payer for today's home choices: homeTaste)
   let wf = 0, idle = 0, lost = 0;
   for (const c of S.live) {
     if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; c.run = 0; wf++; }
