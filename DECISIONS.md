@@ -581,9 +581,10 @@ so founders opened businesses expected to lose money): founder-loan defaults 0.8
   people now stay in the workforce into their 70s at falling output (few can show their money and pensions cover their
   essentials and housing for their remaining years: only 62 retirements in 16 × 20 years); company-loan terms now chosen
   (mostly 3 years when owners' yield is below the loan rate: bigger payments); share issues sized to need.
-- **Self-test after items 12-14:** see the final run's list in the report; new failures not traced: `handoffKeepsBusiness`,
-  `saleMovesOwnershipPaysLoan`, `pensionsPaid` (few retirees, so no pension paid on the last day), `rivalStopsRaise`,
-  `barrierUnfundedAbove15x`, `investPaysBuilders`, `startupBecomesCapital`/`capitalLongRun` (Chrome path; Node passes).
+- **Self-test after items 12-14 (both sizes, same 10 fail):** still failing from before: `interbankBorrows`,
+  `interbankRepaid`, `stockSoldDownByPrice`, `stockPriceRecovers` (`estateSplitEqually` now passes). New, not traced:
+  `handoffKeepsBusiness`, `saleMovesOwnershipPaysLoan`, `pensionsPaid` (few retirees, so no pension paid on the last
+  day), `rivalStopsRaise`, `barrierUnfundedAbove15x`, `investPaysBuilders`.
   Rewritten checks (rules that no longer exist): `adultCanWork` (the grown child's rent is checked against their own
   budget at leaving, not 35% of income); `companyLoan` and `startupGetsLoan` (term picked, not 84 months);
   `highProfitDrawsEntry` fixture (a day of brisk sales first so pay catches up before the checked day).
