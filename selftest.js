@@ -1473,7 +1473,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const nb0 = bankList().length, worth0 = rich.cash + rich.dep, starts0 = S.bankStarts || 0;
     const f = t.ok ? foundBusiness(rich, BANK, t) : null;
     out.bankFounded = !!f && t.loan === 0 && f.eq === t.cost && t.cost >= BANK_EQ0 * S.total - 1 && bankList().length === nb0 + 1 && rich.bk === f.id && f.owners.length === 1 && f.owners[0].ci === rich.id - 1
-      && worth0 - rich.cash - rich.dep === t.cost && f.rate === Math.round(Math.max(RATE_MIN + RATE_STEP, Math.min(...old.map(b => b.rate - (b.lam || 0)))) * 100) / 100 && f.sav >= Math.min(f.rate - SAV_SPREAD, Math.max(...old.map(b => b.sav)) + SAV_GAP) - 1e-9
+      && worth0 - rich.cash - rich.dep === t.cost && f.rate === Math.round(Math.max(RATE_MIN + RATE_STEP, Math.min(...old.map(b => b.rate - (b.lam || 0)))) * 100) / 100 && f.sav === newBankSav(f) && f.sav >= 0 && f.sav <= f.rate - SAV_SPREAD + 1e-9
       && S.bankStarts === starts0 + 1 && ok();
     if (f) {
       // 2. Borrowers take the lowest offer from a bank with the money: the new bank once it is cheapest; the next lowest
@@ -1512,7 +1512,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       //    another bank takes its savers and loans, buying the loans at FAIL_DISC; its savers share the loss pro rata.
       const x = old.filter(b => !b.closed).sort((p, q) => bookOf(q).L - bookOf(p).L)[0], kx = bookOf(x);
       const savers = savesAt(x.id).map(c => [c, c.dep]), loans = S.loans.filter(l => !l.closed && l.bk === x.id);
-      const own = x.owners.map(o => S.cit[o.ci]), y = Math.min(x.res, x.eq + 1);
+      const own = x.owners.map(o => S.cit[o.ci]);
+      own[0].cash += Math.max(0, x.cash); x.cash -= Math.max(0, x.cash);   // (its cash first: a failing bank's cash goes to its equity)
+      const y = Math.min(x.res, x.eq + 1);
       { const c = own[0]; x.res -= y; x.eq -= y; c.cash += y; }
       if (x.eq >= 0) { const l = [...S.loans, ...S.bl, ...S.cl].filter(l => !l.closed && l.bk === x.id).sort((p, q) => q.bal - p.bal)[0], z = Math.min(l.bal, x.eq + 1); l.bal -= z; x.eq -= z; }   // its vault is lent out: the rest of the loss is a loan written down (books still balance)
       const fails0 = S.bankFails || 0;

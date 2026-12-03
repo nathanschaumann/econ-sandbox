@@ -145,10 +145,22 @@ choices; those are settled unless he reopens them.
   own vault, savers, loans, equity and rates. Day 0: First Bank and Second Bank. A new bank: paid wholly by its founder
   (one of the 5 richest working adults), cost max(20 weeks' wage, 2% of all money), all equity; at most one a year, only
   when borrowers were turned away on 90% of recent days or mortgage rates sit 3.5+ points over savings rates; max 5.
-  Banks close only by failing.
-- **Legal minimums, not lending triggers:** 10% reserve on savings; equity ≥ 8% of loans. Below its equity target a bank
+  Banks close only by failing. A new bank's savings rate is the same profit choice every bank makes monthly (savers won
+  from rivals vs interest paid), over every rate from 0 to 1.5 points under its mortgage rate, counting on lending the
+  share of lendable money the other banks lend (2026-12-02, plan item 8; was "best in town + 0.5"). Where rivals have
+  spare vault money it can pick 0 and win no savers.
+- **Legal minimums, not lending triggers:** 10% reserve on savings; equity ≥ 8% of loans. Below the equity it chooses a bank
   sells new shares at book value to its biggest savers and the retirement pool (without it, equity-less banks never lent
-  again). Above 20% of loans + 2% of money it pays out a quarter of the excess.
+  again).
+- **Equity is each bank's own profit choice** (Nathan 2026-12-02, plan item 8; replaces the 12% target, keeping half of
+  payday cash below it and releasing a quarter of the excess over 20%). A cent of equity is lendable money in its vault: it
+  earns the bank's rate × the share of lendable money it lends (all while it turns borrowers away or borrows overnight)
+  less the town's loan-loss rate (all banks' monthly losses ÷ loans, a running mean and variance). If that beats the
+  owners' required yield it keeps all its profit; otherwise it keeps a buffer over the 8% minimum where the chance of a
+  year's losses eating through it × the cost of a cent below the minimum (1 ÷ 8% cents of lending blocked, at its margin)
+  = what a kept cent costs (owners' yield − its earnings); profit goes to equity until it gets there (after wages), and
+  equity above it is paid out (as far as the vault can spare). Seed 2: losses run ~1% of loans a month after year 1, so
+  banks hold ~18-29% of loans and pay out the rest.
 - **Pricing each loan** (Nathan: loans are judged on expected profit, risk and the founder's pay; banks price for the
   most expected profit with what they can actually lend; a short bank raises its rates; risk priced per borrower;
   refuse beyond the profit peak; no rule tied to how full the vault is). Chance of default a year = track record

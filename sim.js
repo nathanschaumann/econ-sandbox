@@ -233,7 +233,7 @@ function initRates() {
 // Day 0: the town's lending is split between two banks, each with its own savers, loans and equity.
 // Bank 2 has the same owners as bank 1 (same stakes). Loans alternate between them by size; savers go to whichever bank's
 // savings are furthest below what it needs to back its loans with an equal share of the vault. Each bank's equity is
-// CAP_TARGET of its loans (at least BANK_EQ0 of all money), paid in by its owners from their savings (then cash), so it
+// CAP_DAY0 of its loans (at least BANK_EQ0 of all money), paid in by its owners from their savings (then cash), so it
 // is their money in another form. Half the bank staff (rounded down) move to bank 2.
 function splitBanks() {
   const b1 = S.firms[BANK], b2 = S.firms[addFirm(newFirm(BANK, "Second Bank", params.mortRate, null, 0))];
@@ -896,7 +896,7 @@ const mortgagePay = (amt, ratePct) => { const r = ratePct / 100 / 12; return r =
      + company loans + what it has lent other banks overnight.
    All money = pocket cash + business cash + every bank's vault. Interbank loans (S.ibl: {from: lender, to: borrower, amt})
    move vault money between banks. S.rate is the lowest mortgage rate on offer (what the tooltips and charts call "the rate"). */
-const CAP_REQ = 0.08, CAP_TARGET = 0.12, CAP_HI = 0.2, CAP_DAY0 = 0.15, BANK_RETAIN = 0.5, BANK_EQ0 = 0.02, FAIL_DISC = 0.8, LIQ_DAYS = 30,
+const CAP_REQ = 0.08, CAP_DAY0 = 0.15, BANK_EQ0 = 0.02, FAIL_DISC = 0.8, LIQ_DAYS = 30,
   SAV_STEP = 0.25, SAV_SPREAD = 1.5, SAV_LOOK = 0.1, SAV_GAP = 0.5, IB_ASK = 0.5, BANK_ENTRY_SPREAD = 3.5, BANK_GAP = 365, BANK_ENTRY_RAT = 0.9;
 const bankList = () => S.firms.filter(f => !f.closed && f.g === BANK);
 const bankOf = c => S.firms[c.bk];
@@ -1172,7 +1172,7 @@ function bankRateDay(b, M) {
 // when another bank can take it over; the last bank left instead has its savers cover the gap (a bail-in).
 function bankLoss(b, amt, biz = 0) {                                   // biz: the part that was a business loan (kept out of the mortgage record)
   if (amt <= 0) return;
-  b.bx.loss += amt - biz;
+  b.bx.loss += amt - biz; S.bkLossMo = (S.bkLossMo || 0) + amt;
   const fromCash = Math.min(amt, Math.max(0, b.cash));
   b.cash -= fromCash; b.res += fromCash;
   b.eq -= amt - fromCash;
@@ -1227,9 +1227,9 @@ function interbankDay(books) {
 //    within SAV_SPREAD points of its own rate.
 //  - Savers (monthly): SAV_LOOK of them look around; one whose bank pays SAV_GAP points or more below the best moves there.
 //  - Liquidity: a bank that refused a withdrawal (empty vault) on LIQ_DAYS days in a row fails too.
-function savRateFor(b, books) {
+function savRateFor(b, books, cands, used0) {
   const rivals = bankList().filter(o => o !== b), D = books.get(b.id).D, look = 1 - Math.pow(1 - SAV_LOOK, 12);
-  const k = books.get(b.id), spare = Math.max(0, b.res - RESERVE * k.D), used = b.lam > 0 || b.ibOwe > 0 || b.ibShort > 0 ? 1 : k.L / Math.max(1, k.L + spare);
+  const k = books.get(b.id), spare = Math.max(0, b.res - RESERVE * k.D), used = used0 != null ? used0 : b.lam > 0 || b.ibOwe > 0 || b.ibShort > 0 ? 1 : k.L / Math.max(1, k.L + spare);
   const rivalShort = rivals.some(o => o.ibShort > 0 || o.ibOwe > 0 || o.lam > 0);
   const Vd = (1 - RESERVE) * Math.max(b.rate * used, rivalShort && S.ib ? S.ib.rate : 0);
   // Its own savers keep less in pocket when savings pay more (cashKeep): the pocket cash each would bank (or take out)
@@ -1238,7 +1238,7 @@ function savRateFor(b, books) {
   const mine = S.live.filter(c => c.bk === b.id && !c.trust).map(c => [c, essDay * (1 + depsOf(c)) + housingCost(c) / 30]);
   const pocket = t => mine.reduce((a, [c, dc]) => a + Math.max(-c.dep, Math.min(c.cash, 1.5 * (cashKeep(b.sav) - cashKeep(t)) * dc)), 0);
   let best = b.sav, bestP = -Infinity;
-  for (const t0 of [b.sav, b.sav + SAV_STEP, b.sav - SAV_STEP]) {
+  for (const t0 of cands || [b.sav, b.sav + SAV_STEP, b.sav - SAV_STEP]) {
     const t = Math.round(Math.max(0, Math.min(b.rate - SAV_SPREAD, t0)) * 100) / 100;
     const top = rivals.length ? Math.max(...rivals.map(o => o.sav)) : -Infinity;
     const inflow = t > top ? rivals.reduce((a, o) => a + (t - o.sav >= SAV_GAP ? books.get(o.id).D : 0), 0) * look : 0;
@@ -1248,6 +1248,18 @@ function savRateFor(b, books) {
   }
   return best;
 }
+// A new bank's savings rate: the same profit choice (savRateFor) over every rate from 0 to SAV_SPREAD below its mortgage
+// rate in SAV_STEP steps. It has no loans yet, so it counts on lending out the share of lendable money the town's other
+// banks lend (each counted as savRateFor counts its own: all of it while it turns borrowers away or borrows overnight).
+function newBankSav(b) {
+  const books = bookMap(); let u = 0, w = 0;
+  for (const o of bankList()) if (o !== b) {
+    const k = books.get(o.id), spare = Math.max(0, o.res - RESERVE * k.D), m = k.L + spare;
+    u += m * (o.lam > 0 || o.ibOwe > 0 || o.ibShort > 0 ? 1 : k.L / Math.max(1, m)); w += m;
+  }
+  const cands = []; for (let t = 0; t <= b.rate - SAV_SPREAD + 1e-9; t += SAV_STEP) cands.push(t);
+  return savRateFor(b, books, cands.length ? cands : [0], w > 0 ? u / w : 1);
+}
 function banksDay() {
   let books = bookMap();
   interbankDay(books);
@@ -1256,6 +1268,7 @@ function banksDay() {
   S.failQ.clear();
   if (S.day % 30 === 0) {
     books = bookMap();
+    bankLossMonth(books);
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
     for (const b of bankList()) bankRaise(b, books, essDay);
     books = bookMap();
@@ -1272,7 +1285,7 @@ function banksDay() {
   S.rate = Math.min(...bs.map(b => b.rate));
   S.savAvg = bs.reduce((a, b) => a + b.sav, 0) / bs.length;
 }
-// Raising equity (monthly): a bank whose equity is under CAP_TARGET of its loans (or under half BANK_EQ0 of all money, so
+// Raising equity (monthly): a bank whose equity is under the level it chooses (bankEqNeed) (or under half BANK_EQ0 of all money, so
 // it could lend) while lending pays (its rate above what its money costs) sells new shares at book value (equity and cash
 // per share, at least a cent) to the people with the most money to invest (investable; the retirement pool counts with
 // what it holds in savings beyond its cash target, as in trustTrade), each putting in up to half of it, until it reaches
@@ -1280,7 +1293,7 @@ function banksDay() {
 // equity in its vault, so all money still adds up. Without it a bank whose losses took its equity to zero could never
 // lend again (its income, and so its retained equity, come only from lending).
 function bankRaise(b, books, essDay) {
-  const k = books.get(b.id), target = Math.max(CAP_TARGET * k.L, BANK_EQ0 * S.total / 2);
+  const k = books.get(b.id), target = Math.max(bankEqNeed(b, k).need, BANK_EQ0 * S.total / 2);
   if (b.eq >= target || b.rate <= fundCost(b)) return 0;
   const p = Math.max(1, Math.floor((b.eq + b.cash) / b.shares));
   let need = target - b.eq, raised = 0;
@@ -1297,15 +1310,50 @@ function bankRaise(b, books, essDay) {
   if (raised > 0) { S.bankRaised = (S.bankRaised || 0) + raised; S.bankRaises = (S.bankRaises || 0) + 1; }
   return raised;
 }
-// Payday for a bank: before paying out, it keeps up to BANK_RETAIN of its cash as equity while equity is under CAP_TARGET
-// of its loans; above CAP_HI it releases a quarter of the excess (as far as its vault can spare). Returns nothing.
-function bankEquityPayday(b) {
-  const k = bookOf(b), want = CAP_TARGET * k.L - b.eq;
-  if (want > 0) { const x = Math.floor(Math.min(want, Math.max(0, b.cash) * BANK_RETAIN)); b.cash -= x; b.res += x; b.eq += x; }
-  else if (b.eq > CAP_HI * k.L + BANK_EQ0 * S.total) {
-    const x = Math.floor(Math.min((b.eq - CAP_HI * k.L - BANK_EQ0 * S.total) / 4, Math.max(0, b.res - RESERVE * k.D)));
+/* Bank equity is the bank's own profit choice (Nathan 2026-12-02, plan item 8; replaces the 12% target, keeping half of
+   payday cash below it and paying out a quarter of the excess above 20%). The law still requires equity of CAP_REQ of its
+   loans: below that it can't lend. A cent of equity sits in its vault as lendable money, so it earns the bank's rate on the
+   share of lendable money it lends out (all of it while it turns borrowers away or borrows overnight), less the town's
+   loan-loss rate; in the owners' hands it is worth their required yield (reqYield).
+   - If equity earns more than the owners' yield, the bank keeps all its profit (and pays out none).
+   - Otherwise it keeps a buffer above the legal minimum: losses over the next year (the town's banks' monthly record of
+     losses ÷ loans, S.bkLoss, as a yearly mean and spread) at the point where the chance of losses eating through the
+     buffer × the cost of a cent below the minimum (the lending it blocks: 1 ÷ CAP_REQ cents, each earning the bank's
+     margin over what its money costs) = what keeping the cent costs (owners' yield − what it earns). Above that level it
+     pays the excess out (as far as its vault can spare); below it, it keeps what it earns until it gets there. */
+function bankEqNeed(b, k) {
+  const r = S.bkLoss || { m: 0.001, v: 0.002 ** 2 }, mA = 12 * r.m, sdA = Math.sqrt(12 * r.v);
+  const spare = Math.max(0, b.res - RESERVE * k.D), used = b.lam > 0 || b.ibOwe > 0 || b.ibShort > 0 ? 1 : k.L / Math.max(1, k.L + spare);
+  const earn = b.rate * used / 100 - mA, own = reqYield(), hold = Math.max(1e-4, own - earn);
+  const short = Math.max(hold, ((b.rate - fundCost(b)) / 100 - mA) / CAP_REQ);
+  const buf = Math.max(0, mA + zUpper(Math.min(0.5, hold / short)) * sdA);
+  return { need: (CAP_REQ + buf) * k.L, all: earn > own, earn, own };
+}
+// The town's banks' loan losses, monthly, as a share of their loans: a running mean and variance (S.bkLoss).
+function bankLossMonth(books) {
+  let L = 0; for (const k of books.values()) L += k.L;
+  const x = (S.bkLossMo || 0) / Math.max(1, L); S.bkLossMo = 0;
+  if (!S.bkLoss) S.bkLoss = { m: 0.001, v: 0.002 ** 2, n: 0 };
+  const r = S.bkLoss, w = Math.max(1 / 36, 1 / (++r.n + 1));
+  r.m += w * (x - r.m); r.v += w * ((x - r.m) ** 2 - r.v);
+}
+// Payday for a bank, before wages: above the equity it chooses it releases the excess to its cash (paid out after wages);
+// a bank with no staff keeps what it chooses from its cash here (one with staff does after wages, bankKeep).
+function bankEquityPayday(b, staffed) {
+  const k = bookOf(b), e = bankEqNeed(b, k);
+  if (!e.all && b.eq > e.need) {
+    const x = Math.floor(Math.min(b.eq - e.need, Math.max(0, b.res - RESERVE * k.D)));
     if (x > 0) { b.res -= x; b.eq -= x; b.cash += x; }
-  }
+  } else if (!staffed) bankKeep(b, Math.max(0, b.cash), k, e);
+}
+// Of the profit a bank could pay out (amt), what it keeps as equity: all of it while equity earns more than the owners'
+// yield, else up to the level it chooses. Moves it from its cash to its vault; returns cents kept.
+function bankKeep(b, amt, k, e) {
+  if (!(amt > 0)) return 0;
+  e = e || bankEqNeed(b, k || bookOf(b));
+  const x = Math.floor(e.all ? amt : Math.min(amt, Math.max(0, e.need - b.eq)));
+  if (x > 0) { b.cash -= x; b.res += x; b.eq += x; }
+  return Math.max(0, x);
 }
 // A failed bank: another bank (the one with the most equity) takes over its savers, loans and overnight positions. It buys
 // the loans at FAIL_DISC of their balance, so the failed bank's savers lose whatever its vault, those loans at that price and
@@ -2972,14 +3020,14 @@ function foundBusiness(c, g, t) {
   f.owners = [{ ci: c.id - 1, shares: f.shares }]; c.hold.push({ f: fi, shares: f.shares });
   if (!payOut(c, t.own)) throw new Error("founder short");
   if (g === BANK) {
-    // A new bank: the founder's money is its equity, in its vault. It matches the cheapest mortgage rate and pays SAV_GAP
-    // more than the best savings rate in town (so savers move to it), within SAV_SPREAD of its mortgage rate; the founder banks there.
+    // A new bank: the founder's money is its equity, in its vault. It matches the cheapest mortgage rate and picks the
+    // savings rate that pays it best (newBankSav: winning savers from rivals vs paying them); the founder banks there.
     const bs = bankList().filter(b => b !== f);
     newBankState(f, Math.round(Math.max(RATE_MIN + RATE_STEP, Math.min(...bs.map(b => b.rate - (b.lam || 0)))) * 100) / 100, 0);   // the lowest rate in town before any price of scarce money (it has money to lend)
-    f.sav = Math.max(0, Math.min(f.rate - SAV_SPREAD, Math.max(...bs.map(b => b.sav)) + SAV_GAP));   // enough above the best for savers to move
     S.rate = Math.min(S.rate, f.rate);
     f.res += t.cost; f.eq += t.cost; S.startCosts += t.cost; S.bankStarts = (S.bankStarts || 0) + 1; S.lastBankStart = S.day;
     switchBank(c, f);
+    f.sav = newBankSav(f);                                            // its savings rate: the same profit choice as every bank's
   } else {
   if (t.loan > 0) {
     const bank = S.firms[t.bk];
@@ -3800,7 +3848,7 @@ function tick() {
     for (const f of S.firms) {
       if (f.closed) continue;
       if (f.g === BANK) {                                              // a bank first keeps some of its earnings as equity (staff or not);
-        bankEquityPayday(f);                                           // what it earned for pay and profit since last payday (a day, smoothed)
+        bankEquityPayday(f, S.cit.some(c => c.job === f.id));         // equity above what it chooses to keep goes back to its cash
         f.bkInc = (f.bkInc ?? Math.max(0, f.cash) / P.payday) * 0.75 + 0.25 * Math.max(0, f.cash - (f.cashAfter || 0)) / P.payday;
       }
       const staff = S.cit.filter(c => c.job === f.id);
@@ -3837,7 +3885,8 @@ function tick() {
       const free = liq() - f.fund - f.pre - f.mBud;
       flowSeen(f, free, wages);
       const div = Math.floor(Math.max(0, free - keepCash(f, wages) - bizRentOf(f) - (f.g === B ? conOwed(f) : 0)));   // (a builder's construction loans: not paid out while owed)
-      const inv = invest(f, div);                                      // capital comes out of profit (retained earnings)
+      const bk = f.g === BANK ? bankKeep(f, div) : 0;                  // a bank keeps the equity it chooses (bankEqNeed)
+      const inv = invest(f, div - bk) + bk;                            // capital comes out of profit (retained earnings)
       const pre = f.g === BANK ? 0 : prepayLoans(f, div - inv);
       payOwners(f, div - inv - pre); pay(div - inv - pre);
       f.freeAfter = liq() - f.fund - f.pre - f.mBud;

@@ -7,7 +7,7 @@
 5. DONE 2026-12-02 (land): Spending vs saving (CUSHION_DAYS, RET_CUSHION, DRAW, RICH_DAYS ~3184-3189): weigh buying today vs interest from saving and future needs.
 6. DONE 2026-12-02 (land): Home asking prices (ASK_START, ASK_CUT, 0.85 floor, 180-day give-up): weigh holding costs and interest vs chance of a better offer.
 7. DONE 2026-12-02 (land): Buy vs rent (BUY_VS_RENT, HOME_STOCKS 0.5): compare full cost of owning with renting.
-8. New-bank capital target CAP_TARGET 12% and BANK_RETAIN (keep legal 8% minimum); new banks' savings rate (SAV_GAP ~2512): use existing banks' profit choice.
+8. DONE 2026-12-02 (land): New-bank capital target CAP_TARGET 12% and BANK_RETAIN (keep legal 8% minimum); new banks' savings rate (SAV_GAP ~2512): use existing banks' profit choice.
 9. Hiring cap HIRE_CAP 3; undercut steps UC_*: business values each worker's output; job seeker weighs lower wage vs more time without work.
 10. Pay (HR_STEP/HR_MAX triggers): pay up to the value of one more worker; keep rule that losses don't cut pay directly.
 11. Stocks (INVEST_SHARE/BUY_SHARE 0.5, 1.3x take-profit, 95% rebalance): weigh expected return vs risk and cash needs.
