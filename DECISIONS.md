@@ -516,17 +516,17 @@ savers leaving never took it below its reserve; prepaid company loans return pri
 | Missed payrolls a year / layoffs a year | 436 / 235 | 392 / 211 | 276 / 392 |
 | Gini | 0.726 | 0.752 | 0.836 |
 
-Self-test 1280×800: 6 fail. `interbankBorrows`/`interbankRepaid` (as before: no bank has lent out most of its savings
+Self-test: 1280×800 (run before the column widening) 6 fail; 1680×1050 (after it) 5 fail, the same less `newColumnsClipped`. `interbankBorrows`/`interbankRepaid` (as before: no bank has lent out most of its savings
 on day ~60; a fixture that moved other banks' loans to it found too few loans that early, not kept).
 `estateSplitEqually` (Chrome only; the same steps pass in Node; not traced). `stockSoldDownByPrice`/`stockPriceRecovers`
 (the overstocked clothing shop took on a new worker while overstocked, likely an undercut swap counted as a hire, and
 hadn't cleared its stock in 200 days; not traced). `newColumnsClipped` (a business had issued 6.5M shares, ~180 issues
-of 5%; the two columns were widened, which should fix the check; the issuing is untraced). Now passing:
+of 5%; the two columns were widened, which fixed the check at 1680×1050; not rerun at 1280×800; the issuing is untraced). Now passing:
 `bankruptcySellsShares`, `rateFillsCrew`, `monopolyDrawsFundedEntrant`. The bank-failure fixture now pays out the
 failing bank's cash too (a failing bank's cash goes to its equity first).
 
 ## Open questions
-- **Self-test (2026-12-02, items 8-11): 6 checks fail at 1280×800** (see the items 8-11 table for which and why, as far as
+- **Self-test (2026-12-02, items 8-11): 5 checks fail at 1680×1050, 6 at 1280×800 before a column fix** (see the items 8-11 table for which and why, as far as
   known).
 - **Items 8-11 (2026-12-02):** real GDP per person fell (year 20 $9,990 vs $14,998), homelessness and company-loan
   defaults rose, inequality rose (Gini 0.84); bank failures fell to main's level. Suspects, untested: pay as an even split
