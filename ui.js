@@ -1308,7 +1308,8 @@ const tCit = new DataTable({
 
 /* ---- Homes table ---- */
 const STREETS = ["Oak", "Maple", "Pine", "Cedar", "Elm", "Birch", "Ash", "Willow", "Spruce", "Aspen", "Hickory", "Juniper"];
-const address = h => `${(h.x + 1) * 10 + 100} ${STREETS[h.y % STREETS.length]} St`;
+const address = h => `${(h.x + 1) * 10 + 100} ${STREETS[h.y % STREETS.length]} St` + (h.apt ? ` #${h.un}` : "");
+const bedTxt = b => b === 0 ? "Studio" : `${b} bed`;
 function houseStatus(h) {
   if (h.sale) return h.fore ? "Foreclosed, for sale" : h.ownerF >= 0 ? "New, for sale" : "For sale";
   if (h.occ < 0) return "Empty";
@@ -1320,12 +1321,14 @@ const tHome = new DataTable({
   defaultSort: { id: "id", dir: "asc" }, getRows: () => liveHouses(),
   columns: [
     { id: "id",     label: "#",              type: "num",  w: 40,  get: h => h.id + 1, tip: "Home number." },
-    { id: "addr",   label: "Address",        type: "text", w: 110, get: h => address(h), tip: "Where it sits on the map." },
+    { id: "addr",   label: "Address",        type: "text", w: 120, get: h => address(h), tip: "Where it sits on the map; an apartment adds its number in the building." },
+    { id: "type",   label: "Type",           type: "text", w: 84,  get: h => h.apt ? "Apartment" : "House", tip: "A house has its lot to itself. An apartment shares its lot with the other apartments in its building; each is sold, rented, repaired and mortgaged on its own, and anyone can own one." },
+    { id: "bldg",   label: "Building",       type: "num",  w: 80,  get: h => h.apt ? h.bldg : null, fmt: v => `Bldg ${v}`, tip: "Which apartment building it's in (blank for a house). Sort or filter by it to see the building's apartments together." },
     { id: "status", label: "Status",         type: "text", w: 120, get: h => houseStatus(h), tip: "For sale, rented, lived in by its owner, or empty." },
     { id: "owner",  label: "Owner",          type: "text", w: 120, get: h => ownerName(h), drill: h => h.ownerC >= 0 && (setTab("cit"), openDetail(h.ownerC + 1)), tip: "Who owns it. A builder owns a new home until it sells. Click to open the owner." },
     { id: "occ",    label: "Lives here",     type: "text", w: 90,  get: h => h.occ >= 0 ? S.cit[h.occ].name : null, drill: h => h.occ >= 0 && (setTab("cit"), openDetail(h.occ + 1)), tip: "Who lives in it. Blank if empty. Click to open them." },
     { id: "value",  label: "Value",          type: "num",  w: 84,  get: h => houseValue(h) / 100, fmt: v => fmtUSD(v, 0), tip: "Market value: what recent sales of comparable homes say it would sell for, allowing for its size, quality, location and condition." },
-    { id: "beds",   label: "Size",           type: "num",  w: 60,  get: h => h.bed, fmt: v => `${v} bed`, tip: "Bedrooms, 1 to 4. A household needs one for the adult who heads it, one for each other adult living there and one per two children. Bigger homes cost more to build and rent." },
+    { id: "beds",   label: "Size",           type: "num",  w: 60,  get: h => h.bed, fmt: v => bedTxt(v), tip: "Bedrooms, 1 to 4 (apartments can also be studios, which sleep one). A household needs one for the adult who heads it, one for each other adult living there and one per two children. Bigger homes cost more to build and rent." },
     { id: "qual",   label: "Quality",        type: "num",  w: 70,  get: h => h.q, fmt: v => QUAL_NAMES[v], tip: "Basic, Standard, Good or Luxury. Nicer homes cost more to build and rent,." },
     { id: "ask",    label: "Asking price",   type: "num",  w: 84,  get: h => h.sale ? h.sale.ask / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What the seller wants: the price that's worth most to them, weighing a higher price against waiting longer (how fast homes sell at each ask, their interest and upkeep). Re-chosen weekly." },
     { id: "rent",   label: "Rent per month", type: "num",  w: 76,  get: h => h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 100 : h.occ < 0 && h.ownerC >= 0 ? h.rentAsk / 100 : null, fmt: v => fmtUSD(v, 0), tip: "The tenant's rent, or the asking rent if it's empty. Blank if the owner lives there." },
@@ -1346,7 +1349,7 @@ const tHome = new DataTable({
 const cvMap = document.getElementById("cvMap");
 ui.mapLabel = ["value", "rent"].includes(lsGet("econ.mapLabel")) ? lsGet("econ.mapLabel") : "value";
 let mapGeom = [], mapRuins = 0;
-const MAP_COL = { sale: "#d92d5b", rent: "#2a78d6", own: "#3f4a5c", empty: "#b9c0cc", biz: "#8b5cc4" };
+const MAP_COL = { sale: "#d92d5b", rent: "#2a78d6", own: "#3f4a5c", empty: "#b9c0cc", biz: "#8b5cc4", apt: "#0f7f7e" };
 const lotAddr = lot => `${(lot % MAP_W + 1) * 10 + 100} ${STREETS[Math.floor(lot / MAP_W) % STREETS.length]} St`;
 function propStatus(P) {
   if (P.occ < 0) return P.sale ? "Empty, for lease or sale" : "Empty, for lease";
@@ -1386,7 +1389,9 @@ function drawMap() {
   const font = '600 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
   ctx.font = font; ctx.textAlign = "center";
   let shown = 0;
+  const aptB = new Map();                                                // apartment buildings, by lot
   for (const hs of liveHouses()) {
+    if (hs.apt) { if (!aptB.has(hs.lot)) aptB.set(hs.lot, []); aptB.get(hs.lot).push(hs); continue; }
     const cx = xOf(hs.x) + cw / 2, cy = hs.y * rowH + rowH / 2 - 4;
     const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
     const amount = ui.mapLabel === "rent"
@@ -1403,6 +1408,24 @@ function drawMap() {
     ctx.fillStyle = "#fff"; ctx.fillText(fitText(ctx, txt, tw - 4), cx, cy + 0.5);
     mapGeom.push({ id: hs.id, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
     shown++;
+  }
+  // Apartment buildings: a taller footprint (floors drawn as lines) and a teal tag with how many apartments and their
+  // average value (or rent); hover lists them.
+  let nApt = 0;
+  const unitAmt = hs => { const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
+    return ui.mapLabel === "rent" ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * rentF(hs)) : (hs.sale ? hs.sale.ask : houseValue(hs)); };
+  for (const [lot, us] of aptB) {
+    const lx = lot % MAP_W, ly = Math.floor(lot / MAP_W), cx = xOf(lx) + cw / 2, cy = ly * rowH + rowH / 2 - 4, hov = ui.mapHover === "a" + lot;
+    const fw = cw * 0.7, fh = rowH * 0.62, fl = Math.min(6, Math.ceil(us.length / 2));
+    ctx.fillStyle = "#b7d7d6"; ctx.fillRect(cx - fw / 2, cy - fh * 0.62, fw, fh);
+    ctx.strokeStyle = "#8fbcbb"; ctx.lineWidth = 1; for (let k = 1; k < fl; k++) { const yy = Math.round(cy - fh * 0.62 + fh * k / fl) + .5; ctx.beginPath(); ctx.moveTo(cx - fw / 2, yy); ctx.lineTo(cx + fw / 2, yy); ctx.stroke(); }
+    const txt = `${us.length}× ${kUSD(us.reduce((a, x) => a + unitAmt(x), 0) / us.length)}`, tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
+    ctx.fillStyle = hov ? "#111827" : MAP_COL.apt;
+    ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 3); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 4, cy + th / 2 - 1); ctx.lineTo(cx + 4, cy + th / 2 - 1); ctx.lineTo(cx, cy + th / 2 + 4); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillText(fitText(ctx, txt, tw - 4), cx, cy + 0.5);
+    mapGeom.push({ id: "a" + lot, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
+    nApt += us.length;
   }
   // Business buildings: a square tag, purple when in use, outlined when empty; the footprint grows with the building.
   let nBiz = 0, nLeased = 0, nEmpty = 0;
@@ -1427,15 +1450,21 @@ function drawMap() {
   ctx.textBaseline = "alphabetic";
   const forSale = liveHouses().filter(x => x.sale).length;
   const nFirms = openFirms().filter(f => f.g !== BANK && hasSpace(f)).length;
-  document.getElementById("mapCount").textContent = `${shown} homes · ${forSale} for sale · ${nFirms} ${nFirms === 1 ? "business" : "businesses"} on ${nBiz} ${nBiz === 1 ? "lot" : "lots"} (${nLeased} leased) · ${nEmpty} empty business ${nEmpty === 1 ? "space" : "spaces"}` + (mapRuins ? ` · ${mapRuins} ruined ${mapRuins === 1 ? "lot" : "lots"}` : "");
-  ui.mapDrawn = { homes: shown, biz: nBiz, empty: nEmpty };
+  document.getElementById("mapCount").textContent = `${shown} ${shown === 1 ? "house" : "houses"}` + (aptB.size ? ` · ${nApt} apartments in ${aptB.size} ${aptB.size === 1 ? "building" : "buildings"}` : "") + ` · ${forSale} for sale · ${nFirms} ${nFirms === 1 ? "business" : "businesses"} on ${nBiz} ${nBiz === 1 ? "lot" : "lots"} (${nLeased} leased) · ${nEmpty} empty business ${nEmpty === 1 ? "space" : "spaces"}` + (mapRuins ? ` · ${mapRuins} ruined ${mapRuins === 1 ? "lot" : "lots"}` : "");
+  ui.mapDrawn = { homes: shown + nApt, houses: shown, apts: nApt, aptBldgs: aptB.size, biz: nBiz, empty: nEmpty };
   disUI();
 }
 cvMap.addEventListener("mousemove", e => {
   const r = cvMap.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   const hit = mapGeom.find(g => mx >= g.x0 && mx < g.x1 && my >= g.y0 && my < g.y1);
   ui.mapHover = hit ? hit.id : null;
-  if (hit && typeof hit.id === "string") {
+  if (hit && typeof hit.id === "string" && hit.id[0] === "a") {
+    const lot = +hit.id.slice(1), us = liveHouses().filter(x => x.apt && x.lot === lot).sort((a, b) => a.un - b.un);
+    const rows = us.map(x => { const r = x.occ >= 0 && x.occ !== x.ownerC ? ` · rent ${fmtC(x.rent, 0)}/mo` : x.occ < 0 && x.ownerC >= 0 ? ` · asking rent ${fmtC(x.rentAsk, 0)}/mo` : "";
+      return `#${x.un} · ${bedTxt(x.bed)} ${QUAL_NAMES[x.q]} · ${esc(houseStatus(x))} · ${fmtC(x.sale ? x.sale.ask : houseValue(x), 0)}${r} · ${esc(ownerName(x) || DASH)} · cond ${Math.round(x.cond)}`; });
+    showChartTip(`<b>${esc(lotAddr(lot))}</b> · apartment building ${us[0] ? us[0].bldg : ""}, ${us.length} ${us.length === 1 ? "apartment" : "apartments"}<br>${rows.join("<br>")}`, e.clientX, e.clientY);
+    cvMap.style.cursor = "";
+  } else if (hit && typeof hit.id === "string") {
     const i = +hit.id.slice(1), P = S.lots[i].biz, f = P.occ >= 0 ? S.firms[P.occ] : null;
     const rentTxt = P.occ < 0 ? `Asking rent ${fmtC(P.rentAsk, 0)}/mo` : P.of === P.occ ? `Market rent ${fmtC(bizRentMkt(i), 0)}/mo (it pays none)` : `Rent ${fmtC(P.rent, 0)}/mo${P.owed > 0 ? ` · behind ${fmtC(P.owed, 0)}` : ""}`;
     showChartTip(`<b>${esc(lotAddr(i))}</b> · ${f ? esc(f.name) + " (" + esc(IND[f.g].ind) + ")" : "empty business building"}<br>${esc(propStatus(P))}${P.occ < 0 ? ` · owner ${esc(propOwnerName(P) || DASH)}` : ""}<br>Value ${fmtC(propVal(i), 0)}${P.sale ? ` · asking ${fmtC(P.sale.ask, 0)}` : ""}<br>Building ${P.u.toFixed(1)} homes' worth of space<br>${rentTxt}`, e.clientX, e.clientY);
@@ -1443,13 +1472,14 @@ cvMap.addEventListener("mousemove", e => {
   } else if (hit) {
     const h = S.houses[hit.id];
     const rentTxt = h.occ >= 0 && h.occ !== h.ownerC ? `Rent ${fmtC(h.rent, 0)}/mo` : h.occ < 0 && h.ownerC >= 0 ? `Asking rent ${fmtC(h.rentAsk, 0)}/mo` : "";
-    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}<br>${h.bed} bedroom${h.bed > 1 ? "s" : ""} · ${QUAL_NAMES[h.q]}${rentTxt ? "<br>" + rentTxt : ""}${h.owed > 0 ? `<br>Behind on rent: ${fmtC(h.owed, 0)}` : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(address(h))}</b> · ${esc(houseStatus(h))}<br>Value ${fmtC(houseValue(h), 0)}${h.sale ? ` · asking ${fmtC(h.sale.ask, 0)}` : ""}<br>${h.bed ? `${h.bed} bedroom${h.bed > 1 ? "s" : ""}` : "Studio"} · ${QUAL_NAMES[h.q]}${rentTxt ? "<br>" + rentTxt : ""}${h.owed > 0 ? `<br>Behind on rent: ${fmtC(h.owed, 0)}` : ""}<br>Owner ${esc(ownerName(h) || DASH)}${h.occ >= 0 && h.occ !== h.ownerC ? ` · lives here ${esc(S.cit[h.occ].name)}` : ""}<br>Condition ${Math.round(h.cond)}${h.loan != null ? ` · mortgage left ${fmtC(S.loans[h.loan].bal, 0)}` : ""}${h.lastSale != null ? `<br>Last sold ${fmtC(h.lastSale, 0)} on day ${h.lastSaleDay}` : ""}`, e.clientX, e.clientY);
     cvMap.style.cursor = "pointer";
   } else { hideChartTip(); cvMap.style.cursor = ""; }
   drawMap();
 });
 cvMap.addEventListener("mouseleave", () => { ui.mapHover = null; hideChartTip(); drawMap(); });
 cvMap.addEventListener("click", () => { if (ui.mapHover == null) return;
+  if (typeof ui.mapHover === "string" && ui.mapHover[0] === "a") return;
   if (typeof ui.mapHover === "string") { const P = S.lots[+ui.mapHover.slice(1)].biz; if (P && P.occ >= 0) { hideChartTip(); showWorkersOf(P.occ); } return; }
   const h = S.houses[ui.mapHover]; const ci = h.occ >= 0 ? h.occ : h.ownerC; if (ci >= 0) { hideChartTip(); setTab("cit"); openDetail(ci + 1); } });
 {

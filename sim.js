@@ -86,7 +86,7 @@ const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
   RESERVE = 0.1, DTI = 0.35, INVEST_YIELD = 0.07, LIST_VACANT_DAYS = 60, MOVE_DAYS = 7,
-  PERMIT_DAYS = 365,   // "Building permits" caps the homes builders put up for sale in any PERMIT_DAYS
+  PERMIT_DAYS = 365,   // "Building permits" caps the buildings (a house, or an apartment building) builders put up for sale in any PERMIT_DAYS
   GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, FORE_COST = 0.08;   // debt collection, bankruptcy
 // Home values and lots (see "Home values, empty lots and builders" below, and DECISIONS "Housing and land"). Nathan
 // (2026-12-02): no land estimate anywhere. A home is valued as a whole from recent comparable sales; an empty lot by supply
@@ -100,9 +100,15 @@ const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30
 // with COMP_RIDGE sales' worth of pull toward COMP0, the usual adjustments (a thin market can't swing them; years of sales
 // can). Empty lots: LOT_BID_W = weight of the builders' bid beside recent empty-lot sales. Business property: BIZ_Q_W =
 // weight of "replacement cost" beside recent sales. BUILD_T: days from starting a home to selling it.
-const BED_UNITS = [0.7, 1, 1.3, 1.65], QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_NAMES = ["Basic", "Standard", "Good", "Luxury"],
+// Apartments (Nathan, 2026-12-03): a builder may put several apartments on one lot instead of one house; each apartment is
+// its own home (sold, let, repaired and mortgaged on its own) sharing the lot with its siblings. Bedrooms 0 = a studio
+// (apartments only). An apartment takes the builder output of a house its size × aptF(n) for a building of n: shared
+// roof, walls and foundation save APT_SAVE, each further apartment adds APT_STEP (stairs, corridors, fire separation, a
+// stronger frame and lifts as it rises). APT0: the comparables' prior on an apartment's price against a house of the same
+// size and quality (no yard or own walls); sales refit it. APT_MAX: the most apartments a builder considers on one lot.
+const BED_UNITS = [0.5, 0.7, 1, 1.3, 1.65], APT_MAX = 30, APT_SAVE = 0.1, APT_STEP = 0.02, APT0 = -0.15, QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_NAMES = ["Basic", "Standard", "Good", "Luxury"],
   BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, LOC_K = 1.4, LOC_NB = 0.35,
-  COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
+  COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6, APT0], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
 const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
@@ -872,10 +878,14 @@ function initLots(seed) {
    Day 0: the opening prices (P0 × the old condition curve) count as the town's first sales.
    Empty lots: builders bid what a new home there would sell for less its full cost (lotBid); recent empty-lot sales
    (S.lotComps) and the bid value an empty lot (lotValue). Nothing values the ground under a standing home. */
-const homeUnits = h => BED_UNITS[h.bed - 1] * QUAL_UNITS[h.q];          // builder output it takes (a standard 2-bedroom = 1)
+const homeUnits = h => BED_UNITS[h.bed] * QUAL_UNITS[h.q];              // its size × quality (a standard 2-bedroom = 1): what comparables adjust for
+const aptF = n => n > 1 ? 1 - APT_SAVE + APT_STEP * (n - 1) : 1;      // builder output an apartment takes in a building of n, vs a house its size
+const buildU = h => homeUnits(h) * (h.apt ? aptF(h.nU) : 1);           // builder output it took
+const isApt = h => h.apt ? 1 : 0;
+const fitB = h => Math.max(1, h.bed);                                   // a studio sleeps one, like a 1-bedroom
 const wearOf = c => 1 - Math.max(0, Math.min(100, c)) / 100;           // 0 new … 1 worn out
-const homeFactor = (u, w, x) => { const t = S.mkt.th; return Math.exp(t[1] * Math.log(u) + t[2] * Math.log(w) - t[3] * x); };
-const valueAt = (h, cond) => S.mkt.price * homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(cond));   // cents
+const homeFactor = (u, w, x, a = 0) => { const t = S.mkt.th; return Math.exp(t[1] * Math.log(u) + t[2] * Math.log(w) - t[3] * x + t[4] * a); };
+const valueAt = (h, cond) => S.mkt.price * homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(cond), isApt(h));   // cents
 const houseValue = h => valueAt(h, h.cond);
 const rentF = h => houseValue(h) / S.mkt.price;                        // rent scales with value: vs a new standard home on a lot of average location
 const lotsVal = c => { let v = 0; S.lots.forEach((L, i) => { if (L.own === c.id - 1) v += lotValue(i); }); return v; };   // empty lots they hold
@@ -883,33 +893,35 @@ const condF = h => 0.5 + 0.5 * h.cond / 100;                           // the ol
 function initComps(P0) {
   const m = S.mkt, hs = S.houses;
   m.th = [0, ...COMP0]; m.sig = COMP_SIG0; m.risk = COMP_SIG0; m.price = 1;
-  const f = hs.reduce((a, h) => a + homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(h.cond)), 0), target = hs.reduce((a, h) => a + P0 * condF(h), 0);
+  const f = hs.reduce((a, h) => a + homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(h.cond), isApt(h)), 0), target = hs.reduce((a, h) => a + P0 * condF(h), 0);
   m.th[0] = Math.log(target / f / yrRent()); m.price = Math.round(yrRent() * Math.exp(m.th[0]));
   S.comps = hs.map(h => compRow(h, houseValue(h))); S.lotComps = []; S.bizComps = []; m.bq = 1;
-  S.bplanU = 1; lotValues();
+  lotValues();
 }
 const yrRent = () => 12 * Math.max(1, S.mkt.rent);
-const compPred = h => S.mkt.th[0] + S.mkt.th[1] * Math.log(homeUnits(h)) + S.mkt.th[2] * Math.log(S.lots[h.lot].w) - S.mkt.th[3] * wearOf(h.cond);
-const compRow = (h, price) => ({ day: S.day, z: Math.log(price / yrRent()) - S.mkt.th[0], lu: Math.log(homeUnits(h)), lw: Math.log(S.lots[h.lot].w), x: wearOf(h.cond) });
+const compPred = h => S.mkt.th[0] + S.mkt.th[1] * Math.log(homeUnits(h)) + S.mkt.th[2] * Math.log(S.lots[h.lot].w) - S.mkt.th[3] * wearOf(h.cond) + S.mkt.th[4] * isApt(h);
+const compRow = (h, price) => ({ day: S.day, z: Math.log(price / yrRent()) - S.mkt.th[0], lu: Math.log(homeUnits(h)), lw: Math.log(S.lots[h.lot].w), x: wearOf(h.cond), a: isApt(h) });
 function compSale(h, price) {                                           // an arm's-length sale: moves the level and the spread
   const m = S.mkt, r = Math.log(price / yrRent()) - compPred(h);
   S.comps.push(compRow(h, price)); m.th[0] += COMP_GAIN * r; m.sig = Math.sqrt(m.sig * m.sig + COMP_GAIN * (r * r - m.sig * m.sig));
   m.price = Math.round(yrRent() * Math.exp(m.th[0]));
 }
 // Daily: refit the size, location and condition adjustments on recent sales (their price vs the level when they sold):
-// the 4×4 normal equations (a free constant plus the three) with the ridge pulls toward COMP0 (COMP_RIDGE).
+// the 5×5 normal equations (a free constant plus the size, location, condition and apartment-vs-house terms) with the ridge
+// pulls toward COMP0 (COMP_RIDGE).
 function compDay() {
-  const m = S.mkt, C = S.comps, R = COMP_RIDGE;
+  const m = S.mkt, C = S.comps, R = COMP_RIDGE, N = 5;
   while (C.length && C[0].day < S.day - COMP_DAYS) C.shift();
-  const A = [0, 1, 2, 3].map(i => [0, 1, 2, 3].map(j => i === j ? R[i] : 0)), b = [0, ...COMP0].map((v, i) => R[i] * v);
-  for (const s of C) { const w = Math.exp(-(S.day - s.day) / COMP_TAU), x = [1, s.lu, s.lw, -s.x]; for (let i = 0; i < 4; i++) { b[i] += w * x[i] * s.z; for (let j = 0; j < 4; j++) A[i][j] += w * x[i] * x[j]; } }
-  for (let c = 0; c < 4; c++) {                                          // Gaussian elimination (the ridge keeps A well conditioned)
-    let p = c; for (let r = c + 1; r < 4; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+  if (m.th.length < N) m.th.push(APT0);
+  const A = [0, 1, 2, 3, 4].map(i => [0, 1, 2, 3, 4].map(j => i === j ? R[i] : 0)), b = [0, ...COMP0].map((v, i) => R[i] * v);
+  for (const s of C) { const w = Math.exp(-(S.day - s.day) / COMP_TAU), x = [1, s.lu, s.lw, -s.x, s.a || 0]; for (let i = 0; i < N; i++) { b[i] += w * x[i] * s.z; for (let j = 0; j < N; j++) A[i][j] += w * x[i] * x[j]; } }
+  for (let c = 0; c < N; c++) {                                          // Gaussian elimination (the ridge keeps A well conditioned)
+    let p = c; for (let r = c + 1; r < N; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
     [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
-    for (let r = c + 1; r < 4; r++) { const k = A[r][c] / A[c][c]; for (let j = c; j < 4; j++) A[r][j] -= k * A[c][j]; b[r] -= k * b[c]; }
+    for (let r = c + 1; r < N; r++) { const k = A[r][c] / A[c][c]; for (let j = c; j < N; j++) A[r][j] -= k * A[c][j]; b[r] -= k * b[c]; }
   }
-  const th = [0, 0, 0, 0]; for (let r = 3; r >= 0; r--) { let v = b[r]; for (let j = r + 1; j < 4; j++) v -= A[r][j] * th[j]; th[r] = v / A[r][r]; }
-  if (th.every(Number.isFinite)) for (let i = 1; i < 4; i++) m.th[i] = th[i];
+  const th = [0, 0, 0, 0, 0]; for (let r = N - 1; r >= 0; r--) { let v = b[r]; for (let j = r + 1; j < N; j++) v -= A[r][j] * th[j]; th[r] = v / A[r][r]; }
+  if (th.every(Number.isFinite)) for (let i = 1; i < N; i++) m.th[i] = th[i];
   m.price = Math.round(yrRent() * Math.exp(m.th[0]));
   // Price risk for builders: how far home prices have fallen over a building period (BUILD_T days) lately — the root mean
   // square of the falls over every such span in the last COMP_DAYS (rises count as no fall). Too little history: COMP_SIG0.
@@ -931,18 +943,63 @@ function compDay() {
 const NEW_SALE_DAYS = 730;
 const newSaleRate = () => { const a = S.newSales || (S.newSales = []); while (a.length && a[0] <= S.day - NEW_SALE_DAYS) a.shift(); return (a.length + 1) / NEW_SALE_DAYS; };   // new homes sold a day
 const unsoldNew = () => { let n = 0; for (const h of S.houses) if (!h.gone && h.ownerF >= 0 && h.sale) n++; return n; };
-const newHomePrice = (i, u) => S.mkt.price * homeFactor(u, S.lots[i].w, 0);
+const newHomePrice = (i, u, a = 0) => S.mkt.price * homeFactor(u, S.lots[i].w, 0, a);
 const buildRate = () => (S.rate != null ? bizRate(B) : params.mortRate) / 100 + REQ_PREMIUM;
 const buildK = (ahead = unsoldNew() + 1) => buildRate() * (BUILD_T + Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate()) / 365;
 const buildMargin = (i, u, lotCost, cu = S.bcu, K = buildK()) => newHomePrice(i, u) * (1 - S.mkt.risk) - (cu * u + lotCost) * (1 + K);
-const lotBid = (i, u, cu = S.bcu, K = buildK()) => newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u;   // the lot price at which building just pays
+// The lot price at which building just pays: for a house of u units, or (u null) for the most profitable building there.
+const lotBid = (i, u = null, cu = S.bcu, K = buildK()) => u != null ? newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u : bestDesign(i, cu)?.p ?? -Infinity;
+/* What to build (Nathan, 2026-12-03: builders maximize profit; no rule matching the town's bedroom shortage or incomes).
+   On a lot, a builder weighs every design: a house of 1-4 bedrooms or a building of 2..APT_MAX apartments of 0-4 bedrooms
+   (0: a studio), each in any of the four qualities. Its profit today: every home's expected price (what comparable sales
+   say a new one like it on that lot sells for, apartments vs houses included, less price risk), each discounted for the
+   wait until it sells (its place in line: the new homes ahead of it, then its siblings, at the rate new homes have sold:
+   buildK), less the building at the builder's own crew cost (cu a unit of output) and what it paid for the lot. It builds
+   the design that earns the most. designSums: the discount factors summed over a building's homes, A[n] = Σ 1/(1+K_j). */
+const DESIGNS = []; for (let a = 0; a <= 1; a++) for (let bed = a ? 0 : 1; bed <= 4; bed++) for (let q = 0; q < 4; q++) DESIGNS.push({ apt: a, bed, q, s: BED_UNITS[bed] * QUAL_UNITS[q] });
+function designSums(ahead) {
+  const r = buildRate(), sr = newSaleRate(), wb = S.wantedB || 0, A = [0];
+  for (let j = 1; j <= APT_MAX; j++) A.push(A[j - 1] + 1 / (1 + r * (BUILD_T + Math.max(0, ahead + j - wb) / sr) / 365));
+  return A;
+}
+// The most profitable design on lot i: { apt, bed, q, n homes, U builder output, p profit (cents, today), V a home's price
+// after risk }. null: no builder (cu infinite). maxU: built output it must fit in (a builder placing what it has built).
+function bestDesign(i, cu = S.bcu, ahead = unsoldNew(), lotCost = 0, A = designSums(ahead), maxU = Infinity) {
+  if (!(cu < Infinity)) return null;
+  const m = S.mkt, wf = Math.pow(S.lots[i].w, m.th[2]) * (1 - m.risk); let bp = -Infinity, bd = null, bn = 0, bV = 0;
+  for (const d of DESIGNS) {
+    const V = m.price * Math.exp(m.th[1] * Math.log(d.s) + m.th[4] * d.apt) * wf, n1 = d.apt ? 2 : 1, n2 = d.apt ? APT_MAX : 1;
+    for (let n = n1; n <= n2; n++) {
+      const U = n * d.s * aptF(n); if (U > maxU) break;
+      const p = V * A[n] - cu * U - lotCost; if (p > bp) { bp = p; bd = d; bn = n; bV = V; }
+    }
+  }
+  return bd ? { apt: bd.apt, bed: bd.bed, q: bd.q, n: bn, U: bn * bd.s * aptF(bn), p: bp, V: bV } : null;
+}
+// Lots free to build on: no home, business, owner, rebuild order or apartment owners' claim; not in skip.
+function freeLots(skip = null) { const used = new Set(liveHouses().map(h => h.lot)), a = []; S.lots.forEach((L, i) => { if (!used.has(i) && !L.biz && L.own < 0 && !L.ord && !L.held && !(skip && skip.has(i))) a.push(i); }); return a; }
+// Where and what a builder (crew cost cu a unit) builds next, with `ahead` new homes before it in line: a lot builders paid
+// for first, where building pays (so the money comes back), the most profitable of them; else the best of the rest. On lots
+// builders never paid for every design's profit rises with the location weight (comparables: location^γ), so only the
+// best-located one (the worst if γ < 0) needs weighing. null: nowhere pays.
+function bestSite(cu, ahead, skip = null, free = freeLots(skip), maxU = Infinity, floor = 0) {
+  const A = designSums(ahead), g = S.mkt.th[2]; let top = -1, best = null;
+  for (const i of free) {
+    if (skip && skip.has(i)) continue;
+    const L = S.lots[i];
+    if (L.paid > 0) { const d = bestDesign(i, cu, ahead, L.paid, A, maxU); if (d && d.p >= floor && (!best || d.p > best.p)) { best = d; best.lot = i; } }
+    else if (top < 0 || (g >= 0 ? L.w > S.lots[top].w : L.w < S.lots[top].w)) top = i;
+  }
+  if (!best && top >= 0) { const d = bestDesign(top, cu, ahead, 0, A, maxU); if (d && d.p >= floor) { best = d; best.lot = top; } }
+  return best;
+}
 // Empty lots, daily (S.lotV, cents): recent empty-lot sales (as multiples of a year's market rent, adjusted for location like homes) set the
 // going price, weighed with the builders' bid for the lot (none below zero) at LOT_BID_W sales' worth; no sales yet: the bid.
 function lotValues() {
-  const m = S.mkt, LC = S.lotComps, u = S.bplanU || 1;
+  const m = S.mkt, LC = S.lotComps, A = isFinite(S.bcu) ? designSums(unsoldNew()) : null;
   while (LC.length && LC[0].day < S.day - COMP_DAYS) LC.shift();
   let W = 0, Y = 0; for (const s of LC) { const w = Math.exp(-(S.day - s.day) / COMP_TAU); W += w; Y += w * s.p / Math.pow(s.w, m.th[2]); }
-  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, lotBid(i, u)); return W > 0 ? (W * yrRent() * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
+  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, A ? bestDesign(i, S.bcu, 0, 0, A)?.p ?? 0 : 0); return W > 0 ? (W * yrRent() * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
 }
 const lotValue = i => S.lotV[i];
 function lotSale(i, price) { S.lotComps.push({ day: S.day, p: Math.max(0, price) / yrRent(), w: S.lots[i].w }); S.lotSales++; }
@@ -954,7 +1011,6 @@ function valueDay() {
   for (const f of bs) if (f.bp == null) { const v = S.day > 0 ? entryView(B) : null; f.bpc = v ? v.entP(m.bld / 100) * 100 : m.bld; f.bp = Math.round(f.bpc); }   // a newcomer quotes its most-profit price (entryView)
   if (bs.length) { m.bld = Math.min(...bs.map(f => f.bp)); S.bcu = Math.min(...bs.map(f => margCost(f))); } else S.bcu = Infinity;
   compDay();
-  const p = planHome(); S.bplanU = BED_UNITS[p.bed - 1] * QUAL_UNITS[p.q];
   lotValues();
 }
 // Bedrooms a household needs: one for the head, one for each other adult living with them, one per two children.
@@ -965,36 +1021,45 @@ function bedsNeeded(c) {
 }
 // Choosing a home. Renting: the cheapest empty home with enough bedrooms they can pay for, else the cheapest they can.
 // Buying to live in: homes with enough bedrooms first, then empty ones, then the best deal (asking price ÷ value).
-const rentalFor = (vac, max, nb) => vac.find(h => h.occ < 0 && h.rentAsk <= max && h.bed >= nb) || vac.find(h => h.occ < 0 && h.rentAsk <= max);
-const buyOrder = (listings, nb) => listings.slice().sort((a, b) => (a.bed < nb) - (b.bed < nb) || (a.occ >= 0) - (b.occ >= 0) || a.sale.ask / houseValue(a) - b.sale.ask / houseValue(b) || a.sale.ask - b.sale.ask);
+const rentalFor = (vac, max, nb) => vac.find(h => h.occ < 0 && h.rentAsk <= max && fitB(h) >= nb) || vac.find(h => h.occ < 0 && h.rentAsk <= max);
+const buyOrder = (listings, nb) => listings.slice().sort((a, b) => (fitB(a) < nb) - (fitB(b) < nb) || (a.occ >= 0) - (b.occ >= 0) || a.sale.ask / houseValue(a) - b.sale.ask / houseValue(b) || a.sale.ask - b.sale.ask);
 // Permits: homes put up for sale on any lot count (an owner rebuilding their own destroyed home doesn't).
 const permitsUsed = () => { while (S.permitLog.length && S.permitLog[0] <= S.day - PERMIT_DAYS) S.permitLog.shift(); return S.permitLog.length; };
 const permitOk = () => !(params.permits > 0) || permitsUsed() < params.permits;
-// What builders put up next: the size the town is shortest of (households needing it vs homes that size), and the quality
-// shortest vs incomes (bottom 25% of household heads by income → basic, next 40% standard, next 25% good, top 10% luxury).
-function planHome() {
-  const heads = S.live.filter(c => !isMinor(c) && c.with < 0), hs = liveHouses();
-  const nd = [0, 0, 0, 0], sp = [0, 0, 0, 0], qd = [0, 0, 0, 0], qs = [0, 0, 0, 0];
-  for (const c of heads) nd[(S.bedN ? S.bedN[c.id - 1] : bedsNeeded(c)) - 1]++;
-  for (const h of hs) { sp[h.bed - 1]++; qs[h.q]++; }
-  const inc = heads.map(c => c.inc).sort((a, b) => a - b), cut = [0.25, 0.65, 0.9].map(u => inc[Math.floor(u * inc.length)] ?? 0);
-  for (const c of heads) qd[c.inc < cut[0] ? 0 : c.inc < cut[1] ? 1 : c.inc < cut[2] ? 2 : 3]++;
-  const best = (d, s) => { const D = d.reduce((a, b) => a + b, 0) || 1, T = s.reduce((a, b) => a + b, 0) || 1; let k = 0, g = -Infinity; d.forEach((x, j) => { const v = x / D - s[j] / T; if (v > g + 1e-12) { g = v; k = j; } }); return k; };
-  return { bed: best(nd, sp) + 1, q: best(qd, qs) };
-}
 // The empty lot a builder (crew cost cu a unit) builds a new home of u units on next: one where it pays (buildMargin ≥ 0,
 // counting what they paid for the lot; K: carrying it until sold), lots they paid for first (so the money comes back), then
 // where it pays most. skip: lots already in another plan. -1: nowhere pays.
 function freeLot(u, cu = S.bcu, K = buildK(), skip = null) {
   const used = new Set(liveHouses().map(h => h.lot)); let best = -1, bk = -Infinity;
-  S.lots.forEach((L, i) => { if (used.has(i) || L.biz || L.own >= 0 || L.ord || (skip && skip.has(i))) return; const mg = buildMargin(i, u, L.paid, cu, K); if (mg < 0) return; const k = (L.paid > 0 ? 1e15 : 0) + mg; if (k > bk) { bk = k; best = i; } });
+  S.lots.forEach((L, i) => { if (used.has(i) || L.biz || L.own >= 0 || L.ord || L.held || (skip && skip.has(i))) return; const mg = buildMargin(i, u, L.paid, cu, K); if (mg < 0) return; const k = (L.paid > 0 ? 1e15 : 0) + mg; if (k > bk) { bk = k; best = i; } });
   return best;
 }
 // A home is gone (worn out, fire, storm, quake): the lot stays with its owner. A citizen owner gets to decide (lotDecide);
 // a builder's unsold home leaves the lot as builders' land.
 function lotHandover(h) {
   const L = S.lots[h.lot]; L.ord = false;
+  if (h.apt) {                                                         // an apartment: its owner keeps a share of the lot (one per apartment)
+    (L.held || (L.held = [])).push(h.ownerC >= 0 && !S.cit[h.ownerC].dead ? h.ownerC : -1);
+    if (!liveHouses().some(x => x.lot === h.lot)) { L.own = -1; aptLotSell(h.lot); }   // the last one gone: the lot is sold
+    return;
+  }
   if (h.ownerC >= 0 && !S.cit[h.ownerC].dead) { L.own = h.ownerC; L.bed = h.bed; L.q = h.q; L.since = S.day; } else L.own = -1;
+}
+// The lot of an apartment building whose apartments are all gone: sold to the builder with the most cash to spare at the
+// builders' bid, the price split evenly over the apartments, each share to that apartment's owner when it went (a builder's
+// unsold one, or an owner who died without heirs: the builders' land, unpaid). No builder bids above zero, or none can
+// pay: the owners hold it and it's tried again daily.
+function aptLotSell(lot) {
+  const L = S.lots[lot], sh = L.held, bs = openFirms(B); if (!sh || !sh.length) { L.held = null; return; }
+  const price = Math.round(lotBid(lot)), k = sh.length, part = Math.floor(Math.max(0, price) / k), pay = part * sh.filter(ci => ci >= 0).length;
+  if (pay > 0) {
+    if (!bs.length) return;
+    const f = bs.slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
+    if (fLiq(f) - f.pre < pay) return;
+    fPay(f, pay); for (const ci of sh) if (ci >= 0) { const c = S.cit[ci]; c.cash += part; if (owes(c) > 0) collect(c, part); }
+    L.paid += pay;
+  } else if (!(price > 0)) return;
+  lotSale(lot, price); L.held = null; L.own = -1;
 }
 // An owner holding an empty lot rebuilds if they can pay for the same home from cash and savings and still keep a month
 // of costs (and owe nothing): they pay the builder up front and it's built for them, no permit needed. Otherwise they sell
@@ -1003,13 +1068,13 @@ function lotHandover(h) {
 function lotDecide(lot, essDay) {
   const L = S.lots[lot], c = S.cit[L.own], bs = openFirms(B);
   if (L.ord || L.own < 0 || !bs.length) return;
-  const u = BED_UNITS[L.bed - 1] * QUAL_UNITS[L.q], bf = buildingSeller(), cost = Math.round(bQuote(bf) * u);   // the cheapest builder's quote
+  const u = BED_UNITS[L.bed] * QUAL_UNITS[L.q], bf = buildingSeller(), cost = Math.round(bQuote(bf) * u);   // the cheapest builder's quote
   const spare = c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay * (1 + depsOf(c));
   if (owes(c) <= 0 && spare >= cost) {
     if (payOut(c, cost)) { bf.cash += cost; bf.totalSales += cost; bf.pre += cost; S.hq.push({ lot, ci: L.own, bed: L.bed, q: L.q, u, c: cost, c0: cost, f: bf.id, day: S.day }); L.ord = true; orderSeen(bf, u); return; }
   }
   else if (rebuildOnCredit(c, lot, u, cost, spare, bf)) return;
-  const price = Math.round(lotBid(lot, S.bplanU || 1)), f = bs.slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
+  const price = Math.round(lotBid(lot)), f = bs.slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
   if (!(price > 0) || fLiq(f) - f.pre < price) return;
   fPay(f, price); c.cash += price; L.paid += price; L.own = -1; lotSale(lot, price);
   if (owes(c) > 0) collect(c, price);
@@ -1985,17 +2050,22 @@ function conRepay(l, f, write) {
   coEnd(l); return 0;
 }
 // The bank takes the builder's unsold home (and its lot) and sells it like a foreclosure; the loan stays on its books until then.
+// The builder's unsold homes a construction loan is secured on (an apartment building's: every apartment of it).
+const conHomes = l => { const f = S.firms[l.f]; return (l.hs || (l.h != null ? [l.h] : [])).map(id => S.houses[id]).filter(h => !h.gone && h.ownerF === f.id); };
 function conSeize(l) {
-  const f = S.firms[l.f], h = S.houses[l.h], bank = S.firms[l.bk];
+  const bank = S.firms[l.bk];
   l.seized = true; l.seizedDay = S.day;                                // still the builder's debt until the home sells (so every claim nets out)
-  h.ownerF = bank.id; h.conL = l.id; h.fore = true; h.sale = null; list(h);
+  for (const h of conHomes(l)) { h.ownerF = bank.id; h.conL = l.id; h.fore = true; h.sale = null; list(h); }
   S.bb.def[l.g]++; S.bb.n++; S.coDefaults++; S.conSeized = (S.conSeized || 0) + 1;
 }
 // A seized home sold (or lost) for price: the balance first, the rest is the bank's income; short: the bank's loss.
+// (An apartment building's: each apartment's sale pays down the balance; what's short is lost once none is left to sell.)
 function conSold(l, price) {
   if (l.closed) { S.firms[l.bk].cash += price; return; }             // already written off (the builder closed): the sale is the bank's income
-  const bank = S.firms[l.bk], prin = Math.min(price, l.bal), lost = l.bal - prin;
-  bank.res += prin; bank.cash += price - prin;
+  const bank = S.firms[l.bk], prin = Math.min(price, l.bal);
+  bank.res += prin; bank.cash += price - prin; l.bal -= prin;
+  if (l.bal > 0 && (l.hs || []).some(id => S.houses[id].conL === l.id && !S.houses[id].gone)) return;
+  const lost = l.bal;
   if (lost > 0) { S.bb.wo += lost / l.amt; S.coWritten += lost; l.lost = lost; bankLoss(bank, lost, lost); }
   coEnd(l);
 }
@@ -2007,10 +2077,10 @@ function conDay() {
     if (S.firms[l.f].closed && !(l.bal > 0)) { coEnd(l); continue; }   // a closed builder's promise never drawn: ends
     l.acc += l.bal * l.rate / 36500;
     if (S.day - l.start < CON_DAYS) continue;
-    const f = S.firms[l.f], h = l.h != null ? S.houses[l.h] : null;
+    const f = S.firms[l.f];
     if (f.closed) continue;
     if (fLiq(f) - f.pre >= l.bal + Math.round(l.acc)) conRepay(l, f, true);
-    else if (h && !h.gone && h.ownerF === f.id) conSeize(l);
+    else if (conHomes(l).length) conSeize(l);
     else { l.why = "due"; conRepay(l, f, true); }
   }
 }
@@ -2028,7 +2098,7 @@ function coEnd(l) { l.bal = 0; l.closed = true; l.end = S.day; const f = S.firms
 function coDefault(f, closing) {
   if (coLoanOf(f) <= 0) return;
   if (conLoans(f).some(l => l.h == null)) for (let g = 0; g < 5 && specBuild(f); g++);   // a home on credit built but not yet put up: it is now, so the bank can take it
-  for (const l of conLoans(f)) { const h = l.h != null ? S.houses[l.h] : null; if (!l.seized && h && !h.gone && h.ownerF === f.id) conSeize(l); }   // its homes on credit go to the bank
+  for (const l of conLoans(f)) if (!l.seized && conHomes(l).length) conSeize(l);   // its homes on credit go to the bank
   let owed = coLoanOf(f);
   if (owed <= 0) return;
   f.mBud = 0; fDrawAll(f);
@@ -2099,7 +2169,7 @@ const newProp = (u, of, oc, occ) => ({ u, of, oc, occ, rent: 0, due: 0, owed: 0,
 // The cheapest lot nobody uses (no home, no business, not held by a citizen after a fire, no rebuild on order).
 function cheapLot() {
   const used = new Set(liveHouses().map(h => h.lot)); let best = -1;
-  S.lots.forEach((L, i) => { if (!L.biz && !used.has(i) && L.own < 0 && !L.ord && (best < 0 || lotValue(i) < lotValue(best))) best = i; });
+  S.lots.forEach((L, i) => { if (!L.biz && !used.has(i) && L.own < 0 && !L.ord && !L.held && (best < 0 || lotValue(i) < lotValue(best))) best = i; });
   return best;
 }
 // Pays a free lot's price to whoever holds it: the builder that bought it, else the builders' owners (the town's
@@ -2289,7 +2359,7 @@ function bizPropDay(essDay) {
 // An empty business lot becomes builders' land: the builder with the most cash to spare pays the builders' bid for it (no bid
 // above zero, or none can pay: try tomorrow); the building is scrapped. The builders then put homes there, or a business buys it.
 function convertLot(i) {
-  const P = S.lots[i].biz, price = Math.round(lotBid(i, S.bplanU || 1)), f = openFirms(B).slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
+  const P = S.lots[i].biz, price = Math.round(lotBid(i)), f = openFirms(B).slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
   if (!f || !(price > 0) || fLiq(f) - f.pre < price) return false;
   const o = propOwner(P); fPay(f, price); o.cash += price;
   if (P.oc >= 0 && owes(o) > 0) collect(o, price);
@@ -2330,16 +2400,18 @@ function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's of
   if (h.ownerF >= 0 && h.conL != null) {                              // a home a bank took for a construction loan: the sale repays it
     if (h.fresh) { S.gdpD.home += price; h.fresh = false; }
     (S.newSales || (S.newSales = [])).push(S.day);
-    conSold(S.cl[h.conL], price); h.conL = null; S.lots[h.lot].paid = 0; proceeds = 0;
+    const cl = S.cl[h.conL]; h.conL = null; conSold(cl, price); if (!h.apt) S.lots[h.lot].paid = 0; proceeds = 0;
   }
   else if (h.ownerF >= 0) {
-    const f = S.firms[h.ownerF], L = S.lots[h.lot], lotPart = L.paid > 0 ? L.paid : Math.max(0, Math.min(price, Math.round(price * (1 - S.mkt.risk) / (1 + buildK(0)) - margCost(f) * homeUnits(h))));
-    let land = L.paid > 0 ? 0 : lotPart;
+    // (An apartment: its share of what the builder paid for the lot, h.lpA, recorded when it was built.)
+    const f = S.firms[h.ownerF], L = S.lots[h.lot], paid = h.apt ? h.lpA || 0 : L.paid, lotPart = paid > 0 ? paid : Math.max(0, Math.min(price, Math.round(price * (1 - S.mkt.risk) / (1 + buildK(0)) - margCost(f) * buildU(h))));
+    let land = paid > 0 ? 0 : lotPart;
     if (h.fresh) { S.gdpD.home += Math.max(0, price - lotPart); h.fresh = false; }
     (S.newSales || (S.newSales = [])).push(S.day);
-    f.cash += price - land; f.totalSales += price - land; f.sold++; proceeds = 0; L.paid = 0;
-    const cls = conLoans(f).filter(l => l.h === h.id);
-    if (cls.length) { f.cash += land; for (const l of cls) conRepay(l, f, true); land = Math.max(0, Math.min(land, Math.floor(f.cash - f.pre))); f.cash -= land; }   // its construction loan is paid first, the lot's part to its owners after
+    f.cash += price - land; f.totalSales += price - land; f.sold++; proceeds = 0; if (h.apt) h.lpA = 0; else L.paid = 0;
+    const cls = conLoans(f).filter(l => l.hs ? l.hs.includes(h.id) : l.h === h.id);
+    if (cls.length) { f.cash += land; for (const l of cls) conRepay(l, f, !conHomes(l).some(x => x !== h)); land = Math.max(0, Math.min(land, Math.floor(f.cash - f.pre))); f.cash -= land; }   // its construction loan is paid first, the lot's part to its owners after
+    // (A building's loan: what it can pay now; written off only with none of its apartments left to sell.)
     if (land > 0) { payOwners(f, land); S.landDivs = (S.landDivs || 0) + land; }
   }
   else {
@@ -2430,7 +2502,7 @@ function buildWeek(f) {
    orders' share of the planned work is the share of output that goes to orders (f.ordFrac). A builder with more workers
    than that lets one go after "Builder layoffs after" days in a row (f.slow). */
 function buildPlans() {
-  const bs = openFirms(B), taken = new Set(), u = S.bplanU || 1;
+  const bs = openFirms(B), taken = new Set(), free = freeLots();
   let ahead = unsoldNew(), permLeft = params.permits > 0 ? Math.max(0, params.permits - permitsUsed()) + params.permits * BUILD_T / PERMIT_DAYS : Infinity;
   for (const f of bs) {
     const staff = S.cit.filter(c => c.job === f.id), cu = margCost(f);
@@ -2446,22 +2518,25 @@ function buildPlans() {
     // missing payrolls.)
     let wRoom = f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0 ? Math.max(0, WAGE_LOAN_CAP * f.revY * 365 - f.cls.reduce((a, id) => a + (S.cl[id].wage ? S.cl[id].bal : 0), 0)) : 0;
     if (wRoom > 0 && !wouldLend(coQ(f, Math.round(wRoom), WAGE_LOAN_MONTHS, 0, "w"))) wRoom = 0;
-    let fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU) + conUndrawn(f), k = 0, specV = 0;   // (+ what its banks promised and it hasn't drawn)
-    for (; k < permLeft; k++) {
-      const K = buildK(ahead + k + 1), lot = freeLot(u, cu, K, taken); if (lot < 0) break;
-      const V = newHomePrice(lot, u) * (1 - S.mkt.risk), v = (V / (1 + K) - S.lots[lot].paid) / u;   // what a unit earns in this home
+    let fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU) + conUndrawn(f), k = 0, specV = 0, specU = 0, specN = 0;   // (+ what its banks promised and it hasn't drawn)
+    f.plan = null;
+    for (; k < permLeft; k++) {                                        // its next building, then the one after: the most profitable design on the best lot (bestSite)
+      const d = bestSite(cu, ahead + specN, taken, free); if (!d) break;
+      const lot = d.lot, L = S.lots[lot], v = (d.p + cu * d.U) / d.U;   // what a unit of its work earns in this building
       if (!(v >= cu)) break;
-      if (cu * u * (k + 1) > fund) {                                   // its own money doesn't cover this home's crew: a construction loan on it, if a bank prices one it can take
-        const open = conLoans(f).reduce((a, l) => a + (l.h == null && !l.seized ? Math.max(l.bal, l.lim) : 0), 0), need = Math.ceil(cu * u * (k + 1) - fund), yrs = K / buildRate();
-        if (!(cu < Infinity) || open + need > cu * u) break;          // on credit: the home being built, up to its crew cost
-        if (!conLoan(f, need, V, o => (V / (1 + (o.r / 100 + REQ_PREMIUM) * yrs) - S.lots[lot].paid) / u >= cu)) break;
+      if (cu * (specU + d.U) > fund) {                                 // its own money doesn't cover this building's crew: a construction loan on it, if a bank prices one it can take
+        const open = conLoans(f).reduce((a, l) => a + (l.h == null && !l.seized ? Math.max(l.bal, l.lim) : 0), 0), need = Math.ceil(cu * (specU + d.U) - fund);
+        const val = d.n * d.V, yrs = (d.n * d.V / Math.max(1, d.p + cu * d.U + L.paid) - 1) / buildRate();   // (its value, and the years it carries it on average)
+        if (open + need > cu * d.U) break;                             // on credit: the building, up to its crew cost
+        if (!conLoan(f, need, val, o => (val / (1 + (o.r / 100 + REQ_PREMIUM) * yrs) - L.paid) / d.U >= cu)) break;
         fund += need;
       }
-      taken.add(lot); work.push([u, v]); specV = v;
+      if (!f.plan) f.plan = d;
+      taken.add(lot); work.push([d.U, v]); specV = v; specU += d.U; specN += d.n;
     }
-    ahead += k; permLeft -= k;
+    ahead += specN; permLeft -= k;
     // Promised more than this plan needs (its own money grew, or the plan shrank): the rest of the promise is let go.
-    if (cu < Infinity) { let x = Math.floor(fund - cu * u * k); for (const l of conLoans(f)) { if (!(x > 0)) break; if (l.h != null || l.seized) continue; const y = Math.min(x, l.lim - l.bal); if (y > 0) { l.lim -= y; x -= y; } } }
+    if (cu < Infinity) { let x = Math.floor(fund - cu * specU); for (const l of conLoans(f)) { if (!(x > 0)) break; if (l.h != null || l.seized) continue; const y = Math.min(x, l.lim - l.bal); if (y > 0) { l.lim -= y; x -= y; } } }
     work.sort((a, b) => b[1] - a[1]);
     let st = Math.max(0, f.stock);                                     // already built: does the first of the work
     for (const w of work) { const y = Math.min(st, w[0]); w[0] -= y; st -= y; }
@@ -2472,7 +2547,7 @@ function buildPlans() {
       mv = val / x; n++;
     }
     const tot = work.reduce((a, w) => a + w[0], 0), totV = work.reduce((a, w) => a + w[0] * w[1], 0);
-    const specU = k * u, ordU = owedU + expU;
+    const ordU = owedU + expU;
     // What its work is worth a unit: on average (its sales, for its books and payouts) and for its last worker (what one
     // more worker's output is worth: how far its pay may go, see "Hourly rates"). No work planned: its crew cost.
     f.crewEdge = x > 0 && cu < Infinity ? [n ? valOf(n - 1) / (cu * x) : null, valOf(n) / (cu * x)] : null;   // the last worker's work ÷ its crew cost (> 1), the next one's (≤ 1)
@@ -2483,21 +2558,33 @@ function buildPlans() {
     f.price = S.mkt.price / 100;                                       // (shown as its price: a new home's value)
   }
 }
-// A builder puts up its next home for sale from what it has built (f.stock), if a permit is left: the home it planned, or
-// the one the town is now shortest of if that fits what's built. The building is already built (its crew paid), so any
-// free lot where the home beats the lot and carrying costs will do. Its construction loans not yet secured on a home now
-// are. GDP counts it when it sells, at what the buyer paid for the building (see transfer). Returns whether it built one.
+// A builder puts up its next building for sale from what it has built (f.stock), if a permit is left (one per building:
+// a house, or an apartment building of any size): the one it planned (buildPlans), on its lot if still free, else where
+// that design pays best. With no plan (nothing pays at its crew cost), what it has built is sunk: it builds the design
+// that loses least at its crew cost once it has built enough for it, where the homes at least cover the lot and the wait. Each apartment is its own home for sale. Its construction loans not yet secured on a home now
+// are (on every apartment of a building). GDP counts each home when it sells, at what the buyer paid for the building
+// (see transfer). Returns whether it built one.
 function specBuild(f) {
-  const uOf = p => BED_UNITS[p.bed - 1] * QUAL_UNITS[p.q];
-  if (!f.plan) f.plan = planHome();
-  if (f.stock < uOf(f.plan)) { const p = planHome(); if (f.stock >= uOf(p)) f.plan = p; }
-  const u = uOf(f.plan);
-  if (f.stock < u) return false;
+  if (!(f.stock > 0)) return false;
+  let d = f.plan;
+  if (d && f.stock < d.U) return false;
   if (!permitOk()) { S.permitWaits++; return false; }
-  const lot = freeLot(u, 0); if (lot < 0) return false;
-  f.stock -= u; const h = newHouse(lot, 100, S.day, f.plan.bed, f.plan.q); f.plan = null;
-  h.ownerF = f.id; h.fresh = true; S.houses.push(h); list(h); S.built++; S.permitLog.push(S.day);
-  for (const l of conLoans(f)) if (l.h == null && !l.seized) { if (!(l.bal > 0)) { coEnd(l); continue; } l.h = h.id; l.lim = l.bal; }   // (the home is up: nothing more to draw; a promise never drawn ends)
+  const free = freeLots();
+  if (d && !free.includes(d.lot)) { const a = designSums(unsoldNew()); let best = -1, bp = -Infinity; const g = S.mkt.th[2];
+    for (const i of free) { const L = S.lots[i], p = (d.V * Math.pow(L.w, g) / Math.pow(S.lots[d.lot].w, g)) * a[d.n] - L.paid; if (p >= 0 && p > bp) { bp = p; best = i; } }
+    if (best < 0) return false; d = Object.assign({}, d, { lot: best }); }
+  if (!d) { const cu = margCost(f); d = cu < Infinity ? bestSite(cu, unsoldNew(), null, free, Infinity, -Infinity) : null;
+    if (!d || f.stock < d.U || d.p + cu * d.U < 0) return false; }
+  const lot = d.lot, L = S.lots[lot], bid = d.apt ? (S.nBldg = (S.nBldg || 0) + 1) : null, ids = [];
+  f.stock -= d.U; f.plan = null;
+  for (let j = 0; j < d.n; j++) {
+    const h = newHouse(lot, 100, S.day, d.bed, d.q);
+    if (d.apt) { h.apt = true; h.bldg = bid; h.nU = d.n; h.un = j + 1; h.lpA = Math.floor(L.paid / d.n) + (j === 0 ? L.paid % d.n : 0); }
+    h.ownerF = f.id; h.fresh = true; h.spec = true; S.houses.push(h); list(h); S.built++; ids.push(h.id);
+  }
+  if (d.apt) L.paid = 0;
+  S.permitLog.push(S.day); S.bldgsUp = (S.bldgsUp || 0) + 1;
+  for (const l of conLoans(f)) if (l.h == null && !l.seized) { if (!(l.bal > 0)) { coEnd(l); continue; } l.h = ids[0]; if (d.apt) l.hs = ids.slice(); l.lim = l.bal; }   // (the building is up: nothing more to draw; a promise never drawn ends)
   return true;
 }
 /* ---- How fast things let or sell at an asking price (Nathan, 2026-12-02: every landlord and seller chooses for itself; no
@@ -2644,6 +2731,7 @@ function housingDay(essDay) {
   //    quality the town is shortest of (planHome). The lot's part of a sale on a lot the builders never paid for goes to the
   //    builder's owners (it was the town's undeveloped land they held); see transfer.
   S.lots.forEach((L, i) => { if (L.own >= 0 && !L.ord) lotDecide(i, essDay); });
+  if (S.lots.some(L => L.held)) { const used = new Set(liveHouses().map(h => h.lot)); S.lots.forEach((L, i) => { if (L.held && !used.has(i)) aptLotSell(i); }); }
   for (const f of openFirms(B)) for (let guard = 0; guard < 20; guard++) {
     const oi = S.hq.findIndex(o => o.f === f.id || S.firms[o.f].closed);
     if (oi >= 0) {
@@ -2673,7 +2761,7 @@ function housingDay(essDay) {
   const vacant = () => liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore);   // empty homes a citizen owns (listed ones too)
   // The town's rent per bedroom (homes let now), and the most rent a household would pay (cents a month): what they pay now
   // (cur) plus their spending plan's month less a month of their household's basics.
-  let RPB = null; const rentPerBed = () => { if (RPB == null) { let r = 0, b = 0; for (const x of liveHouses()) if (x.occ >= 0 && x.ownerC >= 0 && x.occ !== x.ownerC && x.rent > 0) { r += x.rent; b += x.bed; } RPB = b ? r / b : 0; } return RPB; };
+  let RPB = null; const rentPerBed = () => { if (RPB == null) { let r = 0, b = 0; for (const x of liveHouses()) if (x.occ >= 0 && x.ownerC >= 0 && x.occ !== x.ownerC && x.rent > 0) { r += x.rent; b += fitB(x); } RPB = b ? r / b : 0; } return RPB; };
   const maxRent = (c, cur) => cur + 30 * spendPlan(c, essDay) - 30 * (cents(indPrice(0)) + cents(indPrice(1))) * (1 + depsOf(c));
   const essGoods = cents(indPrice(0)) + cents(indPrice(1)), depCost = c => depsOf(c) * 30 * essGoods;   // a month of basics for the people they pay for
   for (const h of liveHouses()) {
@@ -2681,9 +2769,9 @@ function housingDay(essDay) {
     const t = S.cit[h.occ];
     h.rent = Math.max(rentFloor(), stepTo(h.rent, rentTarget(h), P.priceWeek / 100));
     const moveCost = MOVE_DAYS * monthlyInc(t) / 30;
-    let cheaper = h.owed > 0 ? null : vacant().filter(v => 12 * (h.rent - v.rentAsk) > moveCost && v.rentAsk <= t.cash + t.dep && v.bed >= Math.min(h.bed, need(t))).sort((a, b) => a.rentAsk - b.rentAsk)[0];
-    if (!cheaper && h.owed <= 0 && h.bed < need(t)) { const perBed = rentPerBed(), lack = need(t) - h.bed, top = maxRent(t, h.rent);
-      cheaper = vacant().filter(v => v.bed >= need(t) && 12 * (v.rentAsk - h.rent) <= 12 * lack * perBed - moveCost && v.rentAsk <= top && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0]; }
+    let cheaper = h.owed > 0 ? null : vacant().filter(v => 12 * (h.rent - v.rentAsk) > moveCost && v.rentAsk <= t.cash + t.dep && fitB(v) >= Math.min(fitB(h), need(t))).sort((a, b) => a.rentAsk - b.rentAsk)[0];
+    if (!cheaper && h.owed <= 0 && fitB(h) < need(t)) { const perBed = rentPerBed(), lack = need(t) - fitB(h), top = maxRent(t, h.rent);
+      cheaper = vacant().filter(v => fitB(v) >= need(t) && 12 * (v.rentAsk - h.rent) <= 12 * lack * perBed - moveCost && v.rentAsk <= top && v.rentAsk <= t.cash + t.dep).sort((a, b) => a.rentAsk - b.rentAsk)[0]; }
     if (cheaper) { h.occ = -1; t.home = -1; h.rent = 0; h.owed = 0; h.vacantSince = S.day; h.rentAsk = rentTarget(h); continue; }
     const wasBehind = h.owed > 0, bill = h.owed + h.rent, pay = Math.min(bill, t.cash + Math.min(t.dep, S.firms[t.bk].res));
     if (pay > 0) { payOut(t, pay); const ll = S.cit[h.ownerC]; ll.cash += pay; addInc(ll, pay); addOut(pay); ll.rentIn += pay; t.rentPaid += pay; S.sp += pay; S.gdpD.rent += pay; }
@@ -3616,7 +3704,8 @@ function die(d, essDay) {
     }
     for (const f of S.firms) if (!f.closed && f.founder === d.id) { const o = f.owners.find(o => to.some(r => r.id - 1 === o.ci)); if (o) { if (f.starter == null) f.starter = f.founder; f.founder = o.ci + 1; f.inherited = S.day; } }
   }
-  for (const L of S.lots) if (L.own === di) L.own = to.length ? to[0].id - 1 : -1;   // empty lots: to the eldest heir (none: back to the builders' land)
+  for (const L of S.lots) if (L.own === di) L.own = to.length ? to[0].id - 1 : -1;
+  for (const L of S.lots) if (L.held) L.held = L.held.map(x => x === di ? (to.length ? to[0].id - 1 : -1) : x);   // a share of a gone apartment building's lot: the same   // empty lots: to the eldest heir (none: back to the builders' land)
   if (to.length) for (const L of S.lots) if (L.biz && L.biz.oc === di) L.biz.oc = to[0].id - 1;   // business property: to the eldest heir (none: stays theirs, like their homes)
   for (const o of S.hq) if (o.ci === di && to.length) { o.ci = to[0].id - 1; if (o.loan != null) S.loans[o.loan].ci = o.ci; }   // and a rebuild they'd paid for (with its loan)
   S.estates++;
@@ -3821,8 +3910,10 @@ function disState() {
   return S.dis || (S.dis = { rng: mulberry32((S.seed * 40503) ^ 0xd15a57e2), log: [], rubble: {}, fires: 0, storms: 0, quakes: 0, razed: 0, hurt: 0 });
 }
 function clearHouse(h) {                                               // the building is gone (worn out or destroyed); the lot stays its owner's
-  if (h.conL != null) { conSold(S.cl[h.conL], 0); h.conL = null; h.ownerF = -1; }   // a home a bank took: its loan is lost (the lot goes back to the builders' land)
-  for (const l of S.cl) if (l.con && !l.closed && !l.seized && l.h === h.id) l.h = null;   // a builder's home on credit: the loan waits for its next home
+  if (h.conL != null) { const l = S.cl[h.conL]; h.conL = null; conSold(l, 0); h.ownerF = -1; }   // a home a bank took: its loan is lost (the lot goes back to the builders' land)
+  for (const l of S.cl) if (l.con && !l.closed && !l.seized && (l.hs ? l.hs.includes(h.id) : l.h === h.id)) {
+    if (l.hs) { l.hs = l.hs.filter(id => id !== h.id); if (l.hs.length) { l.h = l.hs[0]; continue; } l.hs = null; }
+    l.h = null; }   // a builder's home on credit: the loan waits for its next home
   if (h.loan != null) { S.firms[S.loans[h.loan].bk].bx.ended += S.loans[h.loan].bal; closeLoan(S.loans[h.loan], 0); }
   evict(h); h.gone = true; h.sale = null; h.dmgTo = null; S.demolished++;
   if (h.occ >= 0) S.cit[h.occ].home = -1;
@@ -3845,7 +3936,14 @@ function hurtFirm(f, days, techLoss, capLoss = 0) {         // capLoss: share of
 function disasterHit(kind, homes, x, y, fate) {   // fate(h) -> share of its condition to lose, or -1 to destroy
   const D = disState(), val = () => liveHouses().reduce((a, h) => a + houseValue(h), 0), v0 = val();
   let destroyed = 0, damaged = 0;
-  for (const h of homes) { const p = fate(h); if (p < 0) { razeHouse(h); destroyed++; } else { hurtHouse(h, p); damaged++; } }
+  // An apartment building meets one fate: destroyed (every apartment in it) or damaged by the same share.
+  const bf = new Map();
+  for (const h of homes) {
+    if (h.gone) continue;
+    let p; if (h.apt) { if (!bf.has(h.bldg)) bf.set(h.bldg, fate(h)); p = bf.get(h.bldg); } else p = fate(h);
+    if (p < 0) { for (const x of h.apt ? liveHouses().filter(x => x.apt && x.bldg === h.bldg) : [h]) { razeHouse(x); destroyed++; } }
+    else { hurtHouse(h, p); damaged++; }
+  }
   const e = { day: S.day, kind, x, y, destroyed, damaged, firms: 0, loss: v0 - val() };
   D.log.push(e); return e;
 }
@@ -3888,7 +3986,7 @@ function disasterDay() {
     else if (h.ownerC >= 0) { const c = S.cit[h.ownerC]; if (c.want) c.want[REP] = Math.max(c.want[REP], 100); }   // (an owner who died with no adult heir has no wants)
   }
   if (!(m > 0)) return;
-  const D = disState(), r = D.rng, live = liveHouses();
+  const D = disState(), r = D.rng, seen = new Set(), live = liveHouses().filter(h => !h.apt || (!seen.has(h.bldg) && seen.add(h.bldg)));   // buildings: a house, or one apartment building
   const a = r(), b = r(), c = r(), p = r(), q = r(), u = r(), w = r();          // the same draws every day, used or not
   const bl = bizLotIdx().filter(i => S.lots[i].biz.u >= BIZ_EMPTY_U), nb = live.length + bl.length;   // any building can burn: homes and business buildings
   if (nb && a < nb * DIS_FIRE / 365 * m) { const k = Math.floor(p * nb); if (k < live.length) disFire(live[k]); else bizFire(bl[k - live.length]); }
