@@ -184,6 +184,11 @@ table.dt { border-collapse: separate; border-spacing: 0; table-layout: fixed; fo
 .pop input[type="search"], .pop input[type="number"] { width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 3px 7px; }
 .pop .list { max-height: 220px; overflow-y: auto; margin: 6px 0; }
 .pop .list label { display: flex; gap: 6px; align-items: center; padding: 2px 0; white-space: nowrap; cursor: pointer; }
+.pop .list .cl { flex: 1; }
+.pop .list .cdel { border: 0; background: none; color: var(--muted); font-size: 15px; line-height: 1; padding: 0 4px; cursor: pointer; visibility: hidden; }
+.pop .list label:hover .cdel { visibility: visible; }
+.pop .list .cdel:hover { color: #b42318; }
+.pop .foot .restore { display: block; margin-top: 6px; font-size: 12px; }
 .pop .links { display: flex; gap: 10px; margin: 4px 0; }
 .pop .links a { color: var(--accent); cursor: pointer; font-size: 12px; }
 .pop .rangebox { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }

@@ -612,12 +612,23 @@ const cvRate = document.getElementById("cvRate");
 const BANK_COLS = ["#2a78d6", "#eb6834", "#1a9e77", "#8b5cc4", "#d4a20b", "#d92d5b", "#3fa7c9", "#7a5c3a"];
 const bankCol = id => { const ids = Object.keys(S.hist.bkRate).map(Number).sort((a, b) => a - b); return BANK_COLS[Math.max(0, ids.indexOf(id)) % BANK_COLS.length]; };
 let rateGeom = null;
+// Interbank overnight rate swings day to day (lending some days, none on others), so the chart shows its 30-day average.
+const IB_AVG = 30;
+function ibSmooth() {
+  const r = S.hist.ibRate, out = new Array(r.length); let sum = 0, n = 0;
+  for (let i = 0; i < r.length; i++) {
+    if (r[i] != null) { sum += r[i]; n++; }
+    const j = i - IB_AVG; if (j >= 0 && r[j] != null) { sum -= r[j]; n--; }
+    out[i] = n ? sum / n : null;
+  }
+  return out;
+}
 function drawRate() {
   const { ctx, w, h } = prep(cvRate);
-  const H = S.hist, ib = H.ibRate, len = H.rate.length, [i0, i1] = rangeIdx(len);
+  const H = S.hist, ib = ibSmooth(), len = H.rate.length, [i0, i1] = rangeIdx(len);
   const ids = Object.keys(H.bkRate).map(Number).filter(id => H.bkRate[id].slice(i0, i1 + 1).some(v => v != null)).sort((a, b) => a - b);
   const open = ids.filter(id => H.bkRate[id][i1] != null), gone = ids.filter(id => H.bkRate[id][i1] == null);
-  const items = open.map(id => [S.firms[id].name, bankCol(id), false]).concat([["Interbank", COL.muted, true]]).concat(gone.length ? [[gone.length === 1 ? "Failed bank" : "Failed banks", COL.axis, false]] : []);
+  const items = open.map(id => [S.firms[id].name, bankCol(id), false]).concat([["Interbank (30-day avg)", COL.muted, true]]).concat(gone.length ? [[gone.length === 1 ? "Failed bank" : "Failed banks", COL.grid, false]] : []);
   const gap = 14, sw = 14, place = []; { let x = 36, row = 0; ctx.font = FONT;   // legend rows along the top, wrapping when they don't fit
     for (const [n] of items) { const tw = ctx.measureText(n).width; if (x > 36 && x + sw + 4 + tw > w - 4) { row++; x = 36; } place.push([x, 6 + row * 13, tw]); x += sw + 4 + tw + gap; } }
   const rows = place.length ? place.at(-1)[1] / 13 + 0.5 | 0 : 0;
@@ -629,18 +640,20 @@ function drawRate() {
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  for (const id of gone) line(ctx, H.bkRate[id], i0, i1, px, py, COL.axis, 1.5);
-  ctx.setLineDash([4, 3]); line(ctx, ib, i0, i1, px, py, COL.muted, 1.5); ctx.setLineDash([]);
+  for (const id of gone) line(ctx, H.bkRate[id], i0, i1, px, py, COL.grid, 1.5);
+  line(ctx, ib, i0, i1, px, py, COL.muted, 1);
   for (const id of open) line(ctx, H.bkRate[id], i0, i1, px, py, bankCol(id));
   ctx.textAlign = "left";
   items.forEach(([n, c, dash], k) => { const [x, y] = place[k];
-    ctx.fillStyle = c; if (dash) { ctx.fillRect(x, y, 5, 2); ctx.fillRect(x + 8, y, 6, 2); } else ctx.fillRect(x, y, sw, 3);
+    ctx.fillStyle = c; ctx.fillRect(x, y + (dash ? 0.5 : 0), sw, dash ? 1.5 : 3);
     ctx.fillStyle = COL.muted; ctx.fillText(n, x + sw + 4, y + 1); });
   const legendAll = rows <= 2 && place.every(([x, , tw]) => x + sw + 4 + tw <= w);
   const labs = open.map(id => [H.bkRate[id][i1], bankCol(id)]).concat([[ib[i1], COL.muted]]).filter(l => l[0] != null).map(([v, c]) => [v, py(v), c]).sort((a, b) => a[1] - b[1]);
   for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 12) labs[k][1] = labs[k - 1][1] + 12;
+  if (labs.length && labs.at(-1)[1] > area.y1 + 4) labs.at(-1)[1] = area.y1 + 4;   // a stack pushed below the axis moves up instead of overlapping
+  for (let k = labs.length - 2; k >= 0; k--) if (labs[k + 1][1] - labs[k][1] < 12) labs[k][1] = labs[k + 1][1] - 12;
   ctx.textAlign = "left";
-  for (const [v, y, c] of labs) { ctx.fillStyle = c === COL.muted ? COL.muted : COL.text; ctx.fillText(`${v.toFixed(1)}%`, area.x1 + 6, Math.min(y, area.y1 + 4)); }
+  for (const [v, y, c] of labs) { ctx.fillStyle = c === COL.muted ? COL.muted : COL.text; ctx.fillText(`${v.toFixed(1)}%`, area.x1 + 6, y); }
   const d = ui.hoverRate;
   if (d != null && d >= i0 && d <= i1) {
     const hx = Math.round(px(d)) + .5;
@@ -658,8 +671,8 @@ cvRate.addEventListener("mousemove", e => {
   const d = Math.round(rateGeom.i0 + f * (rateGeom.i1 - rateGeom.i0)); ui.hoverRate = d;
   const rows = rateGeom.ids.filter(id => H.bkRate[id][d] != null).sort((x, y) => H.bkRate[x][d] - H.bkRate[y][d])
     .map(id => `<span class="sw" style="background:${bankCol(id)}"></span>${esc(S.firms[id].name)}: <b>${H.bkRate[id][d].toFixed(2)}%</b> mortgages, ${H.bkSav[id][d].toFixed(2)}% savings`);
-  const ibv = H.ibRate[d], bv = H.bizRate[d];
-  showChartTip(`Day ${d}<br>${rows.join("<br>")}` + (ibv == null ? "" : `<br>Interbank overnight: ${ibv.toFixed(2)}%`) + (bv == null ? "" : `<br><span style="opacity:.7">Business loans: ${bv.toFixed(2)}% on average from the cheapest bank</span>`), e.clientX, e.clientY);
+  const ibv = ibSmooth()[d], bv = H.bizRate[d];
+  showChartTip(`Day ${d}<br>${rows.join("<br>")}` + (ibv == null ? "" : `<br>Interbank overnight (30-day avg): ${ibv.toFixed(2)}%`) + (bv == null ? "" : `<br><span style="opacity:.7">Business loans: ${bv.toFixed(2)}% on average from the cheapest bank</span>`), e.clientX, e.clientY);
   drawRate();
 });
 cvRate.addEventListener("mouseleave", () => { ui.hoverRate = null; hideChartTip(); drawRate(); });
@@ -676,11 +689,10 @@ const MINIS = [
     extra: d => `<br><span style="opacity:.7">${fmtNum(S.hist.birthCum[d])} born, ${fmtNum(S.hist.deathCum[d])} died since day 0</span>` },
   { id: "births", title: "Births and deaths per year", tip: "Babies born and people who died in the past 365 days (since day 0 during the first year).",
     series: [{ d: () => perYear(S.hist.birthCum), name: "Births" }, { d: () => perYear(S.hist.deathCum), name: "Deaths" }], fmt: v => fmtNum(v), int: true, lo: 0, legend: true },
-  { id: "ages", title: "Age groups", full: true, tip: "How many people are children (0-17), young adults (18-39), older workers (40-64) and 65 or older. Children live with a parent and don't work; most people retire at 65.",
-    series: [{ d: () => S.hist.ag0, name: "0-17" }, { d: () => S.hist.ag18, name: "18-39" }, { d: () => S.hist.ag40, name: "40-64" }, { d: () => S.hist.ag65, name: "65+" }], fmt: v => fmtNum(v), int: true, lo: 0, legend: true,
-    extra: d => S.hist.medAge[d] != null ? `<br><span style="opacity:.7">Median age ${S.hist.medAge[d].toFixed(1)}</span>` : "" },
-  { id: "capital", title: "Business capital", full: true, tip: "What all businesses' buildings and machines would cost to replace today, after wear and tear, and what they spent on new ones in the past 365 days (startups included). Buildings come from the builders and last decades (about 3% wears out a year); machines come from manufacturers and wear out about 10% a year. Businesses buy more when the extra output is worth more than the interest and wear; storms and earthquakes destroy some.",
-    series: [{ d: () => S.hist.capB, name: "Buildings" }, { d: () => S.hist.capM, name: "Machines" }, { d: () => perYear(S.hist.invCum), name: "Bought in the past year" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
+  { id: "ages", title: "Population by age", full: true, custom: true, tip: "Everyone alive today in 10-year age bands, youngest at the bottom. Each bar is centred and split into children, people working, adults out of work and retirees. Hover a band for its numbers.",
+    series: [{ name: "Children" }, { name: "Working" }, { name: "Out of work" }, { name: "Retired" }], legend: true },
+  { id: "capital", title: "Business capital", full: true, tip: "What all businesses' buildings and machines would cost to replace today, after wear and tear. Buildings come from the builders and last decades (about 3% wears out a year); machines come from manufacturers and wear out about 10% a year. Businesses buy more when the extra output is worth more than the interest and wear; storms and earthquakes destroy some.",
+    series: [{ d: () => S.hist.capB, name: "Buildings" }, { d: () => S.hist.capM, name: "Machines" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
     extra: () => `<br><span style="opacity:.7">Today: ${fmtC(coLoanTotal(), 0)} owed on business loans for capital; ${fmtC(S.kScrap, 0)} scrapped and ${fmtC(S.kLostDis, 0)} destroyed by disasters since day 0</span>` },
   { id: "firms", title: "Businesses", tip: "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close.",
     series: [{ d: () => S.hist.firms }], fmt: v => fmtNum(v), int: true, lo: 0 },
@@ -694,8 +706,8 @@ const MINIS = [
   { id: "bk", title: "Bankruptcies per year", tip: "Bankruptcy filings in the past 365 days (since day 0 during the first year). Each wipes the citizen's debt: the bank loses what's left after a lost home, landlords lose unpaid rent. No mortgage for 7 years.",
     series: [{ d: bkYear }], fmt: v => fmtNum(v), int: true,
     extra: d => `<br><span style="opacity:.7">${fmtNum(S.hist.bkCum[d])} filed in total since day 0</span>` },
-  { id: "infl", title: "Inflation (1 yr)", tip: "How much the consumer price index (the CPI chart: a fixed basket of everyday goods plus rent) rose over the past 365 days. Blank for the first year. Dashed line = 0%.",
-    series: [{ d: inflSeries }], fmt: v => fmtPct(v, 1), axis: v => `${+v.toFixed(1)}%`, ref: 0, pad: true },
+  { id: "infl", title: "Inflation (1 yr)", tip: "How much the consumer price index (the CPI chart: a fixed basket of everyday goods plus rent) rose over the past 365 days. Blank for the first year. Dashed line = 0%. Log scale: equal steps are equal ratios of prices (+100% doubles them, -50% halves them).",
+    series: [{ d: inflSeries }], fmt: v => fmtPct(v, 1), ref: 0, logPct: true },
   { id: "top10", title: "Top 10% share of wealth", tip: "Share of all adults' net worth held by the richest 10% of adults (children own nothing). 10% would be perfectly equal; 100% means they hold everything.",
     series: [{ d: () => S.hist.top10 }], fmt: v => v.toFixed(0) + "%", axis: v => v + "%", lo: 0 },
   { id: "gini", title: "Inequality (Gini)", full: true, tip: "Gini score: 0 means everyone has the same, 1 means one person has it all. Net worth counts cash, savings, shares at market price, homes and rent owed to them, minus mortgages and debt. Income is what each adult received over the last 28 days (wages, dividends, rent, interest). Adults only: children own and earn nothing.",
@@ -721,6 +733,7 @@ for (const m of MINIS) {
   m.cv = document.getElementById("cvMini_" + m.id); m.geom = null; m.hover = null;
   m.cv.addEventListener("mousemove", e => {
     if (!m.geom) return;
+    if (m.custom) { pyramidHover(m, e); return; }
     const r = m.cv.getBoundingClientRect(), a = m.geom.area, f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
     const d = Math.round(m.geom.i0 + f * (m.geom.i1 - m.geom.i0)); m.hover = d;
     const vs = m.series.map(x => x.d()[d]);
@@ -730,9 +743,13 @@ for (const m of MINIS) {
   });
   m.cv.addEventListener("mouseleave", () => { m.hover = null; hideChartTip(); drawMini(m); });
 }
+// Inflation on a log scale: plot ln(1 + rate), ticks at round rates.
+const LOG_TICKS = [-90, -75, -50, -25, 0, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+const lp = v => Math.log(1 + v / 100);
 function drawMini(m) {
+  if (m.custom) return drawPyramid(m);
   const { ctx, w, h } = prep(m.cv);
-  const ds = m.series.map(x => x.d()), len = ds[0].length, [i0, i1] = rangeIdx(len);
+  const ds = m.series.map(x => x.d().map(v => v == null ? null : m.logPct ? lp(Math.max(-99, v)) : v)), len = ds[0].length, [i0, i1] = rangeIdx(len);
   const area = { x0: 36, x1: w - 50, y0: 6, y1: h - 16 };
   let mn = Infinity, mx = -Infinity;
   for (const dd of ds) for (let i = i0; i <= i1; i++) if (dd[i] != null) { mn = Math.min(mn, dd[i]); mx = Math.max(mx, dd[i]); }
@@ -741,14 +758,23 @@ function drawMini(m) {
   if (m.int) mx = Math.max(mx, 3);
   if (m.lo != null) mn = m.lo; else if (m.pad) { const p = (mx - mn) * 0.1 || 1; mn -= p; mx += p; }
   if (m.hi != null) mx = m.hi; else if (m.lo != null) mx *= 1.08;
-  const py = yAxis(ctx, area, mn, mx, m.axis || (v => fmtNum(v)), 3);
+  let py;
+  if (m.logPct) {   // ticks: the round rates inside the range (plus the nearest one each side), labels sized to fit
+    const p = (mx - mn) * 0.08 || 0.1; mn -= p; mx += p;
+    const tk = LOG_TICKS.filter(t => lp(t) >= mn && lp(t) <= mx), show = tk.length > 5 ? tk.filter((t, k) => t === 0 || k % 2 === (tk.indexOf(0) % 2)) : tk;
+    ctx.font = FONT; area.x0 = Math.max(36, 8 + Math.max(...show.map(t => ctx.measureText(`${t}%`).width)));
+    py = v => area.y1 - (v - mn) / (mx - mn) * (area.y1 - area.y0);
+    ctx.textAlign = "right"; ctx.fillStyle = COL.muted; ctx.lineWidth = 1;
+    for (const t of show) { const y = Math.round(py(lp(t))) + .5; ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.fillText(`${t}%`, area.x0 - 4, y); }
+  } else py = yAxis(ctx, area, mn, mx, m.axis || (v => fmtNum(v)), 3);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
-  if (m.ref != null) { const y = Math.round(py(m.ref)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
+  if (m.ref != null) { const y = Math.round(py(m.logPct ? lp(m.ref) : m.ref)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
   if (m.id === "own" || m.id === "homeless") disMarks(ctx, area, px, i0, i1);
   for (let k = ds.length - 1; k >= 0; k--) line(ctx, ds[k], i0, i1, px, py, MINI_COLS[k]);
-  const labs = ds.map((dd, k) => dd[i1] == null ? null : [m.fmt(dd[i1]), py(dd[i1])]).filter(Boolean).sort((a, b) => a[1] - b[1]);
+  const raw = m.series.map(x => x.d());
+  const labs = ds.map((dd, k) => dd[i1] == null ? null : [m.fmt(raw[k][i1]), py(dd[i1])]).filter(Boolean).sort((a, b) => a[1] - b[1]);
   for (let j = 1; j < labs.length; j++) if (labs[j][1] - labs[j - 1][1] < 13) labs[j][1] = labs[j - 1][1] + 13;
   ctx.textAlign = "left"; ctx.fillStyle = COL.text;
   for (const [t, y] of labs) ctx.fillText(t, area.x1 + 6, Math.min(y, area.y1 + 4));
@@ -759,6 +785,40 @@ function drawMini(m) {
     ds.forEach((dd, k) => { if (dd[d] == null) return; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(dd[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = MINI_COLS[k]; ctx.beginPath(); ctx.arc(hx, py(dd[d]), 4, 0, 7); ctx.fill(); });
   }
   m.geom = { area, i0, i1 };
+}
+// Population pyramid: today's people in 10-year bands, centred bars split by what they do.
+const PYR_BAND = 10, PYR_TOP = 90;
+function pyramidData() {
+  const n = PYR_TOP / PYR_BAND + 1, rows = Array.from({ length: n }, () => [0, 0, 0, 0]);
+  for (const c of S.live) {
+    const a = (S.day - c.born) / 365, b = Math.min(n - 1, Math.floor(a / PYR_BAND));
+    rows[b][isMinor(c) ? 0 : c.retired ? 3 : c.job >= 0 ? 1 : 2]++;
+  }
+  return rows;
+}
+const pyrLabel = b => b * PYR_BAND >= PYR_TOP ? `${PYR_TOP}+` : `${b * PYR_BAND}-${b * PYR_BAND + PYR_BAND - 1}`;
+function drawPyramid(m) {
+  const { ctx, w, h } = prep(m.cv), rows = pyramidData(), n = rows.length;
+  const area = { x0: 44, x1: w - 44, y0: 4, y1: h - 4 }, cx = (area.x0 + area.x1) / 2, half = (area.x1 - area.x0) / 2;
+  const mx = Math.max(1, ...rows.map(r => r.reduce((a, b) => a + b, 0))), bh = (area.y1 - area.y0) / n, sc = half * 2 / mx;
+  ctx.font = FONT; ctx.textBaseline = "middle";
+  rows.forEach((r, b) => {
+    const tot = r.reduce((a, v) => a + v, 0), y = area.y1 - (b + 1) * bh, hgt = Math.max(2, bh - 2), hov = m.hover === b;
+    let x = cx - tot * sc / 2;
+    r.forEach((v, k) => { if (!v) return; ctx.fillStyle = MINI_COLS[k]; ctx.globalAlpha = m.hover == null || hov ? 1 : 0.45; ctx.fillRect(x, y + 1, Math.max(1, v * sc - (v * sc > 3 ? 1 : 0)), hgt); x += v * sc; });
+    ctx.globalAlpha = 1;
+    ctx.textAlign = "right"; ctx.fillStyle = COL.muted; ctx.fillText(pyrLabel(b), area.x0 - 6, y + bh / 2);
+    ctx.textAlign = "left"; ctx.fillStyle = COL.text; ctx.fillText(fmtNum(tot), Math.max(cx + tot * sc / 2, cx) + 6, y + bh / 2);
+  });
+  ctx.textBaseline = "alphabetic";
+  m.geom = { area, bh, n };
+}
+function pyramidHover(m, e) {
+  const r = m.cv.getBoundingClientRect(), g = m.geom, y = e.clientY - r.top, b = Math.floor((g.area.y1 - y) / g.bh);
+  if (b < 0 || b >= g.n) { m.hover = null; hideChartTip(); drawPyramid(m); return; }
+  m.hover = b; const row = pyramidData()[b], tot = row.reduce((a, v) => a + v, 0);
+  showChartTip(`Ages ${pyrLabel(b)}: <b>${fmtNum(tot)}</b>` + m.series.map((x, k) => row[k] ? `<br><span class="sw" style="background:${MINI_COLS[k]}"></span>${x.name} <b>${fmtNum(row[k])}</b>` : "").join(""), e.clientX, e.clientY);
+  drawPyramid(m);
 }
 function drawMinis() {
   for (const m of MINIS) {
@@ -893,7 +953,7 @@ class DataTable {
     this.o = o; this.lsKey = "econ.table." + o.key;
     this.colMap = Object.fromEntries(o.columns.map(c => [c.id, c]));
     const st = lsGet(this.lsKey) || {};
-    this.st = Object.assign({ order: [], hidden: [], widths: {}, sort: o.defaultSort || null, filters: {}, freeze: 0 }, st);
+    this.st = Object.assign({ order: [], hidden: [], deleted: [], widths: {}, sort: o.defaultSort || null, filters: {}, freeze: 0 }, st);
     this.st.order = this.st.order.filter(id => this.colMap[id]);
     for (const c of o.columns) if (!this.st.order.includes(c.id)) this.st.order.push(c.id);
     if (this.st.sort && !this.colMap[this.st.sort.id]) this.st.sort = o.defaultSort || null;
@@ -901,7 +961,7 @@ class DataTable {
     this.build();
   }
   save() { lsSet(this.lsKey, this.st); }
-  visCols() { return this.st.order.filter(id => !this.st.hidden.includes(id)).map(id => this.colMap[id]); }
+  visCols() { return this.st.order.filter(id => !this.st.hidden.includes(id) && !this.st.deleted.includes(id)).map(id => this.colMap[id]); }
   // Default width is at least wide enough for the label's longest word plus the sort arrow
   // and filter button, so a header wraps between words instead of clipping one.
   width(c) { return this.st.widths[c.id] || Math.max(c.w || 90, labelFit(c.label)); }
@@ -1094,20 +1154,27 @@ class DataTable {
     openPop(box, x, y);
     const first = box.querySelector("input[type=search],input[type=number]"); if (first) first.focus();
   }
-  openColumns(x, y) {
+  openColumns(x, y) {   // tick to show or hide; × deletes a column from this table for good (saved; "Restore" brings them back)
     const T = this, box = document.createElement("div");
     box.innerHTML = `<h4>Columns</h4><input type="search" placeholder="Search columns"><div class="list"></div>
-      <div class="foot"><label style="display:flex;gap:6px;align-items:center;white-space:nowrap">Freeze first <select class="frz-sel">${[0,1,2,3,4].map(n => `<option${n === T.st.freeze ? " selected" : ""}>${n}</option>`).join("")}</select> columns</label></div>`;
-    const list = box.querySelector(".list"), search = box.querySelector("input");
+      <div class="foot"><label style="display:flex;gap:6px;align-items:center;white-space:nowrap">Freeze first <select class="frz-sel">${[0,1,2,3,4].map(n => `<option${n === T.st.freeze ? " selected" : ""}>${n}</option>`).join("")}</select> columns</label><a href="#" class="restore"></a></div>`;
+    const list = box.querySelector(".list"), search = box.querySelector("input"), rest = box.querySelector(".restore");
     const draw = () => {
       const q = search.value.toLowerCase();
-      list.innerHTML = T.st.order.map(id => T.colMap[id]).filter(c => c.label.toLowerCase().includes(q))
-        .map(c => `<label><input type="checkbox" value="${c.id}"${T.st.hidden.includes(c.id) ? "" : " checked"}>${esc(c.label)}</label>`).join("");
+      list.innerHTML = T.st.order.filter(id => !T.st.deleted.includes(id)).map(id => T.colMap[id]).filter(c => c.label.toLowerCase().includes(q))
+        .map(c => `<label><input type="checkbox" value="${c.id}"${T.st.hidden.includes(c.id) ? "" : " checked"}><span class="cl">${esc(c.label)}</span><button class="cdel" data-id="${c.id}" title="Delete this column for good">×</button></label>`).join("");
+      const n = T.st.deleted.length; rest.textContent = n ? `Restore ${n} deleted` : ""; rest.hidden = !n;
     };
     list.addEventListener("change", e => {
       const id = e.target.value; T.st.hidden = T.st.hidden.filter(h => h !== id); if (!e.target.checked) T.st.hidden.push(id);
       T.save(); T.refresh();
     });
+    list.addEventListener("click", e => {
+      const b = e.target.closest(".cdel"); if (!b) return; e.preventDefault();
+      const id = b.dataset.id; T.st.deleted.push(id); delete T.st.filters[id]; if (T.st.sort && T.st.sort.id === id) T.st.sort = T.o.defaultSort || null;
+      T.save(); T.refresh(); draw();
+    });
+    rest.addEventListener("click", e => { e.preventDefault(); T.st.deleted = []; T.save(); T.refresh(); draw(); });
     search.addEventListener("input", draw);
     box.querySelector(".frz-sel").addEventListener("change", e => { T.st.freeze = +e.target.value; T.save(); T.refresh(); });
     draw(); openPop(box, x, y); search.focus();
