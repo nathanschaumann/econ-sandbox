@@ -225,7 +225,17 @@ choices; those are settled unless he reopens them.
 - **Founders' loans** (personally guaranteed) and **company loans** (business's own name, a year old): the borrower
   picks the term (3, 5, 7 or 10 years; plan item 12 replaces a fixed 7) whose payments are worth least to them at what
   their own money earns (founder: the business's expected return or their savings rate; company: owners' required
-  yield), each term priced by the banks for that borrower; **wage loans** (24 months, at most 2 months of sales); three
+  yield), each term priced by the banks for that borrower, **plus the cost of the payments pushing them under** (Nathan
+  2026-12-03: businesses nearly all took 3-year loans with big payments). The borrower's spare cash is a random walk:
+  it starts at its cushion (plus two months' flow: three missed payments in a row is a default), drifts by what it
+  clears a month less the payment, and swings by its own record of free cash between paydays (the payout cushion's
+  record; a founder with none uses the typical business's in that industry, else the town's). The extra chance of going
+  under within the term that the payments add (Brownian first passage with vs without them) × what it would lose
+  (company: the owners' shares at their price; founder: what they put in plus 3 years of the business's expected
+  profit) is added to each term's cost (`coTerm`, `defaultCost`, `ruinP`). Only the extra chance counts: a business that
+  would go under anyway gains nothing from a longer loan. Swinging businesses pick longer loans; steady ones still pick 3
+  years when their money earns less than the loan costs. Loans signed, seeds 1-4 × 5 years: companies 3/5/7/10 years
+  96/0/0/3% (264 loans) before, 67/12/7/15% (292) after; founders 100% 10 years both (their expected return beats the loan rate). **wage loans** (24 months, at most 2 months of sales); three
   missed payments or closing while owing is a default and goes into the industry's record.
 - **Construction loans** (Nathan, 2026-12-02: priced loans secured on the home being built; `conLoan`). A builder whose own
   money (plus the wage loan a bank would make it today, plus what it has built) doesn't cover the crew cost of its next
@@ -605,6 +615,25 @@ shares and retirement accounts together are about one year of the town's essenti
 9-10 years of a household's essentials and housing. The plan cuts extras to nothing for most people over 50 and they
 still fall short, so plans keep moving back. Fixing it means real pay rising against essential prices (the start's
 price overshoot), not the retirement choice.
+
+**Loan length counts the borrower's default risk (2026-12-03, 16 seeds × 20 years):**
+
+| Measure | Planned retirement | Loan-length risk |
+|---|---|---|
+| Collapses | 6 | 3 (seeds 1, 5, 14: 185-212 days over 20%) |
+| Unemployment | 6.67% | 6.06% |
+| Homeless (year 20) | 41.9 (49.6) | 39.8 (49.3) |
+| Homeowners (year 20) | 32% (19%) | 31% (19%) |
+| Real GDP per person, year 20 | $8,300 | $8,465 |
+| Company-loan defaults per loan-year | 0.404 (founder loans 0.511) | 0.387 (founder loans 0.529) |
+| Bank failures per seed | 6.5 | 5.6 |
+| Loan rates: mortgages / founders / companies | 9.0 / 18.7 / 23.9% | 9.4 / 20.5 / 24.5% |
+| CPI years 1 / 2 / 5 / 10 / 20 | 2,426 / 2,297 / 2,261 / 1,873 / 3,001 | 2,426 / 2,286 / 2,390 / 2,333 / 4,805 |
+
+Seed-to-seed noise is large (one run path change moves collapses by several), so the better collapse count is not
+proof the change helps. CPI year 20 up (seed 2's lone farm at 3,977× cost, seed 11's utility at 1,294×: protected
+sellers, see Prices). Self-test: the 11 known failures plus populationChanges (the long-run fixture's births/deaths
+count, path-dependent).
 
 ## Open questions
 - **Items 12-14 and planned retirement (2026-12-03): 4-6 collapses, real GDP per person $7-8k, homeless up.** Not
