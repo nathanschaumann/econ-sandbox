@@ -2709,7 +2709,7 @@ const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (
    weighs it the same way: its money runs out in D days, and then the bank takes the home and sells it (forcedWorth: what
    such a sale brings, less foreclosure costs), so it cuts faster; in debt, waiting costs it the debt's rate; a bank holding
    a foreclosure waits at its mortgage rate plus how short of money it is. Asks are measured against the home's
-   comparables' value (saleRef) and the home's market rent (letRef). Renewing a sitting tenant's rent is unchanged
+   comparables' value (saleRef) and the landlords' yardstick (letRef: what renters earn). Renewing a sitting tenant's rent is unchanged
    (rentTarget, plan item 3), as are business property's rents and asks. ---- */
 const ASK_HIGH = Math.LN2, CUT_KS = [0.0005, 0.001, 0.002, 0.004, 0.007, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12], CUT_DZ = 0.02;
 // What a listing falling at k a day from z0 (log ask ÷ ref) is worth today: deals come at f·λ(z) a day (H's record); pay(z):
