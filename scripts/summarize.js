@@ -22,6 +22,7 @@ console.log('layoffs/yr',f1(m('laidYr')),'payroll',f1(m('payYr')),'missedPayroll
 const mk=IND.map((n,g)=>{const v=R.map(r=>r.mk[g]).filter(x=>x!=null).sort((a,b)=>a-b); return v.length? n+' '+v[v.length>>1].toFixed(2):null}).filter(Boolean);
 console.log('markups (median of seed medians):',mk.join(', '));
 const top=R.map(r=>r.mkMax).sort((a,b)=>b.v-a.v)[0]; console.log('highest markup',f2(top.v),top.g,'day',top.day,'firms in industry',top.n);
+if (R[0].one20!=null) console.log('yr-end: industries with one seller avg',(R.reduce((a,r)=>a+r.one20,0)/R.length).toFixed(2),'| highest markup at yr end',f2(Math.max(...R.map(r=>r.mk20||0))),'| median of seeds highest markup (run)',f2(R.map(r=>r.mkMax.v).sort((a,b)=>a-b)[R.length>>1]));
 const fl=k=>{let a=0,b=0; for(const r of R){a+=r.fl[k][0]; b+=r.fl[k][1];} return b?(100*a/b).toFixed(0)+'% of '+b+' bank-days':'-';};
 console.log('at floor: first',fl('first'),'| second',fl('second'),'| newer',fl('newer'),'| days with a borrower turned away at every bank',(m('ratDays')/YRS/3.65).toFixed(0)+'%');
 for (const k of ['m','b','c']) {
