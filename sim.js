@@ -728,7 +728,7 @@ function entryView(g) {
   if (Q > 0 && mcE > 0 && isFinite(need)) {
     let lo = mcE / 100, hi;
     if (isFinite(pStar)) hi = gainAt(pStar + 0.01) >= 0 ? pStar + 0.01 : null;
-    else { hi = lo * 2; for (let i = 0; i < PRICE_LADDER && gainAt(hi) < 0; i++) { lo = hi; hi *= 2; } if (gainAt(hi) < 0) hi = null; }
+    else { const top = TD.nodes ? TD.nodes[0] : Infinity; hi = lo * 2; for (let i = 0; i < PRICE_LADDER && gainAt(hi) < 0 && hi < top; i++) { lo = hi; hi *= 2; } if (gainAt(hi) < 0) hi = null; }   // (nobody buys above the top of the households' curve)
     if (hi != null) { let a = gainAt(lo) >= 0 ? lo / 2 : lo, b = hi; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; } pLim = b; }
   }
   return { g, n, Q, qE: qE(entP(pMin)), e, s: TD.s, D: TD.D, EY, per, mcE, pMin, pStar, cost, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP,
@@ -1298,7 +1298,7 @@ const cheapestBank = () => bankList().sort((x, y) => x.rate - y.rate || x.id - y
    (its savings or overnight rate + b.lam), it refuses. The base track record is calibrated on what each loan was
    expected to do: exposure counts each loan-year weighted by its multiplier at signing (l.m), so the base is the
    default rate of an average borrower. */
-const PD_K = 4, PD_DSR0 = 0.3, PD_BUF = 6, PD_HIST_BK = 4, PD_HIST_DEF = 2, LGD_MIN = 0.05, FORE_REC = 0.9,
+const PD_K = 4, PD_DSR0 = 0.3, PD_BUF = 6, PD_HIST_BK = 4, PD_HIST_DEF = 2, FORE_REC = 0.9,
   MR_PRIOR = 0.01, MR_PW = 50, LAM_UP = 0.25, LAM_DOWN = 0.1;
 const incMonth = c => c.inc / INC_DAYS * 30;
 const depBasics = c => depsOf(c) * 30 * (cents(indPrice(0)) + cents(indPrice(1)));   // a month of basics for the people they pay for
@@ -1312,10 +1312,10 @@ function riskAt(q, r) {
 // The rate that earns the most a year from this borrower (where s peaks): a coarse scan, then a ternary search. Cached on q.
 function riskPeak(q) {
   if (q.peak) return q.peak;
-  let best = RATE_MIN, bs = -Infinity;
+  let best = 0, bs = -Infinity;
   // every rate up, until well past the best (the expected return only falls beyond it: defaults rise with the payments)
-  for (let r = RATE_MIN, i = 0; i < PRICE_LADDER && !(r > 2 * best + 10 && riskAt(q, r).s < bs); r += 2, i++) { const s = riskAt(q, r).s; if (s > bs) { bs = s; best = r; } }
-  let a = Math.max(RATE_MIN, best - 2), z = best + 2;
+  for (let r = 0, i = 0; i < PRICE_LADDER && !(r > 2 * best + 10 && riskAt(q, r).s < bs); r += 2, i++) { const s = riskAt(q, r).s; if (s > bs) { bs = s; best = r; } }
+  let a = Math.max(0, best - 2), z = best + 2;
   for (let i = 0; i < 16; i++) { const m1 = a + (z - a) / 3, m2 = z - (z - a) / 3; if (riskAt(q, m1).s < riskAt(q, m2).s) a = m1; else z = m2; }
   const r = Math.round((a + z) / 2 * 100) / 100;
   return (q.peak = { r, ...riskAt(q, r) });
@@ -1325,7 +1325,7 @@ function offerFrom(b, q) {
   const pk = riskPeak(q), floor = fundCost(b) + (b.lam || 0), T = b.rate + (q.biz ? BL_MARGIN : 0);
   if (pk.s <= floor) return null;
   if (pk.s <= T) return { b, ...pk, peak: true };
-  let a = RATE_MIN, z = pk.r;
+  let a = 0, z = pk.r;
   if (riskAt(q, a).s >= T) z = a;
   else for (let i = 0; i < 20; i++) { const m = (a + z) / 2; if (riskAt(q, m).s >= T) z = m; else a = m; }
   const r = Math.ceil(z * 100) / 100;
@@ -1352,7 +1352,7 @@ const otherPays = c => S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id 
 function mortQ(c, amt, value, own) {                                   // a mortgage of amt on a home worth value; own: their down payment
   const O = otherPays(c);
   return { kind: "m", amt, n: 360, Y: incMonth(c) - depBasics(c), O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c), base: mortBase(),
-    lgd: Math.max(LGD_MIN, (amt - FORE_REC * value) / amt * bizLGD()) };
+    lgd: Math.max(0, (amt - FORE_REC * value) / amt * bizLGD()) };
 }
 // What one repair adds to a home's value (cents): REPAIR_PTS of condition, at the gap between good-repair and run-down
 // comparable homes (the comparables' κ).
@@ -1398,12 +1398,12 @@ const histOf = c => c.bkUntil > S.day ? PD_HIST_BK : (c.bks > 0 || c.bizDefAmt >
 function bizQ(c, amt, coll, g, earnMonth, profitMonth, own, n) {
   const O = S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0) + bizPayOf(c) + Math.round(c.debt / 24);
   return { kind: "b", amt, n, Y: earnMonth + Math.max(0, profitMonth) - depBasics(c), O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c),
-    base: bizDefaultRate(g), biz: true, lgd: Math.max(LGD_MIN, (amt - coll) / amt * bizLGD()) };
+    base: bizDefaultRate(g), biz: true, lgd: Math.max(0, (amt - coll) / amt * bizLGD()) };
 }
 // A business borrowing in its own name: its monthly sales carry the payments, its cash is the cushion, the capital it buys backs it.
 function coQ(f, amt, n, coll, kind = "c") {
   return { kind, amt, n, Y: f.revY * 365 / 12, O: coPayOf(f), buf: Math.max(0, fLiq(f) - f.fund - f.pre - f.mBud), hist: f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1,
-    base: bizDefaultRate(f.g), biz: true, lgd: Math.max(LGD_MIN, (amt - coll) / amt * bizLGD()) };
+    base: bizDefaultRate(f.g), biz: true, lgd: Math.max(0, (amt - coll) / amt * bizLGD()) };
 }
 // What a startup in g is expected to earn a month after paying its founder: entryView's profit at its planned price
 // (5% under the cheapest), cached for the day.
@@ -1434,8 +1434,8 @@ function switchBank(c, nb) { if (c.bk === nb.id) return; ibPay(S.firms[c.bk], nb
 function moveDep(a, b, x) { if (x <= 0) return; a.dep -= x; b.dep += x; ibPay(S.firms[a.bk], S.firms[b.bk], x); }
 // Days of living costs a person keeps in pocket at savings rate sav (%): the classic square-root rule (cash held falls
 // with the square root of the interest it gives up), KEEP_DAYS at KEEP_SAV, between KEEP_MIN and KEEP_MAX days.
-const KEEP_DAYS = 30, KEEP_SAV = 2, KEEP_MIN = 7, KEEP_MAX = 60;
-const cashKeep = sav => Math.max(KEEP_MIN, Math.min(KEEP_MAX, KEEP_DAYS * Math.sqrt(KEEP_SAV / Math.max(0.1, sav || 0))));
+const KEEP_DAYS = 30, KEEP_SAV = 2, KEEP_SAV0 = 1e-4;   // (KEEP_SAV0: a numeric guard against a 0% rate)
+const cashKeep = sav => KEEP_DAYS * Math.sqrt(KEEP_SAV / Math.max(KEEP_SAV0, sav || 0));
 function deposit(c, x) { if (x <= 0) return; c.cash -= x; c.dep += x; S.firms[c.bk].res += x; }
 /* ---- Business savings (see DECISIONS, "Businesses bank their spare cash") ----
    Every business but a bank keeps its spare cash in a savings account (f.dep) at a bank (f.bk), earning that bank's
@@ -2152,7 +2152,7 @@ const conUndrawn = f => f.cls.reduce((a, id) => { const l = S.cl[id]; return a +
 function conQ(f, amt, V) {
   const age = S.day - f.founded, rec = f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1;
   return { kind: "k", amt, n: CON_MONTHS, Y: V / CON_MONTHS, O: coPayOf(f) + (conOwed(f) + conUndrawn(f)) / CON_MONTHS, buf: Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)),
-    hist: rec * (1 + Math.max(0, 1 - age / 365)), base: bizDefaultRate(f.g), biz: true, lgd: Math.max(LGD_MIN, (amt - FORE_REC * V) / amt * bizLGD()) };
+    hist: rec * (1 + Math.max(0, 1 - age / 365)), base: bizDefaultRate(f.g), biz: true, lgd: Math.max(0, (amt - FORE_REC * V) / amt * bizLGD()) };
 }
 function conLoan(f, amt, V, accept) {
   if (!(amt > 0) || !(V > 0) || f.g === BANK) return null;
@@ -3781,7 +3781,7 @@ function tasteCost(c, techW) {
 // How much faster extras grow for whoever pays for them: how many times their plan, per person, covers their extras after essentials.
 function richOf(pay, plan, techW) {
   const [e, x] = tasteCost(pay, techW);
-  return Math.min(RICH_CAP, Math.max(0.5, x > 0 ? (plan / (1 + depsOf(pay)) - e) / x : 1));
+  return Math.min(RICH_CAP, Math.max(0, x > 0 ? (plan / (1 + depsOf(pay)) - e) / x : 1));
 }
 const mortality = c => (MORT_M + MORT_A * Math.exp(MORT_B * ageOf(c))) / 365;   // chance of dying today
 function childTalent(p, r) {                                             // regresses halfway toward the median of 1
