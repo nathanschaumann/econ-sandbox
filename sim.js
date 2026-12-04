@@ -117,7 +117,7 @@ const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K =
 // means bigger payments, so a likelier default and a higher rate). Money earning more than the loan's rate makes a long
 // term worth more; money earning less, a short one.
 const VACANT_DAYS = 30, HANDOFF_PAY = 0.5;   // a business that lost its last worker stays open up to VACANT_DAYS hiring, if it was paying at least HANDOFF_PAY × the average wage
-const FOUNDER_DAYS = 365, BL_TERMS = [12, 24, 36, 60, 84, 120, 180, 240, 300, 360], BL_MARGIN = 1.5, BL_PRIOR_DR = 0.08, BL_PRIOR_LGD = 0.5, BL_PW = 10, BL_IW = 5, BL_LW = 2, BL_KEEP = 1 - 1 / (5 * 365);
+const BL_TERMS = [12, 24, 36, 60, 84, 120, 180, 240, 300, 360], BL_MARGIN = 1.5, BL_PRIOR_DR = 0.08, BL_PRIOR_LGD = 0.5, BL_PW = 10, BL_IW = 5, BL_LW = 2, BL_KEEP = 1 - 1 / (5 * 365);
 // Research (see researchDay). Each business sends a share of its workers (f.rs, 0-RS_MAX) to research instead of
 // producing. Its yearly chance of a breakthrough is RD_P × the industry's payoff (IND[g].rd) × the "Research payoff" setting
 // × √(rs × its share of the industry's workforce / RS_MAX) (diminishing returns); a breakthrough multiplies its technology
@@ -4657,14 +4657,16 @@ function tick() {
   const hiring = S.firms.filter(f => !f.closed && (counts[f.id] === 0 || (f.g === B ? (!f.losing || f.workPays) && (f.crew || 0) > counts[f.id] : f.g !== BANK && !f.payShort && wantN(f) > 0)));
   const apps = S.firms.map(() => []);
   // Their own job: the last 30 days' pay here (before the first paycheck, what it posts). A founder gives their own
-  // business a year (FOUNDER_DAYS) before looking around, then counts their dividends too.
+  // business, counting their stake in it (see mineOf).
   const mineOf = c => {
     const f = S.firms[c.job];
-    if (f.founder === c.id && S.day - (f.opSince ?? f.founded) < FOUNDER_DAYS) return Infinity;
     const p = pay30(c), w = p != null ? offerValue(c, f, p) : c.offerAt != null && c.offerSince === c.jobSince ? c.offerAt : expected(c, f);   // before the first paycheck: what they were offered
     if (f.founder !== c.id) return w;
-    const h = holdOf(c, f);
-    return w == null ? null : w + (h ? divYear(f) * h.shares * 7 / 365 : 0);
+    // Their stake: its dividends, or, in its first year (no year of dividends yet; was a fixed year, FOUNDER_DAYS, before
+    // they'd look at all), what they expected it to earn a month (f.ev0) as the startup record now scales it.
+    const h = holdOf(c, f), young = S.day - (f.opSince ?? f.founded) < 365 && f.ev0 > 0;
+    const stake = !h ? 0 : (young ? Math.max(divYear(f) * h.shares * 7 / 365, f.ev0 * suTrack(f.g) * 7 / 30 * h.shares / f.shares) : divYear(f) * h.shares * 7 / 365);
+    return w == null ? null : w + stake;
   };
   if (hiring.length) for (const c of S.cit) {
     if (!inWorkforce(c)) continue;                                     // children, retirees and the dead don't look for work
