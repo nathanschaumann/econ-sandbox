@@ -2074,7 +2074,7 @@ function buyMachines() {
       if (want < 1) break;
       const p = cents(s.price), u = Math.min(room.get(s), want / p); if (u <= 0) continue;
       const amt = Math.min(want, Math.round(u * p)); if (amt <= 0) continue;
-      room.set(s, room.get(s) - u); s.stock -= u;
+      room.set(s, room.get(s) - u); s.stock -= u; s.sold += u;           // (machines sold are sales like any other: the maker plans its output on them too)
       if (s !== f) { fPay(f, amt); s.cash += amt; } s.totalSales += amt;
       f.mBud -= amt; f.km += u; want -= amt; S.invDay += amt; f.invTot += amt; S.gdpD.mach += amt;
     }
@@ -2521,7 +2521,7 @@ function bizPropDay(essDay) {
     if (pay > freeCash(f)) f.mBud = Math.max(0, f.mBud - (pay - freeCash(f)));
     payRent(f, P, pay); P.owed = bill - pay;
     if (behind && P.owed >= 2 * P.rent) { vacate(i); S.bizEvictions++; continue; }
-    P.rent = stepTo(Math.max(1, P.rent), bizRentTarget(i), pw); P.due = S.day + LEASE_DAYS;   // renews at what the owner would ask (at most a weekly price step away)
+    P.rent = bizRentTarget(i); P.due = S.day + LEASE_DAYS;   // renews at what the owner would ask (no longer at most a weekly price step away: 2026-12-04)
   }
   for (const i of idx) {
     const P = S.lots[i].biz;
@@ -2529,13 +2529,13 @@ function bizPropDay(essDay) {
       if (P.oc >= 0 && !P.sale && owes(S.cit[P.oc]) > 0) listProp(i);
     } else {
       const age = S.day - P.vac;
-      if (age > 0 && age % 7 === 0) P.rentAsk = Math.max(1, stepTo(P.rentAsk, bizRentTarget(i), pw));   // weekly: toward what it would choose now
+      if (age > 0 && age % 7 === 0) P.rentAsk = bizRentTarget(i);   // weekly: what it would choose now
       if (!P.sale && age >= BIZ_LIST) listProp(i);
       // Empty long enough (a bare lot: a month), the owner sells it to a builder at the builders' bid: homes pay more than nobody.
       if (age >= (P.u < BIZ_EMPTY_U ? 30 : BIZ_CONVERT) && convertLot(i)) continue;
     }
     if (P.sale) hzSee(S.hz.P, Math.log(P.sale.ask / Math.max(1, propVal(i))));   // a day listed at this ask
-    if (P.sale && S.day > P.sale.since && (S.day - P.sale.since) % 7 === 0) P.sale.ask = Math.max(Math.round(lotValue(i)), stepTo(P.sale.ask, propAsk(i), pw));   // weekly: toward what it would choose now
+    if (P.sale && S.day > P.sale.since && (S.day - P.sale.since) % 7 === 0) P.sale.ask = Math.max(Math.round(lotValue(i)), propAsk(i));   // weekly: what it would choose now
   }
   // Investors: a citizen with the price plus two months of costs to spare (richest first), else a business with three times
   // the price in free cash, buys a listed building when a year of its market rent is INVEST_YIELD of the price or more.
@@ -2862,7 +2862,8 @@ const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (
    a foreclosure waits at its mortgage rate plus how short of money it is. Asks are measured against the home's
    comparables' value (saleRef) and the landlords' yardstick (letRef: what renters earn). Renewing a sitting tenant's rent is unchanged
    (rentTarget, plan item 3), as are business property's rents and asks. ---- */
-const CUT_KS = [0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.004, 0.007, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.35, 0.6, 1], CUT_DZ = 0.02;
+const CUT_KS = [   // a starting grid; the best speed is then narrowed to any value between its neighbours (see cutPlan)
+  0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.004, 0.007, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.35, 0.6, 1], CUT_DZ = 0.02;
 // What a listing falling at k a day from z0 (log ask ÷ ref) is worth today: deals come at f·λ(z) a day (H's record); pay(z):
 // what a deal at z brings (a sale's price; a letting's rent until the tenancy ends); payJ(z): how much of the value of the
 // home falling empty again (J) a deal at z brings back (a letting: the discounted chance the tenancy has ended); c a day to
@@ -2892,6 +2893,13 @@ function cutPlan(H, z0, f, rho, c, pay, zMin, D = 0, dv = 0, payJ = null, zF = z
     if (payJ) { const [wf, wfJ] = Math.abs(zF - z0) < 1e-9 ? [w, wJ] : cutWorth(H, zF, k, f, rho, c, pay, payJ, zMin, D, dv); v = w + wJ * wf / Math.max(1e-9, 1 - wfJ); }
     if (v > best.w) best = { k, w: v };
   }
+  // Any speed (not only the grid's): narrowed between the grid speeds either side of the best (golden section on log k).
+  const at = k => { const [w, wJ] = cutWorth(H, z0, k, f, rho, c, pay, payJ, zMin, D, dv); if (!payJ) return w; const [wf, wfJ] = Math.abs(zF - z0) < 1e-9 ? [w, wJ] : cutWorth(H, zF, k, f, rho, c, pay, payJ, zMin, D, dv); return w + wJ * wf / Math.max(1e-9, 1 - wfJ); };
+  const i = CUT_KS.indexOf(best.k), gr = (Math.sqrt(5) - 1) / 2;
+  let a = Math.log(i > 0 ? CUT_KS[i - 1] : best.k / 3), b = Math.log(i < CUT_KS.length - 1 ? CUT_KS[i + 1] : best.k * 3);
+  let x1 = b - gr * (b - a), x2 = a + gr * (b - a), v1 = at(Math.exp(x1)), v2 = at(Math.exp(x2));
+  for (let it = 0; it < 10; it++) { if (v1 >= v2) { b = x2; x2 = x1; v2 = v1; x1 = b - gr * (b - a); v1 = at(Math.exp(x1)); } else { a = x1; x1 = x2; v1 = v2; x2 = a + gr * (b - a); v2 = at(Math.exp(x2)); } }
+  if (v1 > best.w) best = { k: Math.exp(x1), w: v1 }; if (v2 > best.w) best = { k: Math.exp(x2), w: v2 };
   return best;
 }
 // Business property's asking price (plan item 6, unchanged: homes now start high and come down, see above). Listed at price
@@ -3044,7 +3052,7 @@ function housingDay(essDay) {
   for (const h of liveHouses()) {
     if (h.occ < 0 || h.ownerC < 0 || h.occ === h.ownerC || h.due !== S.day) continue;
     const t = S.cit[h.occ];
-    h.rent = Math.max(rentFloor(), stepTo(h.rent, rentTarget(h), P.priceWeek / 100));
+    h.rent = rentTarget(h);                                           // renews at what the landlord would ask now (was at most a weekly price step from the old rent)
     const moveCost = MOVE_DAYS * monthlyInc(t) / 30;
     let cheaper = null;
     if (h.owed <= 0) {                                                 // a better home for them: worth more to them, less its rent, by more than moving costs
@@ -3590,7 +3598,7 @@ function startupTerms(c, g, avgWage, essDay, books) {
   if (g !== BANK && (!builder || !openFirms(MFG).length)) return null;   // a bank buys no premises: its cost is the equity it starts with
   const cost = Math.round(g === BANK ? Math.max(IND[g].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total, S.bankEq || 0) : IND[g].capWk * avgWage * params.startCostX);   // a bank: at least BANK_EQ0 of all money as equity (and what an equal share of the loans needs, S.bankEq)
   let ws = 0, wn = 0; for (const f of openFirms(g)) if (f.weeklyWage != null) { const n = staff(f); ws += f.weeklyWage * n; wn += n; }
-  const earnMonth = (wn ? ws / wn : avgWage) * 30 / 7;                // what a worker there makes a month
+  const hrG = avgHr(g) || avgHr(), earnMonth = hrG > 0 ? hrG * prodRel(c, g) * HOURS_WEEK * 30 / 7 : (wn ? ws / wn : avgWage) * 30 / 7;   // what they'd make there a month: its rate × their own productivity in it (a newcomer to a trade makes less than its average worker)
   const pm = bizProfitMonth(g);
   if (g === BANK) return { builder, earnMonth, pm, ...financeTerms(c, cost, g, earnMonth, essDay, pm, RESALE * cost, books) };
   // Premises (see spaceOptions): the cheapest a month it can finance; none to be had, it can't open. A lease's rent is a
@@ -4350,6 +4358,22 @@ function founderTakes(avgWage) {
     let ws = 0, wn = 0; for (const f of openFirms(x)) if (f.weeklyWage != null) { ws += f.weeklyWage * n[f.id]; wn += n[f.id]; }
     const t = (wn ? ws / wn : avgWage) * 30 / 7 + (v.profitH - v.need) / (v.EY * 12); return Number.isFinite(t) ? t : -Infinity; });
 }
+// What founding in g would pay this person a month: as founderTakes, but their own pay there (the industry's rate × their
+// own productivity in it: a newcomer to a trade earns less than its seasoned workers), not its average worker's (traced
+// 2026-12-04: founders opened in trades they were new to, paid themselves a third of what they had earned in their own,
+// and left for the first job in it, usually within three months).
+function typWages(avgWage) {                                            // each industry's average weekly wage (cents)
+  const n = new Array(S.firms.length).fill(0); for (const x of S.cit) if (x.job >= 0) n[x.job]++;
+  const w = IND.map((_, g) => { let ws = 0, wn = 0; for (const f of openFirms(g)) if (f.weeklyWage != null) { ws += f.weeklyWage * n[f.id]; wn += n[f.id]; } return wn ? ws / wn : avgWage; });
+  const all = avgHr() || 0; w.hr = IND.map((_, g) => avgHr(g) || all); return w;
+}
+function ownTake(c, g, take, tw) {
+  if (!(take[g] > -Infinity)) return -Infinity;
+  return take[g] + (tw.hr[g] * prodRel(c, g) * HOURS_WEEK - tw[g]) * 30 / 7;
+}
+// What this person earns now a month: their job's pay, or out of work, what their own trade pays them (its rate × their
+// productivity in it) times the chance of being in work (the town's employment rate).
+const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) : (c.lastG != null && c.lastG >= 0 && tw.hr[c.lastG] > 0 ? tw.hr[c.lastG] * prodRel(c, c.lastG) * HOURS_WEEK : avgWage) * Math.max(0, 1 - (S.uRate || 0)) * 30 / 7;
 function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   const P = params;
   // take[g]: what founding in g would pay a typical would-be founder a month (see founderTake, with entryView's typical
@@ -4403,7 +4427,7 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
     if (!t) break;                                                   // no builder to fit out the premises
     if (c.goal) c.goal.asked = S.day;
     if (!t.ok) { if (pool === candidates || i < ENTRY_POOL) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay), t.pm); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
-    if (founderTake(t) <= payNow(c, avgWage)) continue;              // founding wouldn't pay them more than they earn now
+    if (founderTake(t) <= ownPayNow(c, avgWage, typWages(avgWage))) continue;   // founding wouldn't pay them more than they earn now (out of work: what their own trade would pay them, at the town's chance of a job)
     if (waitBetter(c, t, essDay)) { S.waitSave = (S.waitSave || 0) + 1; startGoal(c, g, cashAvail(c) + saveMonth(c, goalShare(c, t.loan, t.pm)) * GOAL_WAIT, t.pm); continue; }
     c.goal = null; foundBusiness(c, g, t); opened = true; break;
   }
@@ -4664,18 +4688,24 @@ function tick() {
     // Their stake: its dividends, or, in its first year (no year of dividends yet; was a fixed year, FOUNDER_DAYS, before
     // they'd look at all), what they expected it to earn a month (f.ev0) as the startup record now scales it.
     const h = holdOf(c, f), young = S.day - (f.opSince ?? f.founded) < 365 && f.ev0 > 0;
-    const stake = !h ? 0 : (young ? Math.max(divYear(f) * h.shares * 7 / 365, f.ev0 * suTrack(f.g) * 7 / 30 * h.shares / f.shares) : divYear(f) * h.shares * 7 / 365);
+    const stake = !h ? 0 : (young ? Math.max(divYear(f) * h.shares * 7 / 365, f.ev0 * 7 / 30 * h.shares / f.shares) : divYear(f) * h.shares * 7 / 365);
     return w == null ? null : w + stake;
   };
-  if (hiring.length) for (const c of S.cit) {
-    if (!inWorkforce(c)) continue;                                     // children, retirees and the dead don't look for work
-    const mine = c.job < 0 ? 0 : mineOf(c);
-    if (mine === Infinity) continue;
-    let best = null, bestPay = 0;
-    for (const f of hiring) { if (f.id === c.job) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
-    if (!best) continue;
-    if (takesJob(c, mine, bestPay, rng)) apps[best.id].push(c);
-  }
+  // Job seekers apply to the best-paying opening first; one turned down there (or that filled up) tries the next best
+  // still hiring the same day, and so on down their list (people apply to more than one job; before 2026-12-04 each
+  // applied to one a day, so on 90% of days a business with openings got no applicants at all while the town had people
+  // out of work, and short-handed businesses bid pay up toward the whole value of a worker).
+  const tried = new Map(), mineC = new Map();
+  const applyNext = c => {
+    const t = tried.get(c), mine = mineC.get(c);
+    let best = null, bestPay = 0;   // (one with no openings still sees who would come: it turns them away)
+    for (const f of hiring) { if (f.id === c.job || t.has(f.id) || (f.openings > 0 && f.hired >= f.openings)) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
+    if (!best) return false;
+    t.add(best.id);
+    if (!takesJob(c, mine, bestPay, rng)) return false;
+    apps[best.id].push(c); return true;
+  };
+  const st0 = new Map();
   for (const f of S.firms) {
     if (f.closed) continue;
     // Builders hire up to their crew size; others enough workers (at their average output) to make what they want.
@@ -4684,22 +4714,43 @@ function tick() {
     // a business with nobody working decide on their own terms).
     const pays = counts[f.id] === 0 || f.g === B || f.g === BANK || outVal(f) > f.hr;
     f.openings = counts[f.id] === 0 ? Math.max(1, need) : pays ? need : 0;
-    f.applicants = apps[f.id].length; f.hired = 0;
-    apps[f.id].sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
+    f.applicants = 0; f.hired = 0;
     // ... and each next one only while what they add to its output (with the buildings and machines it has: diminishing
     // returns, after the ones hired before them today) is worth more than their pay (its marginal worker, not its average).
-    const margin = counts[f.id] > 0 && f.g !== B && f.g !== BANK && IND[f.g].aB + IND[f.g].aM > 0;
-    const outAt = u => u > 0 ? IND[f.g].per * f.tech * (1 - f.rs) * capMult(f, u) * u : 0;
-    let uNow = effSum[f.id];
-    for (const c of apps[f.id]) {
-      if (f.hired < f.openings && margin && (outAt(uNow + eff(c, f.g)) - outAt(uNow)) * cents(f.price) <= f.hr * prodRel(c, f.g) * HOURS_DAY) { f.openings = f.hired; }
-      if (f.hired < f.openings) {
-        uNow += eff(c, f.g);
-        if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; }
-        if (c.job < 0 && c.run > 0) rehired(c, posted(c, f));
-        settleJob(c); c.job = f.id; c.jobSince = S.day; c.offerAt = expected(c, f); c.postAt = posted(c, f); c.offerSince = S.day; f.hired++;
-      } else { c.turnedDown++; f.tdw++; }
+    st0.set(f, { margin: counts[f.id] > 0 && f.g !== B && f.g !== BANK && IND[f.g].aB + IND[f.g].aM > 0, uNow: effSum[f.id] });
+  }
+  if (hiring.length) for (const c of S.cit) {
+    if (!inWorkforce(c)) continue;                                     // children, retirees and the dead don't look for work
+    const mine = c.job < 0 ? 0 : mineOf(c);
+    if (mine === Infinity) continue;
+    tried.set(c, new Set()); mineC.set(c, mine);
+    applyNext(c);
+  }
+  for (let round = 0; round < 50; round++) {
+    const rej = [];
+    for (const f of S.firms) {
+      if (f.closed || !apps[f.id].length) continue;
+      const list = apps[f.id]; apps[f.id] = [];
+      f.applicants += list.length;
+      const z = st0.get(f);
+      const outAt = u => u > 0 ? IND[f.g].per * f.tech * (1 - f.rs) * capMult(f, u) * u : 0;
+      list.sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
+      for (const c of list) {
+        if (f.hired < f.openings && z.margin && (outAt(z.uNow + eff(c, f.g)) - outAt(z.uNow)) * cents(f.price) <= f.hr * prodRel(c, f.g) * HOURS_DAY) { f.openings = f.hired; }
+        if (f.hired < f.openings) {
+          z.uNow += eff(c, f.g);
+          if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; }
+          if (c.job < 0 && c.run > 0) rehired(c, posted(c, f));
+          settleJob(c); c.job = f.id; c.jobSince = S.day; c.offerAt = expected(c, f); c.postAt = posted(c, f); c.offerSince = S.day; f.hired++;
+        } else { c.turnedDown++; f.tdw++; rej.push(c); }
+      }
     }
+    let more = false;
+    for (const c of rej) if (applyNext(c)) more = true;
+    if (!more) break;
+  }
+  for (const f of S.firms) {
+    if (f.closed) continue;
     if (hiring.includes(f) && f.hired < f.openings) f.unf++;           // still short-handed after today's hiring
     if (f.hireN != null) f.hireN = Math.max(0, f.hireN - f.hired);
   }
@@ -4744,10 +4795,11 @@ function tick() {
   // typical would-be founder: a worker's pay there plus its expected profit after its cost and loan interest, over
   // its horizon (entryYears)) with what they earn now (payNow); c.lowDays counts the days in a row founding has looked better.
   const take = P.startupDays ? founderTakes(avgWage) : IND.map(() => -Infinity);
-  const best = Math.max(...take);
+  const best = Math.max(...take), gs = IND.map((_, x) => x).filter(x => take[x] > -Infinity), tw = typWages(avgWage);
   for (const c of S.cit) {
     if (!inWorkforce(c)) { c.lowDays = 0; continue; }
-    if (best > payNow(c, avgWage)) c.lowDays++; else c.lowDays = 0;
+    const own = best > -Infinity ? Math.max(...gs.map(x => ownTake(c, x, take, tw))) : -Infinity;
+    if (own > ownPayNow(c, avgWage, tw)) c.lowDays++; else c.lowDays = 0;
   }
   // As many as find it worth it: after each opening the next would-be founder looks again (the newcomer takes its share).
   if (P.startupDays) for (let t = take; startupsDay(avgWage, essDay, t); ) t = founderTakes(avgWage);
@@ -4775,7 +4827,7 @@ function tick() {
     // payments and the earnings forgone, a day). Replaces a fixed 30 days (VACANT_DAYS) for a business that paid at
     // least half the average wage (HANDOFF_PAY).
     const earnY = Math.max(0, divYear(f) * f.shares), gain = earnY / reqYield() - RESALE * capVal(f), waitDay = (bizRentOf(f) + coPayOf(f)) / 30 + earnY / 365;
-    if (!noSpace && (f.pre > 0 || gain > ((f.vacant || 0) + 1) * waitDay)) { f.vacant = (f.vacant || 0) + 1; continue; }
+    if (!noSpace && (f.pre > 0 || (f.hr >= minHr(essDay) && gain > ((f.vacant || 0) + 1) * waitDay))) { f.vacant = (f.vacant || 0) + 1; continue; }   // (only while its pay would keep a worker in essentials: nobody takes less for long)
     if (!noSpace && sellBusiness(f, essDay)) continue;
     f.left = false; f.vacant = 0;
     const heir = bizHeir(f);
