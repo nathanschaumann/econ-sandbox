@@ -1256,7 +1256,7 @@ const mortgagePay = (amt, ratePct) => { const r = ratePct / 100 / 12; return r =
    All money = pocket cash + business cash + every bank's vault. Interbank loans (S.ibl: {from: lender, to: borrower, amt})
    move vault money between banks. S.rate is the lowest mortgage rate on offer (what the tooltips and charts call "the rate"). */
 const CAP_REQ = 0.08, CAP_DAY0 = 0.15, BANK_EQ0 = 0.02, FAIL_DISC = 0.8, LIQ_DAYS = 30,
-  SAV_STEP = 0.25, SAV_SPREAD = 1.5, SAV_LOOK = 0.1, SAV_GAP = 0.5, IB_ASK = 0.5, BANK_ENTRY_SPREAD = 3.5, BANK_GAP = 365, BANK_ENTRY_RAT = 0.9;
+  SAV_STEP = 0.25, SAV_SPREAD = 1.5, SAV_LOOK = 0.1, SAV_GAP = 0.5, IB_ASK = 0.5;
 const bankList = () => S.firms.filter(f => !f.closed && f.g === BANK);
 const bankOf = c => S.firms[c.bk];
 const cashAvail = c => c.cash + Math.min(c.dep, S.firms[c.bk].res);   // what they can spend today: pocket cash and the savings their bank can pay out
@@ -3532,7 +3532,7 @@ function startupTerms(c, g, avgWage, essDay, books) {
   const staff = f => S.cit.filter(x => x.job === f.id).length;
   const builder = openFirms(B).map(f => [f, staff(f)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id)[0]?.[0];
   if (g !== BANK && (!builder || !openFirms(MFG).length)) return null;   // a bank buys no premises: its cost is the equity it starts with
-  const cost = Math.round(g === BANK ? Math.max(IND[g].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total) : IND[g].capWk * avgWage * params.startCostX);   // a bank: at least BANK_EQ0 of all money as equity
+  const cost = Math.round(g === BANK ? Math.max(IND[g].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total, S.bankEq || 0) : IND[g].capWk * avgWage * params.startCostX);   // a bank: at least BANK_EQ0 of all money as equity (and what an equal share of the loans needs, S.bankEq)
   let ws = 0, wn = 0; for (const f of openFirms(g)) if (f.weeklyWage != null) { const n = staff(f); ws += f.weeklyWage * n; wn += n; }
   const earnMonth = (wn ? ws / wn : avgWage) * 30 / 7;                // what a worker there makes a month
   const pm = bizProfitMonth(g);
@@ -4297,11 +4297,19 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   // (c.lowDays) try the industry where it's highest.
   // Not while running a business of their own (a founder's low early pay doesn't send them off to open another).
   const candidates = S.cit.filter(c => inWorkforce(c) && c.lowDays >= P.startupDays && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
-  // Banking draws a newcomer when borrowers have been turned away for lack of reserves or equity on most days lately
-  // (S.ratEma: a ~90-day average of days with any turned away, over BANK_ENTRY_RAT), or when the gap between
-  // the cheapest mortgage and the best savings rate is BANK_ENTRY_SPREAD points or more (fat margins), or bank pay is high.
-  // At most one new bank a year (BANK_GAP days).
-  const bs = bankList(), bankDraw = S.day - (S.lastBankStart ?? -1e9) >= BANK_GAP && (S.ratEma > BANK_ENTRY_RAT || Math.min(...bs.map(b => b.rate)) - Math.max(...bs.map(b => b.sav)) >= BANK_ENTRY_SPREAD);
+  // Banking draws a newcomer when founding one pays (the same test as any other industry): a new bank expects an equal
+  // share (1/(n+1)) of what the town's banks earn a year on their loans (interest less what they pay savers, bankNet, less
+  // the banks' loan losses, S.bkLoss), as far as its own equity lets it lend (CAP_REQ) at what a dollar lent earns them
+  // now, less a worker's pay; over its horizon (entryYears) that must beat the equity it puts in (enough to hold an equal
+  // share of the loans, at least the minimum to open). No yearly limit and no
+  // fixed triggers: after a bank opens, the next founder sees one more bank sharing the same income.
+  const bs = bankList(), bankCost = Math.max(IND[BANK].capWk * avgWage * P.startCostX, BANK_EQ0 * S.total);
+  const bookL = bs.reduce((a, b) => a + bookOf(b).L, 0), lossY = 12 * (S.bkLoss ? S.bkLoss.m : 0);
+  const netY = bs.reduce((a, b) => a + bankNet(b), 0) * 365 - lossY * bookL, margin = bookL > 0 ? netY / bookL : 0;   // what a dollar lent earns its bank a year, net
+  // Its founder puts in the equity an equal share of the loans needs (CAP_REQ of it), at least the minimum (bankCost).
+  const bankEq = Math.max(bankCost, Math.round(CAP_REQ * bookL / (bs.length + 1))), newInc = Math.min(netY / (bs.length + 1), margin * bankEq / CAP_REQ) - avgWage * 52;
+  S.bankEq = bankEq;
+  const bankDraw = bs.length > 0 && newInc * entryYears() > bankEq;
   const draws = x => x === BANK ? bankDraw : take[x] > -Infinity;
   // High profits draw newcomers too: an industry where a newcomer's expected profit over its horizon (entryYears) (an equal share of
   // the units wanted, just under the cheapest price, at the industry's costs and going pay) beats the startup cost plus
