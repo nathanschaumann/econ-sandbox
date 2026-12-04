@@ -3832,9 +3832,22 @@ function workPV(age, n, r) {
 }
 const savRate = c => Math.max(0.001, (S.firms[c.bk]?.sav || 0) / 100);
 // Cents a day the payer plans to spend (essentials and extras; housing and loan payments are already taken out of income).
+// The rent a homeless adult expects to pay once housed: the cheapest empty home's asking rent (else the market rent),
+// cached for the day. Their spending plan counts it as a cost (traced 2026-12-04: homeless people, most of them working,
+// planned their spending as if housing were free, spent their pay, and on 95% of homeless days had less cash than the
+// cheapest empty home's first month, while 13-45 homes stood empty).
+let RENT_NEED = null;
+function rentNeed() {
+  if (RENT_NEED && RENT_NEED.S === S && RENT_NEED.day === S.day) return RENT_NEED.v;
+  let v = Infinity; for (const h of liveHouses()) if (h.occ < 0 && h.ownerC >= 0 && !h.fore && h.rentAsk > 0 && h.rentAsk < v) v = h.rentAsk;
+  if (!isFinite(v)) v = S.mkt.rent;
+  return (RENT_NEED = { S, day: S.day, v }).v;
+}
+const homeless = c => c.home < 0 && !(c.with >= 0 && dwelling(c) >= 0);
+const planHousing = c => homeless(c) && inWorkforce(c) ? rentNeed() : housingCost(c);
 function spendPlan(p, essDay) {
   const age = ageOf(p), r = savRate(p), T = lifeLeft(age);
-  const fixed = (housingCost(p) + bizPayOf(p)) / 30;                  // a day's housing and loan payments
+  const fixed = (planHousing(p) + bizPayOf(p)) / 30;                  // a day's housing (the homeless: the rent they'll need) and loan payments
   const liq = cashAvail(p) - (p.repFund || 0), goal = p.goal && S.day < p.goal.until ? p.goal.amt : 0;   // (money saved for a startup also backs the rainy-day fund)
   const B = rainyFund(p, essDay), M = Math.max(0, liq - goal) + stocksOf(p) + raValue(p), W = Math.max(0, liq - goal - B) + stocksOf(p) + raValue(p);
   if (p.retired || !inWorkforce(p)) {
@@ -3846,7 +3859,7 @@ function spendPlan(p, essDay) {
   const f = p.job >= 0 ? S.firms[p.job] : null, g = f ? p.inc / INC_DAYS : (S.rehireWk ?? S.avgWk ?? 0) / 7;   // a day's pay
   const work = g * 365 * e * workPV(age, Tw, r) - fixed * 365 * ann(Tw, r);
   const P = penYear(p) + (f && penOn(f) ? PEN_ACC * Tw * g * 365 * outAt(p.planAge) / outAt(age) : 0);   // pension by the planned age
-  const H = 12 * housingCost(p), Tr = Math.max(0, T - Tw), d = Math.max(0, PEN_AGE - p.planAge);
+  const H = 12 * planHousing(p), Tr = Math.max(0, T - Tw), d = Math.max(0, PEN_AGE - p.planAge);
   const pv = W + work + (P * ann(Tr - d, r) * Math.pow(1 + r, -d) - H * ann(Tr, r)) * dw;
   let c = pv / ann(T, r) / 365;
   // Enough at the planned age to pass the retirement test: spend no more than leaves it.

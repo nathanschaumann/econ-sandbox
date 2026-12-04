@@ -1105,3 +1105,44 @@ Measured with Node runs (seeds 1-4, 3-8 years; probes in the session, not kept).
   deliver) and closedLoanBecomesDebt (a fixture business with its pay at the floor now keeps looking for staff instead
   of closing) also fail; both were hidden before by the section error. Passing now: aptLetAlone, saversMoveToBetterRate,
   highProfitDrawsEntry, loanRateRisesWithRisk, rivalStopsRaise, bigMacFromRate, rateFillsCrew.
+
+## Fourth round (2026-12-04): job search, machine sales, founders' own pay, the homeless' rent, the last menus and steps
+Measured with Node probes (seeds 1-4, 3-5 years; probes in the session, not kept) and 8 seeds × 5 years per change.
+- **Businesses with openings got no applicants.** Every job seeker applied to one opening a day, the best-paying; turned
+  down there, they waited for tomorrow and tried the same one again. Seed 1, 3 years, days with 3+ people out of work: a
+  business with openings got nobody on 90% of them (manufacturing: 1,813 openings over 212 days, 12 hires; builders 100
+  of 126 days with nobody). Short of workers, they bid pay up toward the whole value of a worker (a lone builder's rate
+  went $9 → $86 an hour in a year, its cost a unit $52k → $527k, its quote $55k → $974k), while the best payer turned
+  people away. Fix: a seeker turned down (or finding it full) tries the next best opening the same day, down their list
+  (rounds until nobody new applies). Days with openings and nobody applying: 90% → 0-15% for builders, manufacturing,
+  banks, textiles; quick runs, unemployment 10.1% → 7-9%; homes built a year 0.15 → 0.5-0.75.
+- **Machine makers didn't see machine orders.** Machines sold from a manufacturer's stock weren't counted in its units
+  sold, so it planned output on households alone; machine buyers took half its stock and shoppers found it empty
+  (seed 1: makers out of stock on 44% of the days someone had a machine budget; half of all startups closed before their
+  machines all arrived). Machines sold now count as its sales (`buyMachines`), so its weekly plan makes for them too.
+- **Founders judged founding on the trade's average pay, not their own.** A founder's pay in their new business is the
+  trade's rate × their own productivity in it; a newcomer to a trade makes a third to a half of its seasoned workers. The
+  founding test (`founderTakes`, `startupTerms`) counted the trade's average wage. Seed 1: all 37 startups that closed did
+  so within a year (median 57 days), and in every one the founder had left for a job first, paying 2-4× their own pay
+  at the startup. Fix: `ownTake` (founding pays them their own pay there plus the profit) against `ownPayNow` (their job's
+  pay; out of work, their own trade's pay at their productivity × the town's chance of a job); banks judge the loan on
+  that pay too. Also, a young business's founder values their stake at their own forecast (`f.ev0`), not that forecast
+  scaled by other startups' record: the record was near 0 *because* founders walked out, so scaling the stake by it made
+  them walk out (a loop). Seed 1, 4 years: closures within a year 37 → 14, median age 57 → 160 days.
+- **The homeless planned as if housing were free.** Seeds 1 and 3, 5 years: never short of empty homes (13-45 to let),
+  but on 95% of homeless days the person had less cash than the cheapest home's first month; 80% of them had jobs. Their
+  spending plan counted housing at 0. Now a homeless adult's plan counts the cheapest empty home's asking rent (`rentNeed`,
+  `planHousing`). Homeless-days, seed 1: 1,788 → 1,163. Still open: many still can't save it, because essentials (lone
+  sellers' prices) take most of their pay (a working homeless adult on seed 3 spent $500-2,000 a day against a $68-274
+  plan: essentials are bought whatever the plan).
+- **A business with no staff waits for one only at a living wage** (`minHr`, the fix saved in the last round): a rate
+  below a week of essentials draws nobody for long, so it doesn't keep waiting (closedLoanBecomesDebt's fixture).
+- **Caps removed:** rent-renewal and weekly-ask steps (`stepTo`: a home's rent at renewal, a business building's rent at
+  renewal and its weekly asking rent, a business property's weekly sale ask moved at most "Price change per week" toward
+  the owner's choice; now the owner's choice); the menu of cut speeds (`CUT_KS` is now only a starting grid: the best
+  speed is narrowed to any value between its neighbours, golden section on log speed).
+- **Not done:** the minimum-output rule (`K_FLOOR`/`K_CAP`) stays: machine supply improved but startups still wait
+  weeks for machines; not tried again. Bank founding (task 4): measured, not changed. A new bank's horizon is the town's
+  closure rate (`entryYears`, ~1 year while startups churn) and loan losses run 20-35% of the book a year, so an equal
+  share of the banks' net income never covers a worker's pay plus the equity; the fix is fewer failed startups (above),
+  not the test. Builders still deliver on ~180-day plans (their crew plan looks BUILD_T ahead; real buildings take months).
