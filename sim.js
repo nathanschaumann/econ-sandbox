@@ -26,7 +26,7 @@ const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20,
 //   week's change in units wanted (sold + turned away) against the change in its price gives a reading of its demand
 //   elasticity (customers switching to a rival who is cheaper count as part of it). Readings are pooled with weight PX_KEEP
 //   a week (older weeks count less), weighted by how far the price moved, and shrunk toward PX_E0 (worth PX_PRIOR of
-//   price variation). The estimate stays between −PX_EMAX and 0.
+//   price variation). The estimate is never above 0 (demand never rises with the price); no lower limit.
 // - Prices where marginal revenue = marginal cost: price = cost × e / (e − 1) when demand is elastic (e below −PX_ELASTIC).
 //   When it looks inelastic, a higher price brings in more and costs less, so it raises by a full step. Its chosen price
 //   moves at most the "Price change per week" setting a week.
@@ -35,27 +35,19 @@ const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20,
 //   otherwise make X days later, and loses (1 − spoil)^X meanwhile, so with X days of extra stock it counts that much less.
 //   A service with more staff than it needs, after this week's layoffs, counts only the share of its capacity it sells.
 // - Sets output to match: units wanted at the new price (the last 4 weeks' average, moved by the price change at its
-//   elasticity, at most ×PX_QMAX either way), plus for goods that keep, the gap to STOCK_NORM of a day's sales closed over
+//   elasticity, with no limit on how far it moves), plus for goods that keep, the gap to STOCK_NORM of a day's sales closed over
 //   RD_DAYS. It hires (daily) while it makes less than that, and once a week lets go of workers whose output it doesn't
-//   need: least productive first, never the founder or its last worker, at most LAYOFF_WEEK of its staff (at least one).
-// - Weighs the threat of a newcomer (see entryView). Entry is judged by a would-be founder from what the industry's
-//   businesses charge, what a unit costs them at the going pay and how much they sell: a newcomer picks the price that
-//   earns it the most (the markup its customers' elasticity allows, never above a cent under the cheapest) and expects
-//   an equal share of the units wanted (1 / (businesses + 1)) at that price; it opens when that profit over ENTRY_YEARS
-//   beats the startup cost plus the interest on the loan it would need (what a typical would-be founder can't put in
-//   themselves, at a typical borrower's rate, bizRate, over the term they'd choose).
-//   That gives the "entry price": the cheapest price in the industry above which a newcomer would come. A business whose
-//   own price decides it (every rival already charges more) and whose most-profit price is above it compares, over
-//   ENTRY_YEARS: (a) limit pricing, just under the entry price (PX_LIMIT, with its test on top), keeping its customers;
-//   (b) the most-profit price, with chance P a newcomer opens ENTRY_LAG days later, after which it keeps
-//   businesses/(businesses + 1) of its sales at the entry price (prices are competed down to where no further newcomer
-//   would come). It picks the larger. At most one newcomer per industry every ENTRY_LAG days (would-be founders watch
-//   how a fresh one does before following). P (the
-//   threat of entry, from real barriers): 0 if the industry is full (MAX_FIRMS), startups are off, or there's no builder or
-//   manufacturer to fit out premises; otherwise 1 if someone among the
-//   would-be founders could pay for it today (own money, plus a bank loan if a bank would lend: vaults, down payment,
-//   repayments against earnings); if nobody can today, ENTRY_P_LATER (savings grow and vaults refill within the
-//   horizon). Behind a strong barrier (P = 0) a business charges whatever its customers will bear.
+//   need: least productive first, never the founder or its last worker.
+// - Weighs the threat of a newcomer (see entryView: what a would-be founder expects from the town's demand, at the price
+//   n+1 sellers would settle at, over its horizon entryYears). That gives the "entry price": the cheapest price in the
+//   industry above which a newcomer would come. A business whose own price decides it (every rival already charges more)
+//   and whose most-profit price is above it compares, over the horizon: (a) limit pricing, just under the entry price
+//   (PX_LIMIT, with its test on top), keeping its customers; (b) the most-profit price, with chance P a newcomer opens
+//   once would-be founders have watched ("Start a business after" days), after which it keeps businesses/(businesses + 1)
+//   of its sales at the entry price. It picks the larger. P (the threat of entry, from real barriers): 0 if startups are
+//   off or there's no builder or manufacturer to fit out premises; 1 if someone among the would-be founders could pay for
+//   it today (own money, plus a bank loan if a bank would lend); otherwise how often someone could on the days the town
+//   looked (S.cf). No limit on how many businesses an industry has, or how many open a day (2026-12-04).
 // - Sold nothing all week (nobody even asked): it learns nothing about its customers, and cuts a step (not below its
 //   marginal cost).
 const PX_TEST = 0.03, PX_KEEP = 0.85, PX_PRIOR = 0.003, PX_E0 = -3, PX_ELASTIC = 1.05, PX_WEEKS = 4, PX_OUT = 2, PX_LIMIT = 0.99, ENTRY_POOL = 20, PX_EXCESS = 2, PX_SLACK = 0.1,
@@ -77,7 +69,7 @@ const UC_GRID = 0.01;
 // less for someone hired on their own lower offer) for HOURS_WEEK hours a week, paid on payday for the days worked.
 // Once a week (at most) a business picks the rate that earns it the most (rateChoice), up to what one more worker's work is
 // worth; it cuts only when the job market lets it, never because it is losing money. A payroll its cash can't cover comes from a
-// company loan over WAGE_LOAN_MONTHS (all its wage loans at most WAGE_LOAN_CAP of a year's sales); past that it pays
+// company loan over WAGE_LOAN_MONTHS (as much as a bank will price and lend); past that it pays
 // what it can and lets workers go. OWNER_SHARE: the share of sales owners took under the old profit sharing, used to
 // set day-0 rates and a new business's dividend guess.
 const HOURS_WEEK = 40, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24;
@@ -132,9 +124,9 @@ const FOUNDER_DAYS = 365, BL_TERMS = [12, 24, 36, 60, 84, 120, 180, 240, 300, 36
 // (f.tech, output per worker) by 1 + RD_GAIN_LO..RD_GAIN_HI. Rivals copy: each closes RD_DIFFUSE of the gap to the industry's
 // best a year. Once a year each business estimates what its research has earned (each breakthrough's gain × RD_HORIZON years
 // of output) per unit of effort, over a memory of ~RD_MEM years, shrunk toward its industry's record (as if RD_SHRINK_F more
-// years of full effort), which is shrunk toward a guess of RD_PRIOR (RD_SHRINK_I years), and moves its share up to RS_STEP
-// toward the one that earns the most net of the output it gives up.
-const RS_MAX = 0.3, RS_START = 0.05, RS_STEP = 0.02, RD_P = 0.5, RD_GAIN_LO = 0.05, RD_GAIN_HI = 0.15, RD_DIFFUSE = 0.1, RD_HORIZON = 10,
+// years of full effort), which is shrunk toward a guess of RD_PRIOR (RD_SHRINK_I years), and moves its share to
+// the one that earns the most net of the output it gives up (no 30% ceiling or 2-point yearly step since 2026-12-04).
+const RS_MAX = 0.3, RS_START = 0.05, RD_P = 0.5, RD_GAIN_LO = 0.05, RD_GAIN_HI = 0.15, RD_DIFFUSE = 0.1, RD_HORIZON = 10,
   RD_MEM = 10, RD_SHRINK_F = 3, RD_SHRINK_I = 5, RD_PRIOR = 0.3;
 // Ages, births and deaths (see lifeDay). Citizens are born, grow up in their parent's home, work from 18, choose when to
 // retire (see retPlanAge; the starting town's RETIRE0+ are already retired) and die at a Gompertz-Makeham rate: MORT_M + MORT_A·e^(MORT_B·age)
@@ -461,7 +453,7 @@ function undercutDay() {
   return swaps;
 }
 // Output a business doesn't need (see "Pricing"): let go of enough workers to bring output (made a day) down to the
-// target (units a day), least productive first (the founder last), at most LAYOFF_WEEK of the staff (at least one), never
+// target (units a day), least productive first (the founder last), never
 // the last one. Returns those let go.
 function profitLayoffs(f, target, made) {
   const staff = S.cit.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
@@ -531,7 +523,7 @@ function pickTerm(qOf, accept, rho, risk) {
    its own record (flowSeen: free cash between paydays, the same record the payroll cushion uses); a founder with no
    record expects a typical business's swings in that industry, else in town (swingSd). A default costs a business's
    owners the business (its market value); a founder the money they put in and what the business would earn them
-   (ENTRY_YEARS of its expected profit). Swinging sales make big short-term payments risky, so long terms win; a steady
+   (its horizon (entryYears) of its expected profit). Swinging sales make big short-term payments risky, so long terms win; a steady
    business still picks short when its owners' money earns less than the loan costs. */
 // Standard normal CDF (erfc, Numerical Recipes erfcc: fractional error under 1.2e-7).
 function normCdf(x) {
@@ -582,23 +574,20 @@ function typicalOwn() {
   return TYP_OWN.v;
 }
 // How a would-be founder sizes up industry g (see "Pricing" and "7. Startups"), from its businesses' prices, costs and
-// sales. n open businesses sell Q units a day (~30-day averages) at an average price pRef, and customers respond to price
-// with elasticity e (the businesses' own estimates, sales-weighted). A newcomer picks the price that earns it most: the
-// markup e / (e + 1) on its cost (Infinity when demand looks inelastic), at most a cent under the cheapest (entP), and expects an equal share of what the town would buy at its price, at that price, for ENTRY_YEARS: qE(p) =
-// Q × (p / pRef)^e / (n + 1) (the price factor at most ×10 either way). Its marginal cost mcE (cents a
-// unit) is the businesses' own (output-weighted) at the industry's going hourly rate, which it would pay; it pays at
-// least one full-time worker (its founder) however little it sells (per = a worker's output a day), so a small market
-// is a barrier of its own. need = the startup cost + interest over ENTRY_YEARS on a loan of what a typical would-be founder
-// couldn't put in (typicalOwn), at bizRate, over the term they'd pick (termFor, their money earning the business's return).
-// gainAt(p) = what it would earn over ENTRY_YEARS, net of need, if the cheapest price were p; profitH = that at today's
-// cheapest price, + need; pLim = the lowest price at which gainAt turns positive (the entry price, dollars; Infinity if
-// none up to ~10,000× its cost). canFund() = someone in the workforce (not running a business of their own) could pay
-// for it today: own money, plus a bank loan if a bank would lend (vaults, down payment, repayments against what a worker
-// there earns). Builders count too, in units of building: their orders a day (f.ordRate, turned-away ones included) at
-// their quotes (f.bp), with what they've learned of how orders respond (f.bpx.e). null for banks and an industry with nobody selling.
+// sales. n open businesses sell Q units a day (~30-day averages) at an average price pRef. The town's demand at any price
+// comes from its households' wants and budgets (townDemand; builders: their own slope). A newcomer expects an equal share
+// (1/(n+1)) of what the town buys at its price, and expects to price where n+1 sellers settle (entrantPrice, Cournot),
+// at most a cent under the cheapest selling price: a deep cut when the incumbents charge far more than that. Its marginal
+// cost mcE is the businesses' own (output-weighted) at the going hourly rate; it pays at least one full-time worker (per =
+// a worker's output a day). Over its horizon (entryYears: discounted by the owners' required yield and the town's closure
+// record), need = the startup cost + its loan's interest (what a typical would-be founder couldn't put in, typicalOwn,
+// at bizRate, over the term they'd pick). gainAt(p) = what it would earn net of need if the cheapest price were p;
+// profitH = that at today's cheapest + need; pLim = the lowest p at which gainAt turns positive (the entry price, dollars;
+// Infinity if none: nobody buys enough even there). canFund() = someone in the workforce could pay for it today. null for
+// banks and an industry with nobody selling.
 let EV_FUND = null;   // canFund() answers, cached for the day
 // The startup track record (see DECISIONS, "Fixed money stock"). Each startup's founder wrote down what it would earn a
-// month (f.ev0, entryView's estimate); when it closes or turns ENTRY_YEARS old, what it actually earned over those years
+// month (f.ev0, entryView's estimate); when it closes or turns its horizon (entryYears) old, what it actually earned over those years
 // (sales less wages ÷ labour's share, the same costs the estimate counts, nothing after it closed) is compared with that,
 // each ratio between SU_LO and SU_HI. Would-be founders (and the banks judging them, and incumbents weighing the threat)
 // scale the estimate by the average ratio, shrunk toward 1 (their own unchecked optimism) as if SU_PRIOR startups had
@@ -775,7 +764,7 @@ function priceWeek(f, staff) {
   const goods = IND[f.g].spoil < 1, qc = qAt(h.pc);
   // Output it wants (units a day) when it expects to sell q a day. Goods that keep: q plus the gap to STOCK_NORM of a day's
   // sales in stock, closed over RD_DAYS (less than q while it has too much stock). A service can't stock up, so it keeps
-  // capacity for a busy day: a standard deviation of daily sales above the average (sd), at most PX_BUSY of it.
+  // capacity for a busy day: a standard deviation of daily sales above the average (sd).
   const sd = Math.sqrt(f.qv), busy = q => q + sd * (qc > 0 ? q / qc : 1);
   const target = q => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock) / RD_DAYS : busy(q));
   // 2. Marginal cost, with stock on hand counted as cheap. A service down to its last worker who makes more than it sells
@@ -785,7 +774,7 @@ function priceWeek(f, staff) {
   else if (staff.length === 1 && f.made > qc && f.made > 0) mc *= qc / f.made;
   // 3. Price for the most profit, within a step of last week's choice.
   const step = 1 + P.priceWeek / 100, el = -h.e, full = Q <= 0 ? Math.max(mc / 100, h.pc / step) : el > PX_ELASTIC ? mc / 100 * el / (el - 1) : h.pc * step;
-  //    Unless that would draw a newcomer in (see "Pricing": the entry price, the threat of entry, ENTRY_YEARS): then it
+  //    Unless that would draw a newcomer in (see "Pricing": the entry price, the threat of entry, its horizon (entryYears)): then it
   //    compares limit pricing (just under the entry price) with the full price and the chance of a rival, and takes
   //    whichever earns more over the horizon.
   let want = full, lim = null, threat = null, mode = "full";
@@ -1287,7 +1276,7 @@ const cheapestBank = () => bankList().sort((x, y) => x.rate - y.rate || x.id - y
    expected to earn; for a company its monthly sales), O (loan payments already owed a month), buf (savings left after the
    down payment), hist (past record: PD_HIST_BK if bankrupt in the last 7 years, PD_HIST_DEF if ever bankrupt or defaulted
    on a business loan), lgd (share of a default the bank would lose: the part of the loan the home or the business's
-   capital doesn't cover, times the share of defaulted personal debt it has ended up writing off, at least LGD_MIN) and
+   capital doesn't cover, times the share of defaulted personal debt it has ended up writing off) and
    base (the track record: defaults per loan-year of an average borrower, mortgages town-wide or businesses in that industry).
    Default hazard a year at rate r: base × e^(PD_K × (debt payments ÷ Y − PD_DSR0)) × hist ÷ (1 + months of payments its
    savings cover ÷ PD_BUF); PD = 1 − e^(−hazard). A higher rate means a bigger payment, so a likelier default.
@@ -1433,7 +1422,7 @@ function switchBank(c, nb) { if (c.bk === nb.id) return; ibPay(S.firms[c.bk], nb
 // Savings from one person to another (an estate, a test fixture): the money goes through the banks if theirs differ.
 function moveDep(a, b, x) { if (x <= 0) return; a.dep -= x; b.dep += x; ibPay(S.firms[a.bk], S.firms[b.bk], x); }
 // Days of living costs a person keeps in pocket at savings rate sav (%): the classic square-root rule (cash held falls
-// with the square root of the interest it gives up), KEEP_DAYS at KEEP_SAV, between KEEP_MIN and KEEP_MAX days.
+// with the square root of the interest it gives up), KEEP_DAYS at KEEP_SAV (no floor or ceiling since 2026-12-04).
 const KEEP_DAYS = 30, KEEP_SAV = 2, KEEP_SAV0 = 1e-4;   // (KEEP_SAV0: a numeric guard against a 0% rate)
 const cashKeep = sav => KEEP_DAYS * Math.sqrt(KEEP_SAV / Math.max(KEEP_SAV0, sav || 0));
 function deposit(c, x) { if (x <= 0) return; c.cash -= x; c.dep += x; S.firms[c.bk].res += x; }
@@ -1575,7 +1564,7 @@ function interbankDay(books) {
 //    times what a dollar of savings earns it, less the interest on all its savings. A dollar of savings earns its own
 //    rate on what it may lend (1 − RESERVE), times the share of its lendable money that is lent out (all of it while
 //    b.lam > 0 or it borrows overnight); or the overnight rate if a rival is short and that pays more. Never below 0 or
-//    within SAV_SPREAD points of its own rate.
+//    up to its own mortgage rate.
 //  - Savers (monthly): SAV_LOOK of them look around; one whose bank pays SAV_GAP points or more below the best moves there.
 //  - Liquidity: a bank that refused a withdrawal (empty vault) on LIQ_DAYS days in a row fails too.
 function savRateFor(b, books, cands, used0) {
@@ -1599,7 +1588,7 @@ function savRateFor(b, books, cands, used0) {
   }
   return best;
 }
-// A new bank's savings rate: the same profit choice (savRateFor) over every rate from 0 to SAV_SPREAD below its mortgage
+// A new bank's savings rate: the same profit choice (savRateFor) over every rate from 0 up to its mortgage
 // rate in SAV_STEP steps. It has no loans yet, so it counts on lending out the share of lendable money the town's other
 // banks lend (each counted as savRateFor counts its own: all of it while it turns borrowers away or borrows overnight).
 function newBankSav(b) {
@@ -2367,7 +2356,7 @@ function sellProp(lot, price, buyer, forced = false) {
   P.sale = null; S.propSales++; if (P.occ < 0) P.vac = S.day;           // an empty one: the new owner's clock starts
 }
 // Empty buildings f could lease: the cheapest asking rent per unit of building, among those whose rent fits in
-// BIZ_RENT_MAX of its yearly sales (any rent for a business with no sales yet) and a month of which it can pay now.
+// a month of which it can pay now (no share-of-sales rule since 2026-12-04).
 function leaseFor(f, rev, cashMax = freeCash(f)) {
   let best = -1;
   for (const i of bizLotIdx()) {
@@ -3540,7 +3529,7 @@ function startupTerms(c, g, avgWage, essDay, books) {
 function financeTerms(c, cost, g, earnMonth, essDay, profitMonth, coll, books) {
   const own = Math.max(0, Math.min(cost, c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay - housingCost(c)));
   const loan = cost - own, fromDep = Math.max(0, own - c.cash);
-  // They take an offer only if the business still pays at that rate: what it should earn over ENTRY_YEARS beyond their
+  // They take an offer only if the business still pays at that rate: what it should earn over its horizon (entryYears) beyond their
   // pay covers the cost and the interest.
   // The term: the one whose payments are worth least to them, their money earning the business's expected return or their
   // savings rate, whichever is more (see BL_TERMS).
@@ -4218,15 +4207,15 @@ function disasterDay() {
 // Founders refused a loan, counted once per person a year (S.blRejected counts every day's repeat ask).
 function refusedOnce(c) { const y = Math.floor(S.day / 365); if (c.rejY !== y) { c.rejY = y; S.blRejPeople = (S.blRejPeople || 0) + 1; } }
 // Saving up to start a business (see DECISIONS, "Fixed money stock"). A would-be founder a bank turns down, or one who'd
-// rather save than borrow at the rate offered, sets a target (c.goal: money on hand, cash and savings, by GOAL_DAYS) and
+// rather save than borrow at the rate offered, sets a target (c.goal: money on hand, cash and savings, by its horizon (entryYears)) and
 // cuts their everyday spending to a share k of what's left after housing (goalShare: their own choice), with nothing drawn from savings, banking the
 // difference (the daily savings step banks pocket cash over what they keep). Until they reach it they ask a bank only every
-// GOAL_ASK days, not daily; they give up after GOAL_DAYS. The target is the smallest share of the cost (GOAL_STEPS) they'd need to put in for a bank to make
+// GOAL_ASK days, not daily; they give up after its horizon (entryYears). The target is the smallest share of the cost (GOAL_STEPS) they'd need to put in for a bank to make
 // a loan that still pays at its rate, plus the month of costs they keep; the whole cost if none would.
-const GOAL_DAYS = 3 * 365, GOAL_STEPS = [0.25, 0.5, 0.75], GOAL_WAIT = 12;
+const GOAL_STEPS = [0.25, 0.5, 0.75], GOAL_WAIT = 12;
 const afterHousing = c => Math.max(0, incMonth(c) - housingCost(c) - bizPayOf(c));   // a month's income after housing and business-loan payments
 // How much of that they keep spending while saving (k, 0-1): the share that earns them the most, weighing the business's
-// expected profit a month (pm) for every month sooner it opens within GOAL_DAYS against what the cut costs them in
+// expected profit a month (pm) for every month sooner it opens within its horizon (entryYears) against what the cut costs them in
 // wellbeing. Spending is valued as people value it (each dollar matters less the more they spend: log utility), so
 // spending k of their usual for M months costs M × usual × (ln(1/k) − (1 − k)) dollars' worth beyond the money itself,
 // which they keep. Never below essentials for the household. 1 = no cut (opening sooner isn't worth it).
@@ -4256,19 +4245,19 @@ function goalFor(c, g, t, essDay) {
 }
 function startGoal(c, g, amt, pm) { if (!c.goal || S.day >= c.goal.until || c.goal.g !== g) { c.goal = { g, amt, k: goalShare(c, amt - cashAvail(c), pm), start: S.day, until: S.day + Math.round(entryYears() * 365) }; S.goals = (S.goals || 0) + 1; } }
 // Waiting beats borrowing now when a year of saving (saveMonth at the share they'd choose, × GOAL_WAIT) cuts the interest
-// over ENTRY_YEARS by more than the profit given up meanwhile (at the rate offered; a smaller loan would usually be offered less).
+// over its horizon (entryYears) by more than the profit given up meanwhile (at the rate offered; a smaller loan would usually be offered less).
 function waitBetter(c, t, essDay) {
   if (!(t.loan > 0) || !t.o) return false;
   const H = entryYears() * 365, cut = Math.min(t.loan, saveMonth(c, goalShare(c, t.loan, t.pm)) * GOAL_WAIT);
   return cut > 0 && loanInterest(t.loan, t.o.r, H, t.n) - loanInterest(t.loan - cut, t.o.r, H, t.n) > t.pm * GOAL_WAIT;
 }
-// What founding pays them a month over ENTRY_YEARS: a worker's pay there plus the business's profit after its cost and
+// What founding pays them a month over its horizon (entryYears): a worker's pay there plus the business's profit after its cost and
 // the interest on their loan, spread over those months (t from startupTerms). And what they earn now: their job's pay a
 // month, or, out of work, the average wage times the town's chance of having a job.
 const founderTake = t => { const EY = entryYears(); return t.earnMonth + (t.pm * EY * 12 - t.cost - (t.loan > 0 ? loanInterest(t.loan, t.rate, EY * 365, t.n) : 0)) / (EY * 12); };
 const payNow = (c, avgWage) => (c.job >= 0 ? S.firms[c.job].weeklyWage || 0 : avgWage * Math.max(0, 1 - (S.uRate || 0))) * 30 / 7;
 // What founding in each industry would pay a typical would-be founder a month (-Infinity: banks, a full industry, nobody
-// selling): a worker's pay there plus entryView's profit over ENTRY_YEARS after its cost and loan interest, a month.
+// selling): a worker's pay there plus entryView's profit over its horizon (entryYears) after its cost and loan interest, a month.
 function founderTakes(avgWage) {
   const n = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0) n[c.job]++;
   return IND.map((_, x) => { if (x === BANK) return -Infinity; const v = entryView(x); if (!v || !isFinite(v.need)) return -Infinity;
@@ -4288,11 +4277,11 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   // At most one new bank a year (BANK_GAP days).
   const bs = bankList(), bankDraw = S.day - (S.lastBankStart ?? -1e9) >= BANK_GAP && (S.ratEma > BANK_ENTRY_RAT || Math.min(...bs.map(b => b.rate)) - Math.max(...bs.map(b => b.sav)) >= BANK_ENTRY_SPREAD);
   const draws = x => x === BANK ? bankDraw : take[x] > -Infinity;
-  // High profits draw newcomers too: an industry where a newcomer's expected profit over ENTRY_YEARS (an equal share of
+  // High profits draw newcomers too: an industry where a newcomer's expected profit over its horizon (entryYears) (an equal share of
   // the units wanted, just under the cheapest price, at the industry's costs and going pay) beats the startup cost plus
   // the interest on its loan (see entryView). Anyone in the workforce may open there, not only the low-paid (longest
   // low-paid first, then the lowest paid), if they can pay for it (own money and a loan if a bank will lend). The best
-  // return goes first; at most one newcomer per industry every ENTRY_LAG days. A newcomer pays at least one full-time worker however little it sells, so a small market needs a
+  // return goes first; after each opening the next looks again. A newcomer pays at least one full-time worker however little it sells, so a small market needs a
   // higher price to draw one.
   const gain = IND.map((_, x) => { const v = entryView(x); return v && v.need > 0 && v.profitH > v.need ? v.profitH / v.need : 0; });
   let g = -1, gb = -1, gp = -1;
@@ -4642,7 +4631,7 @@ function tick() {
   //    equipment), paid to the builders as a sale. They pay what they can from cash and savings,
   //    keeping a month of costs, and borrow the rest from the bank if it will lend (see bizLoanDay).
   //    They own all of it and start just under the industry's cheapest price.
-  //    At most one a day, and at most MAX_FIRMS businesses per industry.
+  //    As many a day, and per industry, as find it worth it (no 5-per-industry or one-a-day limit since 2026-12-04).
   for (const x of counts.keys()) counts[x] = 0;
   for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
   let wSum = 0, wN = 0;
@@ -4650,7 +4639,7 @@ function tick() {
   const avgWage = wN ? wSum / wN : 0;
   // Each day everyone in the workforce compares what founding would pay them a month (the best industry with room, for a
   // typical would-be founder: a worker's pay there plus its expected profit after its cost and loan interest, over
-  // ENTRY_YEARS) with what they earn now (payNow); c.lowDays counts the days in a row founding has looked better.
+  // its horizon (entryYears)) with what they earn now (payNow); c.lowDays counts the days in a row founding has looked better.
   const take = P.startupDays ? founderTakes(avgWage) : IND.map(() => -Infinity);
   const best = Math.max(...take);
   for (const c of S.cit) {
@@ -4693,7 +4682,7 @@ function tick() {
     f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
     for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
   }
-  suRecordDay(); S.bizDays = (S.bizDays || 0) + openFirms().filter(f => f.g !== BANK).length;                                                       // startups that closed or turned ENTRY_YEARS: how they did
+  suRecordDay(); S.bizDays = (S.bizDays || 0) + openFirms().filter(f => f.g !== BANK).length;                                                       // startups that closed or turned its horizon (entryYears): how they did
   firmBankDay();                                                       // businesses bank what's above their working cash
   for (const c of S.live) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
   recordHistory();
