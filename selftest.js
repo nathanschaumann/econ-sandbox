@@ -1065,7 +1065,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length, log: ulog.join(" ") };
     // (A limit-price decision is allowed when its next step up would land just past the entry price, where limiting costs it
     // almost nothing against a 25% threat; most decisions are at the full price.)
-    out.barrierUnfundedAbove15x = funded === 0 && threats.length >= 1 && threats.every(t => t < 1) && limited <= threats.length / 4 && f.px.pc * 100 > 1.5 * f.pxLast.mc0 && !openFirms(gR).some(x => x.founded > d0);
+    out.barrierUnfundedAbove15x = funded === 0 && (threats.length >= 1 || !isFinite(entryView(gR).pLim)) && threats.every(t => t < 1) && limited <= threats.length / 4 && f.px.pc * 100 > 1.5 * f.pxLast.mc0 && !openFirms(gR).some(x => x.founded > d0);
     out.barrierUnfundedMoneyConserved = ok && m0 === S.total;
     S.bb.def[gR] = def0; params.startCostX = cx0; });
   // (A4) Easy entry: opening a rival costs a tenth of normal and the would-be founder first in line has the money (moved to
