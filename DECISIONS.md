@@ -934,11 +934,11 @@ of 5-14 tests); 0.01% savings-rate floor in pocket cash (only at an exact 0% rat
 before only because nobody buys above it).
 Not changed (judged not caps): `PX_EXCESS` (two decisions running before a layoff: a check against noise), `PX_LIMIT`
 (how far under the entry price a limit price sits), learning weights and priors.
-Remove, not done this round: the capital multiplier clamp `K_FLOOR`/`K_CAP` (binds 40-53% of business-days: a cap in
-effect; removing it means a business with no machines makes nothing, which needs its own check); bank entry (one a
-year, `BANK_GAP`, and fixed triggers: needs a profit test for founding a bank first, or a trigger would open one daily);
-`BUILD_QUEUE` (60 days of orders), `ASK_HIGH` (asks start at 2×), `VACANT_DAYS`/`HANDOFF_PAY`, `FOUNDER_DAYS`,
-`GOAL_STEPS`, rent-renewal steps (`stepTo`), the trust's 2× value rule.
+Second round (later 2026-12-04): bank entry is removed (see "Why the town got worse" below). Still to remove: the capital
+multiplier clamp `K_FLOOR`/`K_CAP` (tried and put back, see below), `BUILD_QUEUE` (60 days of orders), `ASK_HIGH`
+(asks start at 2×), `VACANT_DAYS`/`HANDOFF_PAY`, `FOUNDER_DAYS`, `GOAL_STEPS`, rent-renewal steps (`stepTo`), the
+trust's 2× value rule (not found in sim.js by that name: needs pointing to), and, found on a re-scan, `MOM_CAP`
+(investors' expected price momentum held to ±30%).
 Self-test checks rewritten (they tested removed rules): `rateOk`/`rateSeries`/`banksLongRun` (no rate, premium or
 scarcity ceilings), `barrierFull*` (an industry can't be full: now "startups off", the fixture trims the farms to 5),
 `profitLaysOffQuarter` (lets go of at least a quarter, all it doesn't need), `refusesBeyondPeak` (a finite peak);
@@ -956,3 +956,70 @@ fall in homes (likely the uncapped premium/scarcity price and wage loans now siz
 this ships; self-test fails loanTermSteadyShort, bankruptcySellsShares, postedPayIsPaid, barrierStartupsOffAbove15x,
 easyEntryLimitPrices, aptRepairedAlone, aptLotFreed, interbankBorrows, interbankRepaid (+ fixes made after that run
 for loanTermSteadyShort, pensionPaydayFunds and barrierUnfunded, not re-run).
+
+## Why the town got worse after the caps came off, and what changed (2026-12-04, second round)
+Measured with Node runs on seeds 1-3 (traces in the session, not kept), comparing land at f7f8d65 (before caps) with c6e6c60.
+- **Wage loans were the 58% company-loan rate.** Seed 1, 5 years: wage loans averaged 48.6% (up to 355%), capital loans
+  20%. A business short on payroll borrowed whatever any bank would price, with no look at whether it could repay;
+  without the 2-months-of-sales cap it borrowed 2-4× more than before ($1.6M vs $0.69M on seed 1) and 16 of 40 wage
+  loans defaulted. Fix (`wageLoan`): the owners borrow only what the business's own cash flow (flowM, after wages and
+  the loans it already pays) can pay back; a business losing money pays what it can and shrinks. Seed 1: wage-loan rate
+  48.6% → 18.4%, wage-loan write-offs $335k → $44k, all bank losses $1.89M → $0.82M (5 years). quick.sh company loans
+  31% → 18%. `keepCash` counts on a wage loan only when that rule would let it borrow.
+- **Startups miss their forecasts because they never get big.** A newcomer expects an equal (Cournot) share of what the
+  town buys; in fact it sells 1/3 to 1/10 of that (seed 1: farms expected 15-42 units a day, sold 1.3-8.8): it starts
+  with one worker, can't hire in a tight job market at the going rate, and doesn't add workers while it loses money.
+  Fix (better information, not a limit): the track record is by industry, shrunk toward the town's (`suTrack(g)`,
+  `SU_IW` = 3 startups), and counts startups still in their first 3 years for the months they've run, so founders and
+  banks hear the news from the first month instead of three years later.
+- **Hiring past what pays.** A business hired every opening its weekly plan called for while its *average* worker's
+  output beat the pay; on a busy week a utility went 2 → 49 workers, its capital per worker fell, cost per unit doubled,
+  and it let 40 go in one day (seed 2, day 699: 63% unemployed). Fix: each next hire only while what they add to output
+  (diminishing returns, after the day's earlier hires) is worth more than their pay.
+- **Typical business-loan premium** (`bizPremium`, for plans and the newcomer's view) now uses the chance of a default
+  within a year (1 − e^−rate, as `riskAt` does) instead of the raw yearly rate, which ran past 100% of the loan for an
+  industry with a terrible record (it made the barrier fixture's entry price infinite).
+- **Bank founding** (replaces one-a-year `BANK_GAP` and the fixed triggers `BANK_ENTRY_RAT`, `BANK_ENTRY_SPREAD`): a founder
+  opens a bank when an equal share of what the banks earn a year on their loans (net interest, `bankNet`, less the
+  banks' loan losses, `S.bkLoss`), as far as its equity lets it lend, less one worker's pay, beats over its horizon the
+  equity it puts in (enough to hold an equal share of the loans, `S.bankEq`, at least the old minimum). Measured: the
+  banks lose 17-23% of their loans a year on seed 1, so no new bank pays and the town keeps one or two (quick.sh: bank
+  failures 2.3 → 1.0 per seed, mortgage rates 10% → 25% with a single bank). A first try that counted turned-away loan
+  requests as income opened 26 banks in a month: requests repeat daily, so they aren't unmet demand.
+- **Tried and undone:** (1) builders planning crews for expected orders only as far as their own money goes: payday
+  layoffs at builders fell 725 → 7 (seed 1, 6 years) but homes built fell from 2.4 to 0.5 a year (orders are prepaid,
+  so the money usually comes); reverted. (2) Removing `K_FLOOR`/`K_CAP`: 33% of business-days have no buildings at all
+  and 38% almost no machines (startups wait 24-403 days for a building from the builders, a median 50 days for
+  machines); with no floor they make nothing for months: quick.sh real GDP/person $6,948 → $2,847, founder-loan rates
+  142%, CPI runaway. Reverted until founders count that wait when choosing premises (lease vs build) and machine supply
+  keeps up. Its check (a business with no capital makes nothing) waits with it.
+- **Still open:** unpaid wages are large in every version (seed 1, 6 years: $21-32M of pay owed but not paid, mostly
+  health, utilities, farms and builders); most layoffs are payday shortfalls (1,300-1,600 per seed in 6 years), not price
+  decisions. Selling at near-equal prices to shoppers who buy only from the cheapest makes sales jump between sellers
+  week to week; sellers read that as very elastic demand and swing their crews. Loan losses of ~20% of the book a year
+  (founder loans default ~70%, in the old version too) keep rates high and new banks out.
+- Self-test checks: no check was loosened; `barrierUnfundedAbove15x` is back as it was (eb52ee6 reverted). Fixtures:
+  `rivalStopsRaise` and `barrierUnfunded` give the tested farm its payroll in its till (moved from the richest), since a
+  business selling nothing no longer borrows for wages.
+
+**Results, full.sh 16 seeds × 20 years (sim at the bank-founding commit; before caps → after caps → now):**
+
+| | before caps (f7f8d65) | caps off (c6e6c60) | now |
+|---|---|---|---|
+| collapses (≥180 days over 20% unemployed) | 2 | 0 | 4 |
+| unemployment | 5.58% | 10.08% | 13.65% |
+| homeless avg (yr20) | 18.7 (17.9) | 38.0 (37.7) | 35.0 (27.2) |
+| owners (yr20) | 37.9% (26.5%) | 29.2% (21.8%) | 28.7% (21.7%) |
+| homes yr20 | 89.4 | 40.0 | 62.1 |
+| real GDP/person yr20 | $7,326 | $6,222 | $5,468 |
+| company-loan defaults per loan-year (avg rate) | 0.324 (25%) | 0.585 (58%) | 0.430 (37%) |
+| founder loans (rate, defaults per loan-year) | | | 50.7%, 0.948 |
+| bank failures per seed (banks open on average) | 6.1 | 6.9 | 2.3 (1.28) |
+| highest markup in any run / at yr20 | 662× / 82× | 90× / 18× | 547× / 107× |
+| industries with one seller at yr20 | 5.75 | 7.56 | 7.63 |
+
+Read: the wage-loan fix lowered company-loan rates and defaults, and bank founding by profit cut failures, but with
+loan losses near 20% of the book a year no second bank pays, so the town mostly has one bank (mortgages 19.7%, founder
+loans 50.7% and defaulting almost every year): a lone bank and lone sellers (547× on a farm) are back, and unemployment
+is higher. NOT ready to ship. Next: why founder loans default ~95% a loan-year (banks' PD for them is far too low: loans
+priced at PD 0.4+ are 30% of them), and payday shortfalls (226 missed payrolls a year).

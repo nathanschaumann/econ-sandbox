@@ -997,8 +997,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
     settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);   // its one worker founded and owns it (so stays)
     { const x = Math.round(r.hr * HOURS_WEEK * 12), o = S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; r.cash += y; }   // and enough cash for its payroll (money just moves)
-    f.price = 1.2 * margCost(f) / 100; f.px = null; const pcB = f.price; let okB = true, soldB = 0;
-    for (let d = 0; d < 70; d++) { r.price = 0.85 * f.price; r.stock = 1e5; tick(); if (money() !== S.total) okB = false; soldB += f.sold; }
+    // (Fixture: the farm too has 12 weeks of payroll in its till, moved from the richest: selling nothing, it can't borrow
+    // for wages (a business losing money doesn't, see wageLoan), and the test is about its price, not its payroll.)
+    { const x = Math.round(f.hr * HOURS_WEEK * 12 * crewOf(f).length), o = S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; f.cash += y; }
+    f.price = 1.2 * margCost(f) / 100; f.px = null; const pcB = f.price; let okB = true, soldB = 0, madeB = 0;
+    for (let d = 0; d < 70; d++) { r.price = 0.85 * f.price; r.stock = 1e5; tick(); if (money() !== S.total) okB = false; soldB += f.sold; madeB += f.made; }
     out.rivalUndercuts = { chosen: +(f.px.pc / pcB).toFixed(3), e: +f.px.e.toFixed(2), sold: soldB, rivalOpen: !r.closed };
     out.rivalStopsRaise = !r.closed && f.px.pc <= pcB * (1 + 1e-9) && soldB < 0.1 * 70 * f.made;
     out.rivalMoneyConserved = okB; });
@@ -1057,6 +1060,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const cx0 = params.startCostX, outOfReach = () => cx0 * Math.max(1, 2 * Math.max(...S.cit.filter(inWorkforce).map(worth)) / ((1 - capShare(gR)) * IND[gR].capWk * avgWageNow() * cx0));
     params.startCostX = outOfReach();
     const def0 = S.bb.def[gR], d0 = S.day;
+    // (Fixture: its till holds 20 weeks of its payroll, moved from the richest, so it keeps its crew while it prices: losing
+    // money, it wouldn't borrow for wages, see wageLoan.)
+    { const x = Math.round(f.hr * HOURS_WEEK * 20 * crewOf(f).length), o = S.live.slice().sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; f.cash += y; }
     believe(f); startAtEntry(f);
     let ok = true, funded = 0, limited = 0; const threats = [], m0 = money(), ulog = [];
     for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; params.startCostX = outOfReach();   // (kept out of everyone's reach every day)
