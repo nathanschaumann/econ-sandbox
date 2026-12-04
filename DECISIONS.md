@@ -1023,3 +1023,56 @@ loan losses near 20% of the book a year no second bank pays, so the town mostly 
 loans 50.7% and defaulting almost every year): a lone bank and lone sellers (547× on a farm) are back, and unemployment
 is higher. NOT ready to ship. Next: why founder loans default ~95% a loan-year (banks' PD for them is far too low: loans
 priced at PD 0.4+ are 30% of them), and payday shortfalls (226 missed payrolls a year).
+
+## Third round (2026-12-04): founder loans, payroll planning, capital waits, the rest of the caps
+Measured with Node runs (seeds 1-4, 3-8 years; probes in the session, not kept).
+- **Founder loans were priced from company loans' record.** Founder loans (S.bl) and company loans (S.cl) shared one
+  default record per industry. Seeds 1-3, 5 years: founder loans defaulted 0.76-0.80 times a loan-year while banks priced
+  them as 0.11 (mean PD 0.09-0.11); 30 of 39 defaults came when the business closed owing the loan. Two measuring faults:
+  (1) the pooled record let company loans' lower losses dilute founders'; (2) the record counts exposure weighted by each
+  loan's risk multiplier (riskAt's m), and founders' multipliers run 0.1-0.4, so the prior "worth" 10 loan-years counted
+  at m = 1 outweighed ~30 real founder loan-years 2 to 1. Fix (`bizDefaultRate(g, kind)`): a separate record for
+  founder loans (S.bb.fexp/fdef), the prior counted at the kind's own typical multiplier (plain loan-years kept in
+  S.bb.y/fy), and founders' prior is the town's closure rate (`closeRate`, entryYears' record: US ~13% to start). Loans
+  signed after year 2 (seeds 1-3, 8 years): predicted 0.28-0.39 a loan-year against 0.48-0.53 realised (was 0.11 vs
+  0.8). Typical rates for founders' plans (`bizRate(g, "b")`, entryView, spaceOptions) use the founder record.
+- **Research could take every worker.** With `RS_MAX` gone, the research rule maximised earned × √effort − rs, which
+  counts the gain on output the business no longer makes; a lone textile maker (seed 4) put rs = 1, made nothing for
+  years, its marginal cost was infinite and its price doubled every two months ($830 → $2 billion; CPI ×100,000).
+  Fix: the share that maximises its output after the gain, (1 − rs)(1 + earned·√(rs·share/RS_MAX)) (ternary search).
+- **Missed payrolls: three in four are one-person businesses paying their founder.** Seeds 1-2, 3 years: 785 and 946
+  missed paydays; 601 and 772 at one-worker businesses (445 and 558 the founder alone), 540 and 619 in the first year;
+  in 642 and 820 the period's sales were below the payroll. A startup's money all went to premises and machines
+  (machine money is set aside and can't pay wages), so it opened with no cash for pay while it waited weeks for
+  machines or a building. Fix (founders plan their cash): `spaceOptions` gives each premises choice its wait
+  (`machWait`: machines from manufacturers' stock behind other buyers' budgets; `buildWait`: the builders' whole order
+  book at their order output; a lease or bought building is there now) and a payroll reserve (a worker's pay for the
+  wait plus one payday, `o.wc`, kept in its till); founders rank options by cost a month including the wait's lost
+  profit and pay, and expect no profit during the wait (financeTerms and entryView). quick.sh missed payrolls ~250 →
+  ~125-185 a year per seed.
+- **Builders' order book** (`BUILD_QUEUE` 60 days) removed: a buyer pays now and gets its buildings after `buildWait`
+  days, so it values them at `waitPrice` (price plus the interest forgone meanwhile) in capWant.
+- **A business that makes nothing holds its price** (priceWeek: no output and no stock = no cost to price from, as one
+  looking for staff), instead of raising it a step a week forever on an infinite marginal cost.
+- **Capital floor (`K_FLOOR`/`K_CAP`) kept, tried again and put back.** With founders weighing the wait, removing it
+  still broke the town: day-0 businesses that lost their buildings or machines made nothing and, selling nothing,
+  never re-equipped (investing is sized on sales); manufacturers themselves ran down to 2-10% of their machines and
+  made 5-10 units a day against 160 wanted, so machines took 400-1,600 days to arrive (seed 4); two seeds went into
+  runaway prices. Sizing capital on units wanted (sold + turned away) got the idle ones re-equipping but real
+  GDP/person fell to $1,700-3,700 in quick.sh. Machine supply has to keep up first (manufacturers' pricing and hiring
+  when orders pile up). Its check waits with it.
+- **Caps removed:** `BUILD_QUEUE` (above); `ASK_HIGH` (every listing started at 2×: each owner picks the start that,
+  with its best cut speed, makes the listing worth most, among the asks the market's record has tried, `startZ`);
+  `GOAL_STEPS` (¼, ½, ¾ of the cost: the saving goal is the smallest stake, by bisection, at which a bank would lend the
+  rest on terms that pay); `MOM_CAP` (investors' expected momentum ±30%: unclamped); `FOUNDER_DAYS` (a founder ignored
+  other jobs for a year: now weighs pay plus their stake, the expected profit in its first year, dividends after);
+  `VACANT_DAYS`/`HANDOFF_PAY` (a business with no workers looked for staff 30 days if it paid ≥ half the average wage:
+  now while running is worth more than closing by more than the wait has cost: rent, loan payments, earnings forgone).
+  Still capped: `K_FLOOR`/`K_CAP` (above), rent-renewal steps (`stepTo`), `CUT_KS` menu.
+- **Still open:** homes built fell in quick.sh (1.1-1.5 → 0.05-0.5 a year; with the 60-day order cap put back as a test,
+  0.5): builders run short of machines and buildings themselves (seed 1: a lone builder at 0-3% of its reference
+  capital), so most of their small output goes to business orders. One bank and lone sellers remain (task 4 not solved:
+  the bank-founding test's measure was not changed).
+- Self-test fixtures changed for the new rules (no check loosened): `barrierUnfunded` also blocks founder loans
+  (S.bb.fdef), since founder loans have their own record; the cut-speed fixture starts its listing at 2× (`Math.LN2`)
+  now that `ASK_HIGH` is gone.

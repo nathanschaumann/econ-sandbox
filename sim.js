@@ -116,7 +116,6 @@ const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K =
 // is more; a company: the yield its owners want, reqYield). A bank prices each term for that borrower (a shorter term
 // means bigger payments, so a likelier default and a higher rate). Money earning more than the loan's rate makes a long
 // term worth more; money earning less, a short one.
-const VACANT_DAYS = 30, HANDOFF_PAY = 0.5;   // a business that lost its last worker stays open up to VACANT_DAYS hiring, if it was paying at least HANDOFF_PAY × the average wage
 const BL_TERMS = [12, 24, 36, 60, 84, 120, 180, 240, 300, 360], BL_MARGIN = 1.5, BL_PRIOR_DR = 0.08, BL_PRIOR_LGD = 0.5, BL_PW = 10, BL_IW = 5, BL_LW = 2, BL_KEEP = 1 - 1 / (5 * 365);
 // Research (see researchDay). Each business sends a share of its workers (f.rs, 0-RS_MAX) to research instead of
 // producing. Its yearly chance of a breakthrough is RD_P × the industry's payoff (IND[g].rd) × the "Research payoff" setting
@@ -4754,7 +4753,7 @@ function tick() {
   if (P.startupDays) for (let t = take; startupsDay(avgWage, essDay, t); ) t = founderTakes(avgWage);
   // 8. Closing: a business with nobody working closes if its industry has another open one.
   //    Its cash goes to its owners as a final dividend. Before that:
-  //    - Handing off: if it was paying at least HANDOFF_PAY × the average wage, it stays open up to VACANT_DAYS
+  //    - Handing off: while it's worth more running than closed by more than the wait has cost, it stays open
   //      looking for staff (offering what it paid). An owner-operator who left for another job (f.left)
   //      keeps their shares, dividends and loan; whoever it hires runs it.
   //    - Selling: otherwise its owner-operator sells it to someone who'll run it (sellBusiness).
@@ -4771,7 +4770,12 @@ function tick() {
     }
     if (openFirms(f.g).length < 2 || f.g === BANK) continue;          // a bank closes only by failing (see bankFail)
     // (A builder holding customers' prepaid orders looks for a crew too, rather than closing on work it was paid for.)
-    if (!noSpace && (f.lastWk >= avgWage * HANDOFF_PAY || f.pre > 0) && (f.vacant || 0) < VACANT_DAYS) { f.vacant = (f.vacant || 0) + 1; continue; }
+    // Its owners keep looking for staff while it is worth more running than closed (its earnings at the owners' required
+    // yield, against what its capital would fetch secondhand) by more than the waiting has cost so far (rent, company-loan
+    // payments and the earnings forgone, a day). Replaces a fixed 30 days (VACANT_DAYS) for a business that paid at
+    // least half the average wage (HANDOFF_PAY).
+    const earnY = Math.max(0, divYear(f) * f.shares), gain = earnY / reqYield() - RESALE * capVal(f), waitDay = (bizRentOf(f) + coPayOf(f)) / 30 + earnY / 365;
+    if (!noSpace && (f.pre > 0 || gain > ((f.vacant || 0) + 1) * waitDay)) { f.vacant = (f.vacant || 0) + 1; continue; }
     if (!noSpace && sellBusiness(f, essDay)) continue;
     f.left = false; f.vacant = 0;
     const heir = bizHeir(f);
