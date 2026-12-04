@@ -16,9 +16,9 @@ for size in ${SIZES:-1280,800 1680,1050}; do
     --user-data-dir="$D/p$size" --window-size=$size --virtual-time-budget=900000 \
     --dump-dom "file://$PAGE#selftest${ONLY:+=$ONLY}" > "$D/out.html" 2>/dev/null &
   P=$!
-  # Watchdog: kills Chrome after 30 minutes. Its sleep is its own child, killed with it (a TERM trap), and it writes to
+  # Watchdog: kills Chrome after 2 hours (one size of the full suite takes ~73 min). Its sleep is its own child, killed with it (a TERM trap), and it writes to
   # /dev/null, so a leftover sleep can't hold a pipe open ("selftest.sh | tail" used to wait the full 15 minutes).
-  ( exec >/dev/null 2>&1; sleep 1800 & s=$!; trap 'kill $s 2>/dev/null; exit 0' TERM; wait $s; kill "$P" ) & W=$!
+  ( exec >/dev/null 2>&1; sleep 7200 & s=$!; trap 'kill $s 2>/dev/null; exit 0' TERM; wait $s; kill "$P" ) & W=$!
   wait "$P"; P=; kill "$W" 2>/dev/null; wait "$W" 2>/dev/null; W=
   secs=$(( $(date +%s) - t0 ))
   python3 - "$D/out.html" "$size" "$secs" "${RAW:-}" <<'PY' || rc=1
