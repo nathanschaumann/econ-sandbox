@@ -102,7 +102,7 @@ const BED_UNITS = [0.5, 0.7, 1, 1.3, 1.65], APT_MAX = 30, APT_SAVE = 0.1, APT_ST
   BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, LOC_K = 1.4, LOC_NB = 0.35,
   COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6, APT0], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
-const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOM_CAP = 0.3, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
+const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
   ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
 // Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
@@ -2852,7 +2852,7 @@ const rentTarget = h => Math.max(rentFloor(), Math.round(askFor(S.hz.R, letRef(h
 const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (1 + k), target)));   // at most k of the way a step
 /* ---- Asks start high and come down (Nathan, 2026-12-03; replaces choosing one ask from the market record, plan items 3 and
    6). Every home put up for sale or to let (new homes from builders, resales, banks' foreclosures, apartments, re-lets)
-   starts at ASK_HIGH (2×) its going rate (for sale: its comparables' value; to let: its market rent), and
+   starts where its owner chooses (startZ; was ASK_HIGH, 2× its going rate), and
    its owner cuts it every day by the share it chooses (k, log points a day) until someone buys or rents it. Faster cuts
    sell sooner at a lower price, with less holding cost and waiting; slower ones get more but wait longer. Each owner picks
    the k that makes the listing worth most to them (cutPlan), from the market's record of how fast homes sell or let at
@@ -2863,7 +2863,7 @@ const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (
    a foreclosure waits at its mortgage rate plus how short of money it is. Asks are measured against the home's
    comparables' value (saleRef) and the landlords' yardstick (letRef: what renters earn). Renewing a sitting tenant's rent is unchanged
    (rentTarget, plan item 3), as are business property's rents and asks. ---- */
-const ASK_HIGH = Math.LN2, CUT_KS = [0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.004, 0.007, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.35, 0.6, 1], CUT_DZ = 0.02;
+const CUT_KS = [0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.004, 0.007, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.35, 0.6, 1], CUT_DZ = 0.02;
 // What a listing falling at k a day from z0 (log ask ÷ ref) is worth today: deals come at f·λ(z) a day (H's record); pay(z):
 // what a deal at z brings (a sale's price; a letting's rent until the tenancy ends); payJ(z): how much of the value of the
 // home falling empty again (J) a deal at z brings back (a letting: the discounted chance the tenancy has ended); c a day to
@@ -2915,7 +2915,21 @@ const letPay = (h, rho) => z => { const r = letRef(h) * Math.exp(z), m = hzRate(
 const letJ = rho => z => { const m = hzRate(S.hz.RE, z); return m / (m + rho); };
 // A landlord's waiting cost: their mortgage rate on it, else their bank's savings rate (a day).
 const llRho = h => { const o = S.cit[h.ownerC], l = h.loan != null ? S.loans[h.loan] : null; return Math.max(1e-6, (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500); };
-const rentStart = h => Math.max(rentFloor(), Math.round(Math.exp(ASK_HIGH) * rentRef(h)));
+// The starting ask is the owner's own choice too (replaces ASK_HIGH: every ask started at 2× the going rate): among the
+// asks the market's record has tried (hzSeen), the start that, with its best cut speed, makes the listing worth most
+// (startZ). Cached on the home for the day (rentCut asks it weekly).
+function startZ(H, plan) {
+  const [lo, hi] = hzSeen(H); let bz = hi, bw = -Infinity;
+  for (let z = lo; z <= hi + 1e-9; z += 0.1) { const w = plan(z); if (w > bw) { bw = w; bz = z; } }
+  return bz;
+}
+const RS0 = new WeakMap();
+function rentStart(h) {
+  { const x = RS0.get(h); if (x && x.day === S.day && x.S === S) return x.v; }
+  const ref = letRef(h), rho = llRho(h), zMin = Math.log(rentFloor() / ref);
+  const z = startZ(S.hz.R, z0 => cutPlan(S.hz.R, z0, ownLet(h), rho, 0, letPay(h, rho), zMin, 0, 0, letJ(rho), z0).w);
+  const v = Math.max(rentFloor(), Math.round(Math.exp(z) * ref)); RS0.set(h, { S, day: S.day, v }); return v;
+}
 function rentCut(h) {                                                  // the landlord's cut speed for an empty home's asking rent
   const ref = letRef(h), rho = llRho(h);
   return cutPlan(S.hz.R, Math.log(h.rentAsk / ref), ownLet(h), rho, 0, letPay(h, rho), Math.log(rentFloor() / ref), 0, 0, letJ(rho), Math.log(rentStart(h) / ref)).k;
@@ -2944,7 +2958,10 @@ function homeSeller(h) {
 // with asks falling from high until a buyer's own most is reached, the price is set by what buyers would pay, and the wage
 // yardstick drifted 20× away from what homes fetch, so asks measured against it fell outside the record.)
 const saleRef = h => Math.max(1, houseValue(h));
-const saleStart = h => Math.max(1, Math.round(Math.exp(ASK_HIGH) * saleRef(h)));
+function saleStart(h) {                                                // (see rentStart)
+  const s = homeSeller(h), R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, s.c) : 0;
+  return Math.max(1, Math.round(R * Math.exp(startZ(S.hz.S, z0 => cutPlan(S.hz.S, z0, 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, dv).w))));
+}
 // What a forced sale brings (cents): what the listing is worth to a bank selling it after a foreclosure (the best ask held
 // from the record, at the bank's waiting cost: its mortgage rate plus how short of money it is), less the foreclosure costs.
 function forcedWorth(h, c) {
@@ -3356,7 +3373,7 @@ const bookPS = f => cashPS(f) + (capVal(f) + (f.closed ? 0 : f.onB * kPrices().b
 // What a share is worth: its cash, plus the larger of what its dividends are worth and what its buildings and machines would
 // cost to replace (dividends are what the capital earns, so counting both would count it twice).
 const fundPS = f => cashPS(f) + Math.max(divYear(f) / reqYield(), bookPS(f) - cashPS(f));
-const momentum = f => Math.max(-MOM_CAP, Math.min(MOM_CAP, MOM_K * f.mom * MOM_DAYS));  // ~ last month's price change, capped
+const momentum = f => MOM_K * f.mom * MOM_DAYS;  // ~ last month's price change (no longer held to ±30%, MOM_CAP)
 // Each citizen's own view of a business, a deterministic ±OPINION_SD that changes monthly (no rng draws).
 function opinion(c, f) {
   let x = (c.id * 73856093) ^ (f.id * 19349663) ^ (Math.floor((S.day + c.id * 7) / 30) * 83492791);
@@ -4281,9 +4298,9 @@ function refusedOnce(c) { const y = Math.floor(S.day / 365); if (c.rejY !== y) {
 // rather save than borrow at the rate offered, sets a target (c.goal: money on hand, cash and savings, by its horizon (entryYears)) and
 // cuts their everyday spending to a share k of what's left after housing (goalShare: their own choice), with nothing drawn from savings, banking the
 // difference (the daily savings step banks pocket cash over what they keep). Until they reach it they ask a bank only every
-// GOAL_ASK days, not daily; they give up after its horizon (entryYears). The target is the smallest share of the cost (GOAL_STEPS) they'd need to put in for a bank to make
+// GOAL_ASK days, not daily; they give up after its horizon (entryYears). The target is the smallest stake they'd need to put in for a bank to make
 // a loan that still pays at its rate, plus the month of costs they keep; the whole cost if none would.
-const GOAL_STEPS = [0.25, 0.5, 0.75], GOAL_WAIT = 12;
+const GOAL_WAIT = 12;
 const afterHousing = c => Math.max(0, incMonth(c) - housingCost(c) - bizPayOf(c));   // a month's income after housing and business-loan payments
 // How much of that they keep spending while saving (k, 0-1): the share that earns them the most, weighing the business's
 // expected profit a month (pm) for every month sooner it opens within its horizon (entryYears) against what the cut costs them in
@@ -4305,14 +4322,13 @@ const saving = c => c.goal && S.day < c.goal.until && cashAvail(c) < c.goal.amt;
 const GOAL_ASK = 30, asksToday = c => !saving(c) || S.day - (c.goal.asked ?? c.goal.start) >= GOAL_ASK;
 function goalFor(c, g, t, essDay) {
   const keep = 30 * essDay + housingCost(c), H = entryYears() * 365;
-  let own = t.cost;
-  for (const k of GOAL_STEPS) {
-    const o = Math.round(k * t.cost); if (o <= t.own) continue;
-    const ok = BL_TERMS.some(n => { const q = bizQ(c, t.cost - o, RESALE * t.cost, g, t.earnMonth, t.pm, o, n); q.buf = 0;
+  // The smallest stake (a bisection between what they have and the whole cost; was the steps GOAL_STEPS ¼, ½, ¾) at which
+  // some bank would make a loan for the rest that still pays at its rate.
+  const ok = o => BL_TERMS.some(n => { const q = bizQ(c, t.cost - o, RESALE * t.cost, g, t.earnMonth, t.pm, o, n); q.buf = 0;
       return bankList().some(b => { const x = offerFrom(b, q); return x && t.pm / 30 * H >= t.cost + loanInterest(t.cost - o, x.r, H, n); }); });
-    if (ok) { own = o; break; }
-  }
-  return own + keep;
+  let a = Math.max(0, t.own), z = t.cost;
+  if (a < z && ok(Math.round(z * 0.999))) { for (let i = 0; i < 12 && z - a > Math.max(100, t.cost * 0.005); i++) { const m = Math.round((a + z) / 2); if (ok(m)) z = m; else a = m; } }
+  return z + keep;
 }
 function startGoal(c, g, amt, pm) { if (!c.goal || S.day >= c.goal.until || c.goal.g !== g) { c.goal = { g, amt, k: goalShare(c, amt - cashAvail(c), pm), start: S.day, until: S.day + Math.round(entryYears() * 365) }; S.goals = (S.goals || 0) + 1; } }
 // Waiting beats borrowing now when a year of saving (saveMonth at the share they'd choose, × GOAL_WAIT) cuts the interest

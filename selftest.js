@@ -1734,7 +1734,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // (3) The cut speed each owner chooses (cutPlan, on a fixture record: a 60-day wait at the going rate): a higher holding
     // cost, or a dearer wait, cuts faster; a seller whose money runs out in 14 days (then the bank sells it for 30% of its
     // value) cuts faster than one who can wait.
-    { const Hz = hzNew(60), k = (c, r, D = 0, dv = 0) => cutPlan(Hz, ASK_HIGH, 1, r / 365, c / 365, z => Math.exp(z), HZ_LO, D, dv).k;
+    { const Hz = hzNew(60), k = (c, r, D = 0, dv = 0) => cutPlan(Hz, Math.LN2, 1, r / 365, c / 365, z => Math.exp(z), HZ_LO, D, dv).k;
       const kc = [0, 0.05, 0.2, 0.5].map(c => k(c, 0.02)), kr = [0.01, 0.05, 0.2, 0.5].map(r => k(0.05, r));
       out.higherCostCutsFaster = kc.every((x, i) => i === 0 || x >= kc[i - 1]) && kc[3] > kc[0] && kr.every((x, i) => i === 0 || x >= kr[i - 1]) && kr[3] > kr[0];
       out.pressedCutsFaster = k(0.05, 0.02, 14, 0.3) > k(0.05, 0.02);
