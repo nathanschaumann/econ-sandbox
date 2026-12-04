@@ -586,21 +586,41 @@ function typicalOwn() {
 // Infinity if none: nobody buys enough even there). canFund() = someone in the workforce could pay for it today. null for
 // banks and an industry with nobody selling.
 let EV_FUND = null;   // canFund() answers, cached for the day
-// The startup track record (see DECISIONS, "Fixed money stock"). Each startup's founder wrote down what it would earn a
-// month (f.ev0, entryView's estimate); when it closes or turns its horizon (entryYears) old, what it actually earned over those years
-// (sales less wages ÷ labour's share, the same costs the estimate counts, nothing after it closed) is compared with that,
-// each ratio between SU_LO and SU_HI. Would-be founders (and the banks judging them, and incumbents weighing the threat)
-// scale the estimate by the average ratio, shrunk toward 1 (their own unchecked optimism) as if SU_PRIOR startups had
-// earned what was expected. Before any record: 1.
-const SU_PRIOR = 10, SU_YEARS = 3;
-const suTrack = () => { const t = S.su; if (!t || !(t.eP > 0)) return 1; const k = SU_PRIOR * t.eP / t.nP; return (t.rP + k) / (t.eP + k); };
+// The startup track record (see DECISIONS, "Fixed money stock" and "Startups learn by industry"). Each startup's founder
+// wrote down what it would earn a month (f.ev0, entryView's estimate). What it actually earned (sales less wages ÷ labour's
+// share, the same costs the estimate counts, nothing after it closed) is compared with that over its first SU_YEARS: a
+// startup that closed or passed SU_YEARS counts in full (S.su); one still in its first SU_YEARS counts for the months it
+// has run so far (what it earned to date against ev0 × those months), so the record is news from the first month, not
+// three years late. Would-be founders (and the banks judging them, and incumbents weighing the threat) scale the estimate
+// by the ratio of sums for their own industry, shrunk toward the town's (as if SU_IW startups there had done as well as
+// the town's), and the town's shrunk toward 1 (their own unchecked optimism) as if SU_PRIOR startups had earned what was
+// expected. Before any record: 1.
+const SU_PRIOR = 10, SU_IW = 3, SU_YEARS = 3;
+const suReal = f => f.totalSales - (f.suW || 0) / (1 - IND[f.g].aB - IND[f.g].aM);
+let SU_CACHE = null;
+function suTrack(g) {
+  if (!SU_CACHE || SU_CACHE.S !== S || SU_CACHE.day !== S.day) {
+    const t = S.su || {}, r = (t.rG || []).slice(), e = (t.eG || []).slice(); let nP = t.nP || 0, R = t.rP || 0, E = t.eP || 0;
+    for (let k = 0; k < NG; k++) { r[k] = r[k] || 0; e[k] = e[k] || 0; }
+    for (const f of S.firms) {
+      if (f.ev0 == null || !(f.ev0 > 0) || f.suDone || f.closed) continue;
+      const m = (S.day - f.founded) / 30; if (m < 1) continue;
+      const x = suReal(f) / (SU_YEARS * 12), y = f.ev0 * m / (SU_YEARS * 12);
+      r[f.g] += x; e[f.g] += y; R += x; E += y; nP += m / (SU_YEARS * 12);
+    }
+    const avg = nP > 0 ? E / nP : 0, K = SU_PRIOR * avg, town = E > 0 ? (R + K) / (E + K) : 1, Ki = SU_IW * avg;
+    SU_CACHE = { S, day: S.day, town, g: r.map((x, k) => e[k] > 0 ? (x + Ki * town) / (e[k] + Ki) : town) };
+  }
+  return g == null ? SU_CACHE.town : SU_CACHE.g[g];
+}
 function suRecordDay() {
   for (const f of S.firms) {
     if (f.ev0 == null || f.suDone || (!f.closed && S.day - f.founded < SU_YEARS * 365)) continue;
     f.suDone = true;
-    const real = (f.totalSales - (f.suW || 0) / (1 - IND[f.g].aB - IND[f.g].aM)) / (SU_YEARS * 12);
+    const real = suReal(f) / (SU_YEARS * 12);
     const t = S.su || (S.su = { n: 0, sum: 0, real: 0, exp: 0 });
-    t.n++; t.real += real; t.exp += f.ev0; if (f.ev0 > 0) { t.nP = (t.nP || 0) + 1; t.rP = (t.rP || 0) + real; t.eP = (t.eP || 0) + f.ev0; }
+    t.n++; t.real += real; t.exp += f.ev0;
+    if (f.ev0 > 0) { t.nP = (t.nP || 0) + 1; t.rP = (t.rP || 0) + real; t.eP = (t.eP || 0) + f.ev0; t.rG = t.rG || []; t.eG = t.eG || []; t.rG[f.g] = (t.rG[f.g] || 0) + real; t.eG[f.g] = (t.eG[f.g] || 0) + f.ev0; }
   }
 }
 const evQ = f => f.g === B ? f.ordRate || 0 : f.qd, evP = f => f.g === B ? bQuote(f) / 100 : f.price, evE = f => f.g === B ? (f.bpx ? f.bpx.e : PX_E0) : f.px ? f.px.e : PX_E0;
@@ -703,7 +723,7 @@ function entryView(g) {
   const EY = entryYears(), sp = spaceOptions(g, cost)[0], H = EY * 365, full = sp ? sp.cost : Infinity;
   const TD = townDemand(g, Q, pRef, e);
   const qE = p => TD.D(p) / (n + 1);                                  // p: its own price, dollars
-  const kSu = suTrack(), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
+  const kSu = suTrack(g), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
   const pr = p => { const q = qE(p); return q * p * 100 - Math.max(q, per) * mcE; };   // its profit a day at price p (it pays at least one full-time worker)
   const pStar = Q > 0 && mcE > 0 ? entrantPrice(TD, mcE / 100, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
   const rawAt = p => pr(entP(p)) * H;                                 // before the track record
@@ -1887,7 +1907,7 @@ function bizDefaultRate(g) {                                           // expect
 const bizLGD = () => Math.min(1, (S.bb.wo + BL_PRIOR_LGD * BL_LW) / (S.bb.n + BL_LW));   // share of a default it ends up writing off
 // A typical borrower's business-loan rate in industry g (for plans, entryView and the chart; actual loans are priced per
 // borrower): the lowest bank rate + BL_MARGIN + the industry's expected yearly loss.
-const bizPremium = g => BL_MARGIN + 100 * bizDefaultRate(g) * bizLGD();
+const bizPremium = g => BL_MARGIN + 100 * (1 - Math.exp(-bizDefaultRate(g))) * bizLGD();   // (the chance of a default within a year, as riskAt counts it)
 const bizRate = g => Math.round((S.rate + bizPremium(g)) * 100) / 100;
 const STARTABLE = IND.map((g, k) => k).filter(k => k !== BANK);
 const bizRateAvg = () => STARTABLE.reduce((a, g) => a + bizRate(g), 0) / STARTABLE.length;
@@ -4596,8 +4616,15 @@ function tick() {
     f.openings = counts[f.id] === 0 ? Math.max(1, need) : pays ? need : 0;
     f.applicants = apps[f.id].length; f.hired = 0;
     apps[f.id].sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
+    // ... and each next one only while what they add to its output (with the buildings and machines it has: diminishing
+    // returns, after the ones hired before them today) is worth more than their pay (its marginal worker, not its average).
+    const margin = counts[f.id] > 0 && f.g !== B && f.g !== BANK && IND[f.g].aB + IND[f.g].aM > 0;
+    const outAt = u => u > 0 ? IND[f.g].per * f.tech * (1 - f.rs) * capMult(f, u) * u : 0;
+    let uNow = effSum[f.id];
     for (const c of apps[f.id]) {
+      if (f.hired < f.openings && margin && (outAt(uNow + eff(c, f.g)) - outAt(uNow)) * cents(f.price) <= f.hr * prodRel(c, f.g) * HOURS_DAY) { f.openings = f.hired; }
       if (f.hired < f.openings) {
+        uNow += eff(c, f.g);
         if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; }
         if (c.job < 0 && c.run > 0) rehired(c, posted(c, f));
         settleJob(c); c.job = f.id; c.jobSince = S.day; c.offerAt = expected(c, f); c.postAt = posted(c, f); c.offerSince = S.day; f.hired++;
