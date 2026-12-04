@@ -1076,3 +1076,32 @@ Measured with Node runs (seeds 1-4, 3-8 years; probes in the session, not kept).
 - Self-test fixtures changed for the new rules (no check loosened): `barrierUnfunded` also blocks founder loans
   (S.bb.fdef), since founder loans have their own record; the cut-speed fixture starts its listing at 2× (`Math.LN2`)
   now that `ASK_HIGH` is gone.
+- **Results, full.sh 16 seeds × 20 years (sim at e32067c):**
+
+| | before caps (f7f8d65) | caps off (c6e6c60) | round 2 (25b99ce) | now |
+|---|---|---|---|---|
+| collapses | 2 | 0 | 4 | 2 |
+| unemployment | 5.58% | 10.08% | 13.65% | 9.73% |
+| homeless avg (yr20) | 18.7 (17.9) | 38.0 (37.7) | 35.0 (27.2) | 41.2 (52.1) |
+| owners (yr20) | 37.9% (26.5%) | 29.2% (21.8%) | 28.7% (21.7%) | 26.6% (17.9%) |
+| homes yr20 | 89.4 | 40.0 | 62.1 | 42.8 |
+| real GDP/person yr20 | $7,326 | $6,222 | $5,468 | $5,909 |
+| company-loan defaults/loan-yr (rate) | 0.324 (25%) | 0.585 (58%) | 0.430 (37%) | 0.461 (38%) |
+| founder loans (rate, defaults/loan-yr) | | | 50.7%, 0.948 | 77.3%, 0.801 |
+| missed payrolls a year | | | ~226 | 128 |
+| bank failures/seed (banks open) | 6.1 | 6.9 | 2.3 (1.28) | 3.0 (1.65) |
+| highest markup any run / yr20 | 662× / 82× | 90× / 18× | 547× / 107× | 463× / 247× |
+| industries with one seller yr20 | 5.75 | 7.56 | 7.63 | 7.81 |
+
+  Read: banks now price founder loans from founders' own record (loans they expect to be worst are priced at 177%
+  and default most), founder defaults fell a little (0.95 → 0.80 a loan-year) and missed payrolls nearly halved, but
+  startups still earn almost nothing against their founders' expectations (realised ÷ expected ≈ 0), so most still
+  close within 3 years; homelessness and lone sellers got worse. NOT ready to ship.
+- Self-test (full run before the fixture rewrites, both sizes, same result): FAIL startupPaysBuilders, askStartsHigh,
+  day0CapitalAtTarget section error (these three were checks of removed rules; rewritten and pass in a targeted
+  run), rateNotCutWhenLosing, barrierUnfundedAbove15x, easyEntryLimitPrices, stockSoldDownByPrice, stockPriceRecovers,
+  loneMarkupDrawsEntry, richOwnerRebuilds, rentFallsUntilLet. In the targeted run after the rewrite: capitalLongRun
+  (investment 50% of spending, over the 40% bound: with no order cap businesses prepay far ahead of what builders can
+  deliver) and closedLoanBecomesDebt (a fixture business with its pay at the floor now keeps looking for staff instead
+  of closing) also fail; both were hidden before by the section error. Passing now: aptLetAlone, saversMoveToBetterRate,
+  highProfitDrawsEntry, loanRateRisesWithRisk, rivalStopsRaise, bigMacFromRate, rateFillsCrew.
