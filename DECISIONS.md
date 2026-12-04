@@ -865,3 +865,83 @@ banksLendOnAppraisal (every mortgage in a year's sales was priced on the compara
   Bank failures doubled (14 per seed) with ~30% mortgage rates in scarce years; untraced.
 - **Inequality:** Gini ~0.7+.
 - **Bank failures:** ~7 per seed over 20 years (5.6 on main); the bank count sits at the cap.
+
+## Caps removed (2026-12-04)
+Nathan: every agent chooses for itself; no arbitrary caps. Traced cause of lone sellers at 10-4,000× cost: a would-be
+founder forecast demand at a deep cut capped (×0.1-×10, and a seller's own forecast at ×1.5), and saw only the lone
+seller's slope at its very high price.
+- **What the town would buy at any price** (`townDemand`, `demandTable`): from the households themselves: each payer's
+  want of the good a day (what they buy when price is no object) and their daily budget (spending plan). A higher price
+  leaves out the smaller budgets first; how much of a budget one purchase may take is read off today's sales. At a deep
+  cut everyone buys what they want; above the biggest budget nobody. Builders keep their own slope. (A fit on the
+  industry's own price history was tried first: early prices and pay rise together, so it read most industries as not
+  responding to price at all; dropped.)
+- **Newcomer's price** (`entrantPrice`): where n+1 sellers settle when each makes its share of what the town buys and
+  none gains by making more or less (Cournot; shoppers buy from the cheapest with stock, so sellers compete by how much
+  they make), at most a cent under the cheapest selling price. A first try where the newcomer took its own best price
+  and assumed it kept an equal share there drew 40 startups in 90 days on seed 2 (23 builders, each cutting under the
+  last) and a wave of closures. Banks judging a startup loan use the same estimate (via `bizProfitMonth`).
+- **Horizon** (`entryYears`, replaces the fixed 3 years): 1 ÷ (owners' required yield + the town's closures per
+  business-year), the record started from the US rate (~13% a year, BLS) as if 10 business-years had shown it. Runs
+  1.5-6 years. The startup track record now compares sums (realised ÷ expected over startups that expected a profit), not
+  each ratio clamped to −1..2; its 3-year check window stays (a measuring period, `SU_YEARS`).
+- A lone seller still prices on its own slope (using the households' curve made essentials look like people would pay
+  anything: a farm went to 443× cost in quick.sh); only the ×1.5 limit on its forecast is gone.
+
+| Cap (old) | What it limited | Now |
+|---|---|---|
+| `qE` ×0.1-×10 in entryView | newcomer's forecast at its own price | Removed: households' curve |
+| `PX_QMAX` 1.5 | seller's forecast of sales after a price change | Removed |
+| `pStar` = ∞ when demand looked inelastic | newcomer never considered a deep cut | Removed: Cournot price on the households' curve |
+| `PX_EMAX` 20 | most elastic a seller (or builder) may believe demand is | Removed (never above 0 kept: demand doesn't rise with price) |
+| `MAX_FIRMS` 5 | businesses (and banks) per industry | Removed |
+| one startup a day | openings a day | Removed: after each opening the next founder looks again |
+| `ENTRY_LAG` 60 days | one newcomer per industry per 60 days; incumbents' wait before a rival | Removed; wait = "Start a business after" setting |
+| `ENTRY_YEARS` 3 | founders', banks' and incumbents' horizon | Removed: `entryYears` |
+| `ENTRY_P_LATER` 0.25 | threat when nobody can fund today | Removed: share of past looks when someone could |
+| `SU_LO`/`SU_HI` −1..2 | each startup's realised ÷ expected | Removed: ratio of sums |
+| entry-price search ≤ 1.05^200 × cost | highest entry price found | Removed: searched up to where nobody buys |
+| $1,000,000 price ceiling in `priceWeek` | any shop price | Removed |
+| `PX_GROW` 1.25 | output wanted when selling out | Removed: plus the customers of dearer rivals |
+| `BL_TERMS` 3-10 years | loan terms | Removed: 1, 2, 3, 5, 7, 10, 15, 20, 25, 30 years |
+| `BL_PREM_MAX` 25 pts | business-loan premium | Removed |
+| `LAM_MAX` 30 pts | a bank's price of scarce money | Removed |
+| `PD_RMAX` 60%, `RATE_MIN` 1% in loan pricing | rates searched for a loan | Removed: 0 up to past the peak (floor bound 20-27% of loans priced) |
+| `RATE_MAX` 20% | a bank's base rate | Removed |
+| `LGD_MIN` 5% | loss a bank expects on a default | Removed, ≥ 0 (bound 9-13% of loans priced) |
+| `KEEP_MIN`/`KEEP_MAX` 7-60 days, 0.1% rate floor | pocket cash | Removed (bound up to 22% of person-days on seed 1) |
+| extras' wants ≥ 0.5× | wants of a payer whose plan is short | Removed, ≥ 0 (bound ~93% of payer-days: it was the rule) |
+| `LAYOFF_WEEK` ¼ | layoffs a week | Removed |
+| `PX_BUSY` 25% | spare capacity for busy days | Removed |
+| `SAV_SPREAD` 1.5 pts | savings rate under the mortgage rate | Removed (≤ its own mortgage rate) |
+| `RS_MAX` 30%, `RS_STEP` 2 pts/yr | research share and its change | Removed (≤ all its workers) |
+| `GOAL_DAYS` 3 years | founders' saving goal | Removed: the horizon |
+| 5 richest | who may found a bank | Removed |
+| `BIZ_RENT_MAX` 25% of sales | business rent it would take | Removed (a month it can pay now stays) |
+| `WAGE_LOAN_CAP` 2 months of sales | wage loans | Removed: what a bank prices and lends |
+| `CUT_KS` 0.05-12%/day | ask cut speeds | Widened to 0.01-100%/day (still a menu) |
+
+Kept, real: 10% reserve and 8% equity (law); DTI 35% / home share (banks' rule, Nathan); building permits, "Price
+change per week" and the other settings; 40-hour week; people per home; apartments per building ≤ 30 (zoning); want
+meter ≤ 200 (an unmet want doesn't pile up forever; binds 65-74% of person-good-days, by design) and ≥ −50; retirement
+contributions ≤ 15% and pensions ≤ 25% of wages (plan and tax limits); share issues ≥ 90 days apart and daily share-price
+moves (exchange rules); minimum loan 1% of sales; bank closed after 30 days refusing withdrawals; research ≤ all
+workers; rates, losses and savings rates ≥ 0; output at old age ≥ 30%.
+Kept, numeric guards (how often they bind, seeds 1-3 × 5 years): talent 0.35-3 (0 of 300 draws); extras' wants ≤ 20×
+(0.3-0.6% of payer-days); markup only when elasticity is past 1.05 (0.5-1.1% of weekly decisions); base rate ≥ 1.5% (0
+of 5-14 tests); 0.01% savings-rate floor in pocket cash (only at an exact 0% rate); search ladders `PRICE_LADDER`
+(1,000 steps; 0 after the entry-price search was stopped at the top budget, 11-22% of looks ran the whole ladder
+before only because nobody buys above it).
+Not changed (judged not caps): `PX_EXCESS` (two decisions running before a layoff: a check against noise), `PX_LIMIT`
+(how far under the entry price a limit price sits), learning weights and priors.
+Remove, not done this round: the capital multiplier clamp `K_FLOOR`/`K_CAP` (binds 40-53% of business-days: a cap in
+effect; removing it means a business with no machines makes nothing, which needs its own check); bank entry (one a
+year, `BANK_GAP`, and fixed triggers: needs a profit test for founding a bank first, or a trigger would open one daily);
+`BUILD_QUEUE` (60 days of orders), `ASK_HIGH` (asks start at 2×), `VACANT_DAYS`/`HANDOFF_PAY`, `FOUNDER_DAYS`,
+`GOAL_STEPS`, rent-renewal steps (`stepTo`), the trust's 2× value rule.
+Self-test checks rewritten (they tested removed rules): `rateOk`/`rateSeries`/`banksLongRun` (no rate, premium or
+scarcity ceilings), `barrierFull*` (an industry can't be full: now "startups off", the fixture trims the farms to 5),
+`profitLaysOffQuarter` (lets go of at least a quarter, all it doesn't need), `refusesBeyondPeak` (a finite peak);
+fixtures that used `ENTRY_LAG`, `MAX_FIRMS`, `SAV_SPREAD`, `LGD_MIN` use plain numbers. New: `loneMarkup`,
+`deepCutUncapped` (a deep-cut forecast over 10× today's sales), `loneMarkupDrawsEntry` (a lone seller at 50× cost
+selling 2% of wants draws a funded rival), `loneMarkupMoneyConserved`.
