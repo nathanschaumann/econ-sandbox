@@ -149,7 +149,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // value) and its first buildings, ordered from the builder (paid now).
     const sp1 = t1.space, cm1 = t1.base - Math.round(t1.base * capShare(REP));
     out.startupSpace1 = sp1.kind;
-    out.startupPaysBuilders = t1.cost > 0 && t1.loan === 0 && t1.cost === cm1 + sp1.up + sp1.cb && f1.mBud === cm1 && f1.cash === cm1 && hasSpace(f1) && (sp1.kind !== "land" || (f1.onB > 0 && b1.cash - bc0 >= sp1.cb))
+    out.startupPaysBuilders = t1.cost > 0 && t1.loan === 0 && t1.cost === cm1 + sp1.up + sp1.cb + sp1.wc && f1.mBud === cm1 && f1.cash === cm1 + sp1.wc && hasSpace(f1) && (sp1.kind !== "land" || (f1.onB > 0 && b1.cash - bc0 >= sp1.cb))
       && w0 - rich.cash - rich.dep === t1.cost && f1.cost === t1.cost && f1.loan == null && S.bl.length === nbl0 && ok();
     out.startupCostScales = startupTerms(rich, H, avgWage, essDay).base > 5 * t1.base;   // a clinic costs far more than a repair shop (premises aside)
     // 2. A founder with no savings (their money handed to the richest, so none is lost) gets a loan, priced for them. A
@@ -1332,14 +1332,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // Investing from cash: a business short of capital orders buildings (the builder is paid now) and budgets machines,
     // bought from manufacturers' stock: money moves from it to them and is conserved.
     // Fixture: builders can be booked up for months after the simple start; wait for a day they can take an order.
-    { for (let d = 0; d < 1500 && buildRoom() <= 0; d++) tick();
+    { for (let d = 0; d < 1500 && !isFinite(buildWait()); d++) tick();
       const f = openFirms().filter(x => ![B, MFG, BANK].includes(x.g) && x.onB === 0 && x.mBud === 0 && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0];
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u = 0; syncKb(f); f.km = 0;   // far short of its target, whatever prices have done since day 0 (one that owns its lot: it builds there)
       const bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash, kb0 = f.kb, inv0 = S.invDay;
       f.cash += 10000000; { let need = 10000000; for (const c of S.cit.filter(c => !c.trust).sort((x, y) => y.dep - x.dep)) { if (need <= 0) break; const x = Math.min(need, c.dep, Math.max(0, S.firms[c.bk].res)); c.dep -= x; S.firms[c.bk].res -= x; need -= x; }
         for (const c of S.cit.filter(c => !c.trust).sort((x, y) => y.cash - x.cash)) { if (need <= 0) break; const x = Math.min(need, c.cash); c.cash -= x; need -= x; } }   // give it the cash from savers' savings (several if no one has that much; pocket cash if the banks' vaults run short; never the retirement funds' pool)
-      const room0 = buildRoom(), took = invest(f, 5000000), bpart = f.onB * S.mkt.bld;
-      out.investPaysBuilders = took > 0 && took <= 5000000 && (f.onB > 0 || room0 === 0) && Math.abs(bs.cash - bc0 - bpart) <= 2 && f.mBud > 0 && Math.abs(f.mBud + bpart - took) <= 2 && S.invDay > inv0 && ok();
+      const room0 = buildWait(), took = invest(f, 5000000), bpart = f.onB * S.mkt.bld;
+      out.investPaysBuilders = took > 0 && took <= 5000000 && (f.onB > 0 || !isFinite(room0)) && Math.abs(bs.cash - bc0 - bpart) <= 2 && f.mBud > 0 && Math.abs(f.mBud + bpart - took) <= 2 && S.invDay > inv0 && ok();
       for (const s of openFirms(MFG)) s.stock += 1000;                   // plenty to buy
       const mc0 = openFirms(MFG).reduce((a, s) => a + s.cash, 0), fc1 = f.cash, km1 = f.km, mb1 = f.mBud, others = S.firms.filter(x => x !== f && x.mBud > 0).map(x => [x, x.mBud]);
       for (const [x] of others) x.mBud = 0; buyMachines(); for (const [x, m] of others) x.mBud = m;   // only this business buying
@@ -1354,10 +1354,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     while (S.day < 366) tick();
     { const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.founded === 0 && !x.cls.some(id => !S.cl[id].wage) && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0] || openFirms().filter(x => ![B, BANK].includes(x.g) && tenure(x) === "Owned").sort((a, b) => a.founded - b.founded)[0], wage0 = coLoanOf(f);
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u *= 0.8; syncKb(f); f.km *= 0.8; const n0 = S.cl.length, v0 = vaultTotal(), bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash;
-      const rev = f.revY * 365, tc = capWant(f, reqYield(), rev).reduce((a, b) => a + b, 0) * kAdj(), wl = capWant(f, bizRate(f.g) / 100, rev); wl[0] = Math.min(wl[0], buildRoom() / kAdj());   // as invest() does: builders booked up = wait
+      const rev = f.revY * 365, tc = capWant(f, reqYield(), rev, buildWait()).reduce((a, b) => a + b, 0) * kAdj(), wl = capWant(f, bizRate(f.g) / 100, rev, buildWait());   // as invest() does: the builders' wait lowers what buildings are worth
       const amt = Math.round(Math.min((wl[0] + wl[1]) * kAdj(), tc));
       // The offer it should take: the lowest from a bank with the money, at a rate at which it still wants that much capital.
-      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev); w[0] = Math.min(w[0], buildRoom() / kAdj()); return (w[0] + w[1]) * kAdj(); }, q = coTerm(f, amt, o => wantAt(o.r) >= amt).q;   // the term it picks (owners' money, and its risk of not keeping up)
+      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev, buildWait()); return (w[0] + w[1]) * kAdj(); }, q = coTerm(f, amt, o => wantAt(o.r) >= amt).q;   // the term it picks (owners' money, and its risk of not keeping up)
       const best = bankList().map(b => offerFrom(b, q)).filter(o => o && wantAt(o.r) >= amt).sort((x, y) => x.r - y.r || x.b.id - y.b.id).find(o => canLend(o.b, amt, books));
       const canLend_ = amt >= CO_MIN * rev && !!best;
       invest(f, 0); const l = S.cl[n0];
@@ -1377,7 +1377,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.closingWritesOffLoan = !S.cl[n0] || S.cl[n0].closed && S.cl[n0].bal === 0 && (S.coWritten > wo0 || f.cash >= 0); }
     // Startup cost becomes the new business's own buildings and machines. (Fixture: on a day builders can take an order;
     // after the simple start they can be booked up for months, and by the time they deliver it has invested more itself.)
-    { for (let d = 0; d < 1500 && buildRoom() <= 0; d++) tick();
+    { for (let d = 0; d < 1500 && !isFinite(buildWait()); d++) tick();
       let ws = 0, wn = 0; for (const f of openFirms()) if (f.weeklyWage != null) { const n = S.cit.filter(c => c.job === f.id).length; ws += f.weeklyWage * n; wn += n; }
       const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), richs = S.cit.filter(c => !c.dead && inWorkforce(c) && owes(c) === 0 && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.cash + b.dep - a.cash - a.dep);
       for (const c of S.live) { const x = Math.max(0, c.cash - 60 * essDay * (1 + depsOf(c))); deposit(c, x); }   // fixture: spare pocket cash banked (see the startup tests)
@@ -1699,12 +1699,19 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   sec(["askStartsHigh","askFallsUntilDeal","rentFallsUntilLet","higherCostCutsFaster","pressedCutsFaster","tasteBigFamily","tasteSingle","tasteCloserToWork","tasteRichCondition","renterWithinBudget","banksLendOnAppraisal","askMoneyConserved","askRun"], () => { params.disasters = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     reset(7); for (let d = 0; d < WARM; d++) tick();
-    // (1) A new listing starts at 2× the comparables' value, a new vacancy at 2× its market rent (or the rent floor).
+    // (1) A new listing starts where its owner chooses: no start the market's record has tried makes the listing worth more
+    // (with its best cut speed), for a sale and for a vacancy (rewritten 2026-12-04: it tested starts fixed at 2×, ASK_HIGH).
     { const h = liveHouses().find(x => !x.sale && x.ownerC >= 0 && !x.fore && x.occ === x.ownerC && owes(S.cit[x.ownerC]) <= 0);
       const v = houseValue(h); list(h); const a0 = h.sale.ask; h.sale = null;
+      const s = homeSeller(h), R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, s.c) : 0, wS = z0 => cutPlan(S.hz.S, z0, 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, dv).w;
       const r = liveHouses().find(x => x.ownerC >= 0 && x.occ >= 0 && x.occ !== x.ownerC); const rr = rentRef(r), keep = [r.occ, r.rent, r.due, r.owed, r.rentAsk, r.vacantSince, r.rk, r.rent0];
       homeVacant(r); const ra = r.rentAsk; [r.occ, r.rent, r.due, r.owed, r.rentAsk, r.vacantSince, r.rk, r.rent0] = keep;
-      out.askStartsHigh = Math.abs(a0 - 2 * v) <= 2 && Math.abs(ra - Math.max(rentFloor(), Math.round(2 * rr))) <= 2; }
+      const ref = letRef(r), rho = llRho(r), zMin = Math.log(rentFloor() / ref), wR = z0 => cutPlan(S.hz.R, z0, ownLet(r), rho, 0, letPay(r, rho), zMin, 0, 0, letJ(rho), z0).w;
+      const [sl, sh] = hzSeen(S.hz.S), [rl, rh] = hzSeen(S.hz.R), zs = Math.log(a0 / R), zr = Math.log(ra / ref);
+      let beatS = 0, beatR = 0; for (let z = sl; z <= sh + 1e-9; z += 0.1) if (wS(z) > wS(zs) * 1.0001 + 1) beatS++;
+      if (ra > rentFloor()) for (let z = rl; z <= rh + 1e-9; z += 0.1) if (wR(z) > wR(zr) * 1.0001 + 1) beatR++;
+      out.askStart = { sale: +(a0 / v).toFixed(3), rent: +(ra / rr).toFixed(3), beatS, beatR };
+      out.askStartsHigh = a0 > 0 && ra > 0 && beatS === 0 && beatR === 0; }
     // (2) A year: every listed home's ask only falls while listed and every sale is at most its first ask; every empty rental's
     // asking rent only falls (or sits at the rent floor) and every letting is at most its first ask, within the tenant's budget.
     { const sale = new Map(), rent = new Map(), s0 = { ...(S.sold || { n: 0 }) }, l0 = { ...(S.lets || { n: 0 }) }; let up = 0, rup = 0, over = 0, overR = 0, budget = 0, lets = 0, bad = 0, sales = 0;
