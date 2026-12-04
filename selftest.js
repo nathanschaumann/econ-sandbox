@@ -215,10 +215,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.sickStaffsDoctors = d5 > d0; });
   sec(["loanTermSteadyShort","loanTermSwingLong"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.revY > 0).sort((a, b) => b.revY - a.revY || a.id - b.id)[0];
-    const amt = Math.round(f.revY * 365 * 0.2), pay36 = annuity(amt, bizRate(f.g), 36);
+    const amt = Math.round(f.revY * 365 * 0.2), pay36 = annuity(amt, bizRate(f.g), BL_TERMS[0]);   // (the shortest term banks write)
     f.flowN = 10; f.flowM = pay36 * 2 * params.payday / 30; f.flowV = 0;
     const steady = coTerm(f, amt, null);
-    out.loanTermSteadyShort = steady.n === 36 && bizRate(f.g) > reqYield() * 100;
+    out.loanTermSteadyShort = steady.n === BL_TERMS[0] && bizRate(f.g) > reqYield() * 100;
     f.flowV = (2 * pay36 * 6) ** 2 * params.payday / 30;
     const swing = coTerm(f, amt, null), s = ownSwing(f);
     out.loanTermSwingLong = swing.n > 36 && ruinP(pay36 * 4, -pay36, s, 36) > ruinP(pay36 * 4, -pay36 / 2, s, 36) && ruinP(pay36, pay36, 0, 36) === 0; });
@@ -686,7 +686,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     got0 = r2.penGot || 0; tick();
     out.closedFundProRata = Math.abs(cut - 0.5) < 0.01 && Math.abs((r2.penGot || 0) - got0 - 0.015 * 10 * 4800000 * cut / 12) < 2 && ok();   // (< 2 cents: the payment is rounded down to whole cents and the cut is a float a hair over 0.5)
     // ... and one closing with twice what it owes pays the surplus to its owners.
-    const f3 = staffed.filter(x => !x.closed && x !== f && x !== f2)[0]; f3.pen = { on: true, u: 0, since: S.day };   // (still open: one picked earlier may have closed since)
+    const f3 = staffed.filter(x => !x.closed && x !== f && x !== f2)[0] || openFirms().find(x => x.g !== BANK && x !== f && x !== f2 && S.cit.some(c => c.job === x.id)); f3.pen = { on: true, u: 0, since: S.day };   // (still open: one picked earlier may have closed since)
     const r3 = S.live.filter(c => !isMinor(c) && !c.retired && c !== r1 && c !== r2 && ageOf(c) < 60)[0]; r3.pens.push({ f: f3.id, yrs: 5, pay: 4000000, cut: 1, owed: 0 });
     const L3 = penLiab()[f3.id], cash3 = f3.cash; fund(f3, Math.round(2 * L3)); penClose(f3);
     out.overfundedSurplusToOwners = f3.cash - cash3 > 0.9 * L3 && Math.abs(f3.pen.u * navMkt() - L3) < 0.1 * L3 && r3.pens.at(-1).cut === 1 && ok();
