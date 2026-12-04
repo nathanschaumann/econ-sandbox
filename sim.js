@@ -292,7 +292,7 @@ function makeState(seed, rng, cit, total, mkt) {
             raVal: [], pfVal: [], penBiz: [], penCov: [], retPen: [], retRA: [], retOth: [],
             gdp: [], gdpReal: [], gdpParts: { cons: [], rep: [], rent: [], imp: [], home: [], bizB: [], mach: [] } },
     rate: params.mortRate, savAvg: params.saveRate, ibl: [], ib: null, failQ: new Set(), bankLog: [], bankFails: 0, bailIns: 0, brng: mulberry32((seed * 1597334677) ^ 0xba4c),
-    bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), n: 0, wo: 0 }, mr: { exp: 0, def: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, blRejPeople: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
+    bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), fexp: IND.map(() => 0), fdef: IND.map(() => 0), y: IND.map(() => 0), fy: IND.map(() => 0), n: 0, wo: 0 }, mr: { exp: 0, def: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, blRejPeople: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
     mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
     rrng: mulberry32((seed * 2654435761) ^ 0x5eed), rd: { exp: IND.map(() => 0), val: IND.map(() => 0) }, breakthroughs: 0,
     live: cit.slice(), lrng: mulberry32((seed * 2246822519) ^ 0xa9e5), names: new Set(cit.map(c => c.name)), births: 0, deathsN: 0, deaths: [], noHeirs: 0, movedIn: 0, estates: 0, estateLoss: 0, depN: null,
@@ -703,10 +703,8 @@ function entrantPrice(TD, mc, N, hi) {
 // record as if EY_PRIOR_Y business-years had shown it (about half of new US businesses close within 5 years, BLS Business
 // Employment Dynamics: ~13% a year). Replaces the fixed 3-year horizon.
 const EY_HAZ0 = 0.13, EY_PRIOR_Y = 10;
-function entryYears() {
-  const h = ((S.closures || 0) + EY_HAZ0 * EY_PRIOR_Y) / ((S.bizDays || 0) / 365 + EY_PRIOR_Y);
-  return 1 / (h + reqYield());
-}
+const closeRate = () => ((S.closures || 0) + EY_HAZ0 * EY_PRIOR_Y) / ((S.bizDays || 0) / 365 + EY_PRIOR_Y);   // the town's closures per business-year
+function entryYears() { return 1 / (closeRate() + reqYield()); }
 function entryView(g) {
   if ((IND[g].shop === false && g !== B) || g === BANK) return null;
   const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
@@ -727,7 +725,7 @@ function entryView(g) {
   const pr = p => { const q = qE(p); return q * p * 100 - Math.max(q, per) * mcE; };   // its profit a day at price p (it pays at least one full-time worker)
   const pStar = Q > 0 && mcE > 0 ? entrantPrice(TD, mcE / 100, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
   const rawAt = p => pr(entP(p)) * H;                                 // before the track record
-  const loanE = Math.max(0, full - typicalOwn()), rE = bizRate(g), rhoE = Math.max(0, sc(rawAt(pMin)) / Math.max(1, full) / EY);
+  const loanE = Math.max(0, full - typicalOwn()), rE = bizRate(g, "b"), rhoE = Math.max(0, sc(rawAt(pMin)) / Math.max(1, full) / EY);
   const need = full + (isFinite(full) ? loanInterest(loanE, rE, H, termFor(rE, rhoE)) : 0) + (sp && sp.kind === "lease" ? sp.month * 12 / 365 * (H - 30) : 0);
   const gainAt = p => sc(rawAt(p)) - need;
   // The entry price: the lowest cheapest price at which a newcomer would come. gainAt only rises with p (up to the
@@ -1407,7 +1405,7 @@ const histOf = c => c.bkUntil > S.day ? PD_HIST_BK : (c.bks > 0 || c.bizDefAmt >
 function bizQ(c, amt, coll, g, earnMonth, profitMonth, own, n) {
   const O = S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0) + bizPayOf(c) + Math.round(c.debt / 24);
   return { kind: "b", amt, n, Y: earnMonth + Math.max(0, profitMonth) - depBasics(c), O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c),
-    base: bizDefaultRate(g), biz: true, lgd: Math.max(0, (amt - coll) / amt * bizLGD()) };
+    base: bizDefaultRate(g, "b"), biz: true, lgd: Math.max(0, (amt - coll) / amt * bizLGD()) };
 }
 // A business borrowing in its own name: its monthly sales carry the payments, its cash is the cushion, the capital it buys backs it.
 function coQ(f, amt, n, coll, kind = "c") {
@@ -1899,21 +1897,34 @@ function debtDay(essDay) {
 const annuity = (amt, ratePct, n) => { const r = ratePct / 1200; return r === 0 ? Math.ceil(amt / n) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -n))); };
 const bizLoanOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.bal : 0), 0);
 const bizPayOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0);
-function bizDefaultRate(g) {                                           // expected defaults per loan-year in industry g
-  const x = S.bb, E = x.exp.reduce((a, b) => a + b, 0), D = x.def.reduce((a, b) => a + b, 0);
-  const pooled = (D + BL_PRIOR_DR * BL_PW) / (E + BL_PW);
-  return (x.def[g] + pooled * BL_IW) / (x.exp[g] + BL_IW);
+// Expected defaults per loan-year (of an average borrower, see riskAt) in industry g, from the banks' own record of that
+// kind of loan: kind "b" = loans to founders and buyers of a business (S.bl, personally guaranteed), anything else =
+// loans to businesses in their own name (S.cl). The two are kept apart because they behave nothing alike (seeds 1-3,
+// 5 years: founder loans defaulted 0.76-0.80 a loan-year while priced as if 0.11, pooled with company loans in the same
+// industry). Each industry's record is shrunk toward its kind's town-wide record (as if BL_IW loan-years had done as
+// well), and that toward a prior: BL_PRIOR_DR defaults per plain loan-year for company loans; for founder loans the town's
+// closures per business-year (entryYears' record, US ~13% to start: a founder's loan goes bad when the business closes
+// owing it). The exposure is weighted by each loan's multiplier at signing (l.m, see riskAt), so
+// a prior "worth" BL_PW loan-years is counted at the kind's own typical multiplier (exposure ÷ plain loan-years, S.bb.y /
+// fy): founders' multipliers run 0.1-0.4, and a prior counted at 1 outweighed 30 real founder loan-years 2 to 1.
+function bizDefaultRate(g, kind) {
+  const x = S.bb, f = kind === "b", mk = k => x[k] || (x[k] = IND.map(() => 0));
+  const exp = mk(f ? "fexp" : "exp"), def = mk(f ? "fdef" : "def"), yr = mk(f ? "fy" : "y");
+  const sum = a => a.reduce((s, v) => s + v, 0), E = sum(exp), D = sum(def), Y = sum(yr);
+  const mb = (E + BL_PW) / (Y + BL_PW), mg = (exp[g] + BL_IW * mb) / (yr[g] + BL_IW);   // typical multiplier: the kind's, then the industry's (shrunk toward 1 and the kind's)
+  const pooled = (D + (f ? closeRate() : BL_PRIOR_DR) * BL_PW) / (E + BL_PW * mb);
+  return (def[g] + pooled * BL_IW * mg) / (exp[g] + BL_IW * mg);
 }
 const bizLGD = () => Math.min(1, (S.bb.wo + BL_PRIOR_LGD * BL_LW) / (S.bb.n + BL_LW));   // share of a default it ends up writing off
 // A typical borrower's business-loan rate in industry g (for plans, entryView and the chart; actual loans are priced per
 // borrower): the lowest bank rate + BL_MARGIN + the industry's expected yearly loss.
-const bizPremium = g => BL_MARGIN + 100 * (1 - Math.exp(-bizDefaultRate(g))) * bizLGD();   // (the chance of a default within a year, as riskAt counts it)
-const bizRate = g => Math.round((S.rate + bizPremium(g)) * 100) / 100;
+const bizPremium = (g, kind) => BL_MARGIN + 100 * (1 - Math.exp(-bizDefaultRate(g, kind))) * bizLGD();   // (the chance of a default within a year, as riskAt counts it)
+const bizRate = (g, kind) => Math.round((S.rate + bizPremium(g, kind)) * 100) / 100;   // kind "b": a founder's loan
 const STARTABLE = IND.map((g, k) => k).filter(k => k !== BANK);
 const bizRateAvg = () => STARTABLE.reduce((a, g) => a + bizRate(g), 0) / STARTABLE.length;
 function bizDefault(l) {
   const c = S.cit[l.ci];
-  if (l.bal > 0) { addDebt(c, l.bal, l.bk); c.debtBiz += l.bal; c.bizDefAmt += l.bal; S.bb.def[l.g]++; S.bb.n++; S.bizDefaults++; l.defBal = l.bal; }
+  if (l.bal > 0) { addDebt(c, l.bal, l.bk); c.debtBiz += l.bal; c.bizDefAmt += l.bal; bizDefaultRate(l.g, "b"); S.bb.fdef[l.g]++; S.bb.n++; S.bizDefaults++; l.defBal = l.bal; }
   endBizLoan(l);
 }
 function endBizLoan(l) { l.bal = 0; l.closed = true; l.end = S.day; const f = S.firms[l.f]; if (f.loan === l.id) f.loan = null; }
@@ -1925,12 +1936,13 @@ function callBizLoan(l, essDay) {                                      // the ba
 }
 function bizLoanDay() {
   const x = S.bb;
-  for (let g = 0; g < NG; g++) { x.exp[g] *= BL_KEEP; x.def[g] *= BL_KEEP; }
+  bizDefaultRate(0, "b"); bizDefaultRate(0);                           // (makes the records on an older save)
+  for (let g = 0; g < NG; g++) for (const k of ["exp", "def", "y", "fexp", "fdef", "fy"]) x[k][g] *= BL_KEEP;
   x.n *= BL_KEEP; x.wo *= BL_KEEP;
-  for (const l of S.cl) if (!l.closed) x.exp[l.g] += (l.m || 1) / 365;   // company loans share the industry's default record
+  for (const l of S.cl) if (!l.closed) { x.exp[l.g] += (l.m || 1) / 365; x.y[l.g] += 1 / 365; }   // company loans share the industry's default record
   for (const l of S.bl) {
     if (l.closed) continue;
-    x.exp[l.g] += (l.m || 1) / 365;                                     // weighted by the risk it was expected to carry (see riskAt)
+    x.fexp[l.g] += (l.m || 1) / 365; x.fy[l.g] += 1 / 365;                                    // weighted by the risk it was expected to carry (see riskAt)
     if (l.due !== S.day) continue;
     l.due += 30;
     const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
@@ -2424,7 +2436,7 @@ function findSpace(f) {
 // monthly cost): lease the cheapest empty building (the rent: it needn't build); buy the cheapest one for sale; or buy the
 // cheapest free lot and build. Owning costs the loan rate on the price plus the building's wear. Cheapest a month first.
 function spaceOptions(g, cost) {
-  const cb = Math.round(cost * capShare(g)), r = bizRate(g) / 100, opts = [];
+  const cb = Math.round(cost * capShare(g)), r = bizRate(g, "b") / 100, opts = [];   // (a founder borrows it)
   let lease = -1, buy = -1;
   for (const i of bizLotIdx()) {
     const P = S.lots[i].biz; if (P.occ >= 0 || P.u < BIZ_EMPTY_U) continue;
@@ -3569,7 +3581,7 @@ function financeTerms(c, cost, g, earnMonth, essDay, profitMonth, coll, books) {
   const tm = loan > 0 && g !== BANK ? pickTerm(n => bizQ(c, loan, coll, g, earnMonth, profitMonth, own, n), pays, rho, risk) : null;
   const q = tm ? tm.q : null, o = q ? bestOffer(q, books || bookMap(), c, fromDep, x => pays(x, tm.n)) : null;
   const ok = loan === 0 || !!o;
-  return { cost, own, loan, n: tm ? tm.n : null, rate: o ? o.r : bizRate(g), pay: o ? o.pay : 0, ok, bk: o ? o.b.id : null, o, why: q ? q.why || null : null };
+  return { cost, own, loan, n: tm ? tm.n : null, rate: o ? o.r : bizRate(g, "b"), pay: o ? o.pay : 0, ok, bk: o ? o.b.id : null, o, why: q ? q.why || null : null };
 }
 function foundBusiness(c, g, t) {
   const cheapest = Math.min(...openFirms(g).map(f => f.price)), v = g === BANK ? null : entryView(g);   // its most-profit price, at most a cent under the cheapest
@@ -3647,11 +3659,15 @@ function researchDay() {
     if (f.tech < best[g]) f.tech += (best[g] - f.tech) * diffuse;   // copying the industry's best
     // Once a year (on its founding date): estimate what research earns per full-effort year from its own record, shrunk
     // toward its industry's (shrunk toward a guess of RD_PRIOR), and move toward the share that earns the most net of the
-    // output it gives up: earned × √(rs × share / RS_MAX) − rs is highest at rs = earned² × share / (4 RS_MAX).
+    // output it gives up. A breakthrough raises what its producing workers make, so with rs of them researching it makes
+    // (1 − rs) × (1 + earned × √(rs × share / RS_MAX)): the share that makes that most (a ternary search; the old
+    // earned × √(…) − rs counted the gain on output it no longer made, and a lone seller put all its workers on research:
+    // seed 4, a textile maker made nothing for years at a price doubling every two months).
     if (S.day > f.founded && (S.day - f.founded) % 365 === 0) {
       const ind = (S.rd.val[g] + RD_SHRINK_I * RD_PRIOR) / (S.rd.exp[g] + RD_SHRINK_I), est = (f.rdVal + RD_SHRINK_F * ind) / (f.rdExp + RD_SHRINK_F);
-      const want = est * est * share / (4 * RS_MAX);
-      f.rs = Math.round(Math.max(0, Math.min(1, want)) * 1000) / 1000;   // (a share of its workers: at most all of them)
+      const a = est * Math.sqrt(share / RS_MAX), F = x => (1 - x) * (1 + a * Math.sqrt(x));
+      let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (F(m1) < F(m2)) lo = m1; else hi = m2; }
+      f.rs = Math.round((lo + hi) / 2 * 1000) / 1000;
       f.rdEst = est;
     }
   }

@@ -1059,13 +1059,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const worth = c => c.cash + c.dep + stocksOf(c) + homesOf(c).reduce((a, h) => a + houseValue(h), 0);
     const cx0 = params.startCostX, outOfReach = () => cx0 * Math.max(1, 2 * Math.max(...S.cit.filter(inWorkforce).map(worth)) / ((1 - capShare(gR)) * IND[gR].capWk * avgWageNow() * cx0));
     params.startCostX = outOfReach();
-    const def0 = S.bb.def[gR], d0 = S.day;
+    bizDefaultRate(gR, "b"); const def0 = S.bb.def[gR], fdef0 = S.bb.fdef[gR], d0 = S.day;
     // (Fixture: its till holds 20 weeks of its payroll, moved from the richest, so it keeps its crew while it prices: losing
     // money, it wouldn't borrow for wages, see wageLoan.)
     { const x = Math.round(f.hr * HOURS_WEEK * 20 * crewOf(f).length), o = S.live.slice().sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; f.cash += y; }
     believe(f); startAtEntry(f);
     let ok = true, funded = 0, limited = 0; const threats = [], m0 = money(), ulog = [];
-    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; params.startCostX = outOfReach();   // (kept out of everyone's reach every day)
+    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; S.bb.fdef[gR] = 1e6; params.startCostX = outOfReach();   // (kept out of everyone's reach every day)
       rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
       const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } }
     out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length, log: ulog.join(" ") };
@@ -1073,7 +1073,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // almost nothing against a 25% threat; most decisions are at the full price.)
     out.barrierUnfundedAbove15x = funded === 0 && threats.length >= 1 && threats.every(t => t < 1) && limited <= threats.length / 4 && f.px.pc * 100 > 1.5 * f.pxLast.mc0 && !openFirms(gR).some(x => x.founded > d0);
     out.barrierUnfundedMoneyConserved = ok && m0 === S.total;
-    S.bb.def[gR] = def0; params.startCostX = cx0; });
+    S.bb.def[gR] = def0; S.bb.fdef[gR] = fdef0; params.startCostX = cx0; });
   // (A4) Easy entry: opening a rival costs a tenth of normal and the would-be founder first in line has the money (moved to
   // them from the richest others, every day). Whenever someone could pay for a rival, the farm limit-prices rather than
   // risk one: no full-price decision while the threat is certain, and on limit decisions its chosen price is at most
