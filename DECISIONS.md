@@ -945,3 +945,14 @@ scarcity ceilings), `barrierFull*` (an industry can't be full: now "startups off
 fixtures that used `ENTRY_LAG`, `MAX_FIRMS`, `SAV_SPREAD`, `LGD_MIN` use plain numbers. New: `loneMarkup`,
 `deepCutUncapped` (a deep-cut forecast over 10× today's sales), `loneMarkupDrawsEntry` (a lone seller at 50× cost
 selling 2% of wants draws a funded rival), `loneMarkupMoneyConserved`.
+
+**Results, full.sh 16 seeds × 20 years (before = land at f7f8d65 → after these changes):** collapses 2 → 0; unemployment
+5.58% → 10.08%; homeless avg 18.7 → 38.0 (yr20 17.9 → 37.7); owners 37.9% → 29.2% (yr20 26.5% → 21.8%); homes yr20
+89.4 → 40.0; real GDP/person yr20 $7,326 → $6,222; company-loan defaults per loan-year 0.324 → 0.585 (avg company rate
+25% → 58%); bank failures per seed 6.1 → 6.9; highest markup in any run 662× → 90×; highest at year 20 82× → 18×;
+industries with one seller at year 20 5.75 → 7.56. Startups still disappoint (realised ÷ expected 0.03 → −0.04), so
+the track record shuts entry down after the early years. OPEN: the jump in company-loan rates and defaults and the
+fall in homes (likely the uncapped premium/scarcity price and wage loans now sized by the banks) need a look before
+this ships; self-test fails loanTermSteadyShort, bankruptcySellsShares, postedPayIsPaid, barrierStartupsOffAbove15x,
+easyEntryLimitPrices, aptRepairedAlone, aptLotFreed, interbankBorrows, interbankRepaid (+ fixes made after that run
+for loanTermSteadyShort, pensionPaydayFunds and barrierUnfunded, not re-run).
