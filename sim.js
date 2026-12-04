@@ -2108,8 +2108,14 @@ function coLoan(f, amt, split, rate, rev) {
 function wageLoan(f, amt) {
   if (amt <= 0 || f.g === BANK || S.day - f.founded < 365) return 0;
   const rev = f.revY * 365; if (!(rev > 0)) return 0;
-  const o = bestOffer(coQ(f, amt, WAGE_LOAN_MONTHS, 0, "w"), bookMap()); if (!o) return 0;   // nothing to sell if it fails: priced unsecured
-  const bank = o.b, rate = o.r, old = f.cls.map(id => S.cl[id]).find(l => l.wage && l.bk === bank.id);
+  // Its owners borrow only what the business can pay back from what it earns: the payment it adds must fit in what its free
+  // cash has been growing a month (flowM, after wages and the loans it already pays). A business losing money would only
+  // be paying interest to postpone the layoffs (and the bank's loss when it defaults); it pays what it can and shrinks.
+  const flowMo = (f.flowM || 0) * 30 / params.payday; if (!(flowMo > 0)) return 0;
+  const olds = f.cls.map(id => S.cl[id]).filter(l => l.wage);
+  const fits = o => { const old = olds.find(l => l.bk === o.b.id); return (old ? annuity(amt + old.bal, o.r, WAGE_LOAN_MONTHS) - old.pay : o.pay) <= flowMo; };
+  const o = bestOffer(coQ(f, amt, WAGE_LOAN_MONTHS, 0, "w"), bookMap(), null, 0, fits); if (!o) return 0;   // nothing to sell if it fails: priced unsecured
+  const bank = o.b, rate = o.r, old = olds.find(l => l.bk === bank.id);
   const pay = old ? annuity(amt + old.bal, rate, WAGE_LOAN_MONTHS) : o.pay;
   if (old) { old.bal += amt; old.amt += amt; old.rate = rate; old.pay = pay; old.pd = o.pd; old.m = o.m; }
   else { const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, pd: o.pd, m: o.m, due: S.day + 30, missed: 0, closed: false, start: S.day, wage: true }; S.cl.push(l); f.cls.push(l.id); }
@@ -3236,7 +3242,7 @@ function flowSeen(f, free, wages) {
 function keepCash(f, wages) {
   const own = reqYield(), sav = f.g === BANK ? 0 : (fBank(f)?.sav || 0) / 100;
   const hold = Math.max(1e-4, own - sav) * params.payday / 365;        // what a cent kept costs for one payday period
-  const canBorrow = f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0 && wouldLend(coQ(f, Math.max(100, Math.round(f.revY * params.payday)), WAGE_LOAN_MONTHS, 0, "w"));   // a bank would lend it a payday's sales
+  const canBorrow = f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0 && (f.flowM || 0) > 0 && wouldLend(coQ(f, Math.max(100, Math.round(f.revY * params.payday)), WAGE_LOAN_MONTHS, 0, "w"));   // a bank would lend it a payday's sales
   const short = canBorrow ? Math.max(1e-4, bizRate(f.g) / 100 - sav) : MISS_COST;   // what a cent short on payday costs
   const sd = Math.sqrt(Math.max(0, f.flowV || 0));
   const cushion = Math.max(0, -(f.flowM || 0) + zUpper(Math.min(0.5, hold / short)) * sd);
