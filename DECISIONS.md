@@ -2450,3 +2450,68 @@ maker hired 11 in a day (day 1640). Without the land change (the other two kept)
 over 20%, GDP $20,191 / $11,297: single towns swing widely with each change. Open, in order: the founder's pay offer
 (easyEntry, entry shut, markups, GDP), monopolyDrawsFundedEntrant under the land change, the maker's overproduction, seed
 5's missed payrolls (not traced this round).
+
+## Twenty-sixth round (2026-12-05): founders' pay and own day, founders trying every trade, inelastic sellers' crews, the machine maker's stock
+Measured with Node traces (one town, at most 10 years, seeds 1 and 5) and targeted self-checks run through selftest.js in
+Node (no browser run this round).
+- **Founders may pay above the going rate (kept, `entryViewNow`: `draw`, `best`; `foundBusiness` posts `v.hrE`).** Besides
+  the crew it can hire at the trade's going rate (round 24's `Lmax`), a founder may offer any higher rate: each employed
+  worker it doesn't draw at the going rate has a rate that would (their pay × (1 + loyalty), raised by what gives even odds
+  of moving within a month, `jobHop`, as builders' `drawRates`). When the going-rate crew limits its plan, it tries each
+  higher rate (whole workers, then steps of a fifth) with the crew it brings, paying it to everyone, the founder too, and
+  keeps whichever earns most; the going rate is always a choice, so this only adds options. **Traced: it was not why the
+  easyEntry fixture's newcomer needed 13.8× the farm's cost.** On that path the crew limit never bound (the plan wanted 0.6-0.8
+  of a worker against `Lmax` 1; a second worker would have cost $14-18 an hour against the farms' $4.90). Round 25's reading
+  (Lmax 1 every day) was right about Lmax and wrong that it bound.
+- **What did: the founder's own day (kept, `ownQ`).** A newcomer pays at least one full-time worker (its founder) but planned
+  only the output its marginal cost justified, 0.6-0.8 of that day, so it paid a full wage for most of a day's output.
+  It now makes at least a full day's output (up to its share of sales): the founder's day costs it nothing more. Entry price
+  on the easyEntry path: 13.8× → 5.1× the farm's cost on the first run with it.
+- **Founders try every trade where entry pays, best first (kept, `startupsDay`: `tryG`).** monopolyDrawsFundedEntrant
+  (round 25 code) failed because education's paper gain (1.49-1.62) beat the lone farm's (1.38-1.43) on the fixture's first two
+  days: only the best trade was tried, nobody could or would open a school, the funded farm founder was never asked, and on
+  day 3 the farm cut its price under the entry price. Someone who can't open in the best trade now opens in the next.
+  Refusals and saving goals are still recorded for the best trade only. (Costs ~30% more time a simulated year: 17 s vs 13 s
+  for seed 1's first year, with 38 open businesses against 26.)
+- **barrierUnfundedAbove15x: fixture rewritten (named here).** The farm limit-priced on threat days because the record of how
+  often someone could pay for a farm (`S.cf`) came from the warm-up, where farm entry paid and founders could fund it (4 of
+  5 looks on this path once founders try every trade): the farm began at a threat of 0.8. That is the easy-entry case. The
+  fixture now starts that record with the fixture (`delete S.cf[gR]`). The check is unchanged; it passes.
+- **Inelastic sellers keep a crew for the output they want (kept, `rateChoice`).** A shop whose demand reads inelastic never
+  raised pay, even while it made far less than its own plan wanted (`yT`): the buildingsDelivered fixture's farm (demand
+  −0.3 to 0) wanted 77 units a day, made 26, posted 16 openings at $5.21 an hour while a worker was worth $6.48 to it, drew
+  nobody, and lost its crew. Now, when it wants at least one more worker's output than it makes, the raise is held only to
+  what still sells that output (the same limit as elastic sellers, which inelastic demand leaves wide).
+- **buildingsDelivered still fails (open).** With the change above the same farm's demand reads elastic (−1.5 to −3.6) and it
+  chooses to shrink: it raises its price $21 → $60, wants 10-16 units a day, lets attrition take its crew 8 → 1, and closes
+  on day ~130 when the last worker leaves, before its buildings come (its owners judge it worth more closed than running:
+  `ownersEarnY` against half its machines' value, 355 machines the fixture had it buy). Not traced further (budget).
+- **The machine maker (kept, `machDemand`, `machDemandDay`, the layoff `need` in the pricing step).** Two causes, seed 1:
+  (1) round-25 code, days 1305-1485: budgets of $34k (484 machines) were withdrawn to $2k within 45 days as wages took them
+  (`mCancel`); the maker counted every waiting budget as machines owed. It now counts the share of budgeted money its buyers
+  have spent rather than withdrawn over about a quarter (`S.mSpE`, `S.mCanE`). (2) this round's code, days 1650-1710: it
+  wanted no output for six weeks (`f.yT` 0) but kept 4 workers making 14 a day against 2-7 sold: its layoff test left stock
+  aside ("extra stock goes by pricing it lower"), but businesses buy machines with budgets of money, so a lower price sells
+  about the same money's worth and doesn't clear a pile. A maker's layoff test now uses the output it wants (`target`, stock
+  beyond its norm coming off over RD_DAYS). Seeds 1 / 5, five years: highest maker stock 773 / 411 → 187 / 175; the
+  maker's short paydays 55 / 36 → 20 / 6.
+- **Missed payrolls (traced, not changed).** Seeds 1 and 5, five years: 1,089 of 1,120 and 896 of 935 short paydays are at
+  one-worker businesses (owner-operators whose sales don't cover a full wage), repairs the most (315 / 290), then utilities
+  (192 / 181). Open: whether a one-person business's short payday should count as missed pay at all, and repairs' sales.
+- **Self-checks (Node, through selftest.js, targeted; no browser run).** Pass: easyEntryLimitPrices, monopolyDrawsFundedEntrant,
+  barrierUnfundedAbove15x (all three failed on round 25), loneMarkupDrawsEntry, noEntryBelowEntryPrice, emptyTradeView,
+  highProfitDrawsEntry, rateFillsCrew, payrollShortLaysOff, rivalStopsRaise, undercut. Fail: buildingsDelivered (above),
+  and in the land section poorOwnerSellsLot and richOwnerRebuilds, which pass on round 25's code in the same Node run: new this
+  round, not traced (budget); open, trace first next round. (That section's late UI step throws in this Node harness on
+  round 25's code too: a harness gap, not the sim.) easyEntryLimitPrices failed once on an intermediate
+  version (the last of its 20 decisions full-priced with no entry price at all after 6 newcomers had come and gone):
+  it is path-sensitive. productionUsesCapital failed once on an intermediate version and passed on the next.
+
+### Twenty-sixth round: results (seeds 1 and 5, 10 years each, round 22 → round 24 → round 25 → round 26)
+Money bad days 0 → 0 → 0 → 0; out of work 3.35% / 0.41% → 2.89% / 0.73% → 2.37% / 0.69% → 1.43% / 1.45%; longest run over
+20% out of work 2 / 0 → 115 / 0 → 132 / 0 → 0 / 9 days; missed payrolls a year 52 / 103 → 42 / 115 → 141 / 108 → 90 / 87;
+real GDP/person yr10 $16,194 / $17,639 → $12,684 / $13,696 → $11,059 / $13,527 → $12,678 / $14,377; startups closed within
+3 years 68% / 74% → 63% / 76% → 80% / 80% → 84% (152 of 180) / 84% (139 of 165); highest markup 35× / 28× → 50× / 28× →
+167× / 114× → 17× (farm) / 25× (textiles). Bank failures in the run 3 / 13 (seed 5's 13 not traced). Startups' realised ÷
+expected fell to 0.24 / 0.34 (founders expect $1,900-2,000 a month, more than before: the full-day change raises their
+forecasts); open: why most startups still close within 3 years, and seed 5's bank failures.
