@@ -847,7 +847,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     { let need = crewOf(f).reduce((a, c) => a + Math.ceil((c.postAt || f.hr * prodRel(c, f.g) * HOURS_WEEK) * params.payday / 7), 0) * 2;
       for (const r of S.live.filter(c => c.job !== f.id).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (need <= 0) break; const m = Math.min(need, r.cash); r.cash -= m; f.cash += m; need -= m; } }
     const hr0 = f.hr, day0 = S.day; let ok = true;
-    while (S.day < day0 + params.payday) { f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0; for (const c of S.cit) if (c.job < 0) c.idleDays = 0; tick(); if (money() !== S.total) ok = false; }
+    // (Twelfth round: applicants turned away during a day are a job-market reason the resets before each day can't remove;
+    // on this code's path the business, empty before the fixture, raised to fill its crew and sits above a hire's worth on
+    // day 77, so it turns applicants away and would cut. Its weekly review is held until the payday: the rate stays put
+    // by construction, and what is checked is that the posting is what gets paid.)
+    while (S.day < day0 + params.payday) { f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0; f.hrDay = S.day; for (const c of S.cit) if (c.job < 0) c.idleDays = 0; tick(); if (money() !== S.total) ok = false; }
     const paid = hires.filter(c => c.job === f.id && c.lastPayDay === S.day && !f.payShort), ratios = paid.map(c => { const e = c.pays.at(-1); return e[1] / e[2] * HOURS_WEEK / c.postAt; }).sort((a, b) => a - b);
     out.postedPay = { firm: f.name, hired: hires.length, paid: paid.length, rateMoved: f.hr !== hr0, ratios: ratios.map(r => +r.toFixed(4)) };
     out.postedPayIsPaid = hires.length === 8 && paid.length >= 6 && f.hr === hr0 && ratios.every(r => r >= 0.999 && r < 1.3) && Math.abs(ratios[ratios.length >> 1] - 1) < 0.02 && ok; });
@@ -1029,7 +1033,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // and its chosen price ends no higher than it started.
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     const r = S.firms[addFirm(newFirm(0, "Rival farm", f.price, null, S.day))];
-    r.hr = f.hr; r.kb = f.kb; r.km = f.km; r.tech = f.tech;
+    r.hr = Math.max(f.hr, avgHr()); r.kb = f.kb;   // (twelfth round: at least the town's average rate; at the farm's own, $2.62 an hour on this path against the town's ~$8, its founder and crew left for other jobs on the first day and it closed) r.km = f.km; r.tech = f.tech;
     const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
     settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);   // its one worker founded and owns it (so stays)
     // (Money just moves, from the richest's cash and savings: by now most people's money sits in their bank, so their pocket
