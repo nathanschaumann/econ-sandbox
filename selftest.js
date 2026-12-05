@@ -1045,7 +1045,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   const rivalsAbove = f => { for (const r of openFirms(f.g)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; r.qd = 0; r.hr = f.hr; } };
   const startAtEntry = f => { const v = entryView(f.g); if (v && isFinite(v.pLim)) f.price = f.px.pc = PX_LIMIT * v.pLim; };
   // (A3) Nobody can pay for a rival: farms' record at the banks is so bad (fixture: a huge count of defaults) that no bank
-  // will lend for a farm at any rate, and opening one costs more than twice anyone's whole wealth. Past the entry price it sees only a partial threat (how often someone could pay on past days), so
+  // will lend for a farm at any rate, and no would-be founder has half of what opening one costs. Past the entry price it sees only a partial threat (how often someone could pay on past days), so
   // it keeps the full price and goes past 1.5× its marginal cost; no newcomer opens. Money adds up.
   sec(["barrierUnfunded","barrierUnfundedAbove15x","barrierUnfundedMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
     const gR = 0;
@@ -1053,19 +1053,24 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     let n0; const f = openFirms(gR).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(gR).filter(x => x !== f);
     makeRoom(f); rivals.splice(0, rivals.length, ...openFirms(gR).filter(x => x !== f)); n0 = openFirms(gR).length;
-    // (Out of reach: opening one, even in leased premises (the cost less its buildings' share), costs more than twice what
-    // the richest would-be founder owns in all: cash, savings, shares and homes they could sell. A landlord selling a home
-    // once doubled someone's cash in a day.)
-    const worth = c => c.cash + c.dep + stocksOf(c) + homesOf(c).reduce((a, h) => a + houseValue(h), 0);
-    const cx0 = params.startCostX, outOfReach = () => cx0 * Math.max(1, 2 * Math.max(...S.cit.filter(inWorkforce).map(worth)) / ((1 - capShare(gR)) * IND[gR].capWk * avgWageNow() * cx0));
-    params.startCostX = outOfReach();
+    // (Out of reach: nobody has the money. Every would-be founder's own money (cash and savings: what a founder pays with,
+    // see financeTerms) above half of what opening one costs even in leased premises (the cost less its buildings' share)
+    // is moved, every day, to a retired townsperson (who never founds); no bank lends for a farm. The startup cost itself
+    // is the normal one: since the fifth round a startup's cost is the capital it buys, so making it cost twice anyone's
+    // wealth made a giant plant whose output nobody could buy, and no entry price existed to weigh a threat against.)
+    const cx0 = params.startCostX, holder = S.live.find(c => c.retired && !c.dead) || S.live.find(c => isMinor(c));
+    const drain = () => { const cap = Math.floor((1 - capShare(gR)) * IND[gR].capWk * avgWageNow() * params.startCostX / 2);
+      for (const c of founderPool(Infinity)) { if (c === holder) continue;
+        const x = Math.max(0, c.cash - cap); c.cash -= x; holder.cash += x;
+        const y = Math.max(0, Math.min(c.dep, c.dep + c.cash - cap)); if (y > 0) moveDep(c, holder, y); } };
+    drain();
     bizDefaultRate(gR, "b"); const def0 = S.bb.def[gR], fdef0 = S.bb.fdef[gR], d0 = S.day;
     // (Fixture: its till holds 20 weeks of its payroll, moved from the richest, so it keeps its crew while it prices: losing
     // money, it wouldn't borrow for wages, see wageLoan.)
     { const x = Math.round(f.hr * HOURS_WEEK * 20 * crewOf(f).length), o = S.live.slice().sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; f.cash += y; }
     believe(f); startAtEntry(f);
     let ok = true, funded = 0, limited = 0; const threats = [], m0 = money(), ulog = [];
-    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; S.bb.fdef[gR] = 1e6; params.startCostX = outOfReach();   // (kept out of everyone's reach every day)
+    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; S.bb.fdef[gR] = 1e6; drain();   // (kept out of everyone's reach every day)
       rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
       const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } }
     out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length, log: ulog.join(" ") };

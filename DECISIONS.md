@@ -1264,3 +1264,58 @@ full.sh, 16 seeds × 20 years (frozen copy of 9c8b78e; round 5 → round 6): mon
 markup 808× (a utility, day 4,963; year-end high 37×, median seed's highest 40×); one-seller industries yr20 9.56 → 9.00;
 startups realised 16% of expected in total (median 7%), 1,584 of 1,771 closed within 3 years; 96% of days had both
 homeless people and empty homes (on those days 28 homeless, 42.5 empty homes).
+
+## Seventh round (2026-12-04): capital plans, entry, the homeless, seed 5's home prices
+Measured with Node traces (seeds 1-5, 4-10 years, one town at a time; traces in the session, not kept) and targeted
+self-checks at 1280×800. No multi-town long runs (Nathan runs those).
+- **Capital sized on planned sales at the cheapest input mix (kept).** A business sized machines and buildings on its
+  past sales (`a × sales ÷ (rate + wear) × price`), so one with little capital (high cost, high price, low sales) never
+  bought more. Now (`capWant`, `unitCostLR`) it sizes them for the output its own demand estimate says it would sell at the
+  price it would charge with its inputs right (`f.yK`, set in `priceWeek`: its markup on its long-run unit cost at its
+  elasticity, never above today's choice, no more than the town buys there, nothing if that price doesn't cover that cost),
+  at the mix where one more machine or unit of building saves exactly its cost in wages. Builders: their planned work a day
+  (`f.planU / BUILD_T`). Seed 1, 4 years: business-days with machines below the old floor 23% → 11%, unemployment in year 4
+  19% → 3-4%; seed 2 no better (18%): see the next item.
+- **Young businesses may borrow for capital (kept).** Seed 2: of the business-days short of machines with nothing on order,
+  1,610 of 2,340 wanted machines but had only that payday's profit to pay with (gaps $1.57M against $9k of cash), 1,037 of
+  them under a year old, when company loans weren't allowed. The 1-year rule is gone from `coLoan` (the machines back the
+  loan; with no record of its own the bank judges it on its industry). Wage loans (unsecured) still wait a year.
+  Seeds 1-4 × 4 years: days short of machines 10-16%, short of buildings 5-13% (were 18-23% each on seeds 1-2).
+- **Builders and repairers need no building (`aB` 0, kept).** They work on their customers' lots. With the minimum-output
+  rule off, a builder evicted from its leased building (seed 1: its rent went $555 → $2,447 a month in 30 days) made nothing,
+  so nobody could build anything again and building prices ran to the trillions.
+- **The minimum-output rule (`K_FLOOR`/`K_CAP`) still stays.** Without it (with the changes above), seeds 1-3 survive but
+  seed 4 collapsed (its lone machine maker lost its building) and seed 1's last textile and transit businesses, evicted
+  with no money, made nothing for 3 years: the last one in an industry never closes, and with no seller making anything
+  `entryView` returns nothing, so nobody founds a replacement. Tried and dropped: the owner-operator paying the first
+  month's rent on a new lease (never triggered: its planned sales were ~0 after months of selling nothing). Next step:
+  let the last business close when it has no premises, and give `entryView` a forecast for an industry with no seller.
+- **One-seller industries (seed 1, years 2-4: 9 of 11 industries).** A newcomer's forecast profit was negative in almost
+  every one, even at 2-4× markups, so there is no entry price at all and the incumbent is held back only by its own
+  demand. Two causes: (1) a newcomer can't choose its size: its startup capital is a formula (capWk weeks of the average
+  wage × "Startup costs"), so in a big market it can make only ~1 unit a day (farm: 1.08 a day against the incumbent's 60);
+  (2) in the small trades it would have to pay a full-time worker out of a share of 1-3 sales a day. Every founder failed
+  the risk test, at bank rates of 48-84%. Tried and dropped: forecasting that the newcomer grows to its share at its
+  long-run cost (`prLR`): one-seller industries unchanged (~9), unemployment worse on 2 of 4 seeds. The real fix is
+  startup sizing by the same capital rule as above; it touches many self-check fixtures (startCostX), not done.
+- **Why startups close (89% within 3 years).** Seed 1, 4 years: all 8 that closed had missed payrolls; most hired 11-32
+  workers before their machines came (machines at start: 0) at a price a cent under the cheapest seller, below their own
+  marginal cost on that capital. Tried: plan output only up to where marginal cost on today's capital reaches the price.
+  More startups opened (24 vs 14) but 15 of 16 closures still followed missed payrolls (rate raises to fill crews, small
+  one-person startups with 38-99% loans); it also broke rivalStopsRaise. Reverted.
+- **Homeless with empty homes.** Seed 1, 4 years: on 82% of the days with both, the cheapest empty home's ask sat at the
+  landlords' floor (`rentFloor`, 1.5 repair visits a month: $1,600-4,400) while the homeless held $0-500; half had jobs.
+  One case: pay $940 a fortnight against a $4,400-6,400 cheapest rent (can't afford it); another earned $7,800 a fortnight,
+  spent $7,700 of it on essentials within three days while homeless, and rented once a payday covered the ask. Landlords
+  cut asks ~0.1% a day. Tried: floor to a cent: homeless-days −16%, but tasteCloserToWork then failed; reverted.
+- **Seed 5's home prices.** 10 years (current code): the price level moves only on sales, and there were 0-5 a half-year
+  with 47-64 homes for sale while mortgage rates ran 25-96%. One sale at day ~3,640 at 0.5% of its predicted price (residual
+  −5.4) moved th0 from 2.95 to 2.15 at once. Prices diverge from rents because the level is set by a trickle of cash sales
+  made while credit is almost unobtainable, and no buyer prices a home on its rent (an investor would pay rent ÷ required
+  yield). Not fixed: the buyers' side needs a rent-yield bid.
+- Self-test: barrierUnfundedAbove15x's fixture rewritten (normal startup cost; every would-be founder's own money above
+  half of opening's cost moved daily to a retired townsperson; no bank lends for a farm). Still fails: no founder could
+  pay (funded 0, every threat 0) yet 2 newcomers opened, so some founding path isn't what `canFund` checks: open.
+  Targeted run at 1280×800 on the kept code: fail barrierStartupsOffAbove15x, barrierUnfundedAbove15x, stockSoldDownByPrice,
+  askFallsUntilDeal; pass rivalStopsRaise, rateNotCutWhenLosing, stockPriceRecovers, rentFallsUntilLet, rateRaisedWhenShort,
+  rateFillsCrew, highProfitDrawsEntry (round 6's code with the same list: fail rateNotCutWhenLosing, stockPriceRecovers).
