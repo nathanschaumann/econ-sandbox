@@ -1464,6 +1464,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // waited 734 days behind the queue and the farm closed on day 321 before any came.)
     { for (let d = 0; d < 1500 && !(buildWait() < 90); d++) tick();
       const f = openFirms().filter(x => ![B, MFG, BANK].includes(x.g) && x.onB === 0 && x.mBud === 0 && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0];
+      const uOld = S.lots.map(L => L.biz && L.biz.occ === f.id ? L.biz.u : 0), kmOld = f.km;
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u = 0; syncKb(f); f.km = 0;   // far short of its target, whatever prices have done since day 0 (one that owns its lot: it builds there)
       const bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash, kb0 = f.kb, inv0 = S.invDay;
       f.cash += 10000000; { let need = 10000000; for (const c of S.cit.filter(c => !c.trust).sort((x, y) => y.dep - x.dep)) { if (need <= 0) break; const x = Math.min(need, c.dep, Math.max(0, S.firms[c.bk].res)); c.dep -= x; S.firms[c.bk].res -= x; need -= x; }
@@ -1478,9 +1479,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       for (const [x] of others) x.mBud = 0; buyMachines(); for (const [x, m] of others) x.mBud = m;   // only this business buying
       const paid = fc1 - f.cash;
       out.machinesFromManufacturers = paid > 0 && paid === openFirms(MFG).reduce((a, s) => a + s.cash, 0) - mc0 && f.km > km1 && mb1 - f.mBud === paid && ok();
-      const onB0 = f.onB; let days = 0; while (f.onB > 0 && days < 400 && !f.closed) { tick(); days++; }
+      // (Twenty-eighth round, fixture rewritten: while its orders come it works with half its old buildings and machines, and
+      // delivery is measured from there. With none at all a farm makes almost nothing, its cost of a unit doubles and its owners
+      // rightly let it shrink and close before its buildings come (round 27's trace); since owners choose to stop, the check
+      // needs a business that still wants to stay open.)
+      S.lots.forEach((L, i) => { if (uOld[i] > 0 && L.biz && L.biz.occ === f.id) L.biz.u += uOld[i] / 2; }); syncKb(f); f.km += kmOld / 2;
+      const kbW = f.kb, onB0 = f.onB; let days = 0; while (f.onB > 0 && days < 400 && !f.closed) { tick(); days++; }
       // Some of it within 400 days (or, if it kept ordering, at least the first order) (a builder short of crew can be slow: see DECISIONS), and what was delivered is in its buildings.
-      out.buildingsDelivered = !f.closed && (room0 === 0 || (f.onB < onB0 && f.kb - kb0 >= (onB0 - f.onB) * 0.9) || f.kb - kb0 >= onB0 * 0.9) && ok(); }
+      const kbL = kbW * Math.pow(1 - DEP_B / 365, days);                 // (what its kept half is after the days' wear)
+      out.buildingsDelivered = !f.closed && (room0 === 0 || (f.onB < onB0 && f.kb - kbL >= (onB0 - f.onB) * 0.9) || f.kb - kbL >= onB0 * 0.9) && ok(); }
     // A company loan: an old business with no cash to spare borrows in its own name at the business-loan rate.
     // (a business with no capital loans yet; it may owe a wage loan from the pay premium, which stays as it was)
     // (Banks lend only to a business at least a year old: on a fast town the deliveries above can end well before that.)
@@ -1593,7 +1600,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // A sale by an owner under pressure (in debt or broke) is not a comparable; an ordinary sale is. (Fixture: the buyers get
     // the price from the richest others; the town is rebuilt afterwards.)
     { const nC = S.comps.length, h = liveHouses().find(x => x.ownerC >= 0 && x.loan == null && x.occ !== x.ownerC) || liveHouses().find(x => x.ownerC >= 0 && x.loan == null);
-      const give = (c, x) => { for (const o of S.live.filter(o => o !== c && !isMinor(o)).sort((a, b) => b.cash - a.cash)) { if (x <= 0) break; const y = Math.min(o.cash, x); o.cash -= y; c.cash += y; x -= y; } };
+      // (Twenty-eighth round: then from savings, as the vaults can pay, once pocket cash runs out: households now keep pocket
+      // money for their own costs, not the town's average rent as well, and the richest pockets no longer held a home's price.)
+      const give = (c, x) => { for (const o of S.live.filter(o => o !== c && !isMinor(o)).sort((a, b) => b.cash - a.cash)) { if (x <= 0) break; const y = Math.min(o.cash, x); o.cash -= y; c.cash += y; x -= y; }
+        for (const o of S.live.filter(o => o !== c && !isMinor(o) && o.dep > 0).sort((a, b) => b.dep - a.dep || a.id - b.id)) { if (x <= 0) break; const y = Math.min(o.dep, x, Math.max(0, S.firms[o.bk].res)); if (y > 0) { withdraw(o, y); o.cash -= y; c.cash += y; x -= y; } } };
       const b1 = S.live.filter(c => !isMinor(c) && c.id - 1 !== h.ownerC)[0], p1 = Math.round(houseValue(h) * 0.5); give(b1, p1);
       const th0 = m.th[0]; h.distress = true; transfer(h, b1.id - 1, p1, 0, false, null);
       const ignored = S.comps.length === nC && m.th[0] === th0 && !h.distress;
@@ -1636,7 +1646,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // borrow for one. On round 26's path the poorest was a 23-year-old who had founded a business on day 1 with his savings
     // (the founder's-full-day forecast): his pay record carried a rebuild loan, rebuilding was worth $239k against a lot bid of
     // $11k, so he rebuilt, as he should; the check is about the owner who can't.)
-    { const h = (oo.filter(x => S.cit[x.ownerC].job < 0).length ? oo.filter(x => S.cit[x.ownerC].job < 0) : oo).sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], fw0 = liq(c);
+    // (Twenty-eighth round: "no pay coming in" means no income at all, pension and rents included: on this round's path the
+    // poorest owner without a job was an 85-year-old whose pension carried a 30-year rebuild loan, so the bank lent and he rebuilt.)
+    const noInc = oo.filter(x => S.cit[x.ownerC].job < 0 && !(incMonth(S.cit[x.ownerC]) > 0)), noJob = oo.filter(x => S.cit[x.ownerC].job < 0);
+    { const h = (noInc.length ? noInc : noJob.length ? noJob : oo).sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], fw0 = liq(c);
       disFire(h); const L = S.lots[h.lot];
       S.mkt.price = Math.max(S.mkt.price, Math.round(3 * S.bcu * (1 + buildK()) / (1 - S.mkt.risk))); lotValues();   // fixture: homes selling well above cost, so builders bid for lots
       const land0 = Math.round(lotBid(h.lot));
@@ -1849,6 +1862,23 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.citizenBankColumn = !!tCit.colMap.bank && tCit.colMap.bank.get(S.live[0]) === S.firms[S.live[0].bk].name; } });
   // Asks start high and come down (Nathan 2026-12-03): every home for sale or to let starts at 2× its going rate and its owner
   // cuts it daily at the speed it chooses; buyers and renters choose by their own taste; banks still lend on the appraisal.
+  // (Twenty-eighth round) A bank whose vault turned savers away pays more on savings the same day, enough for its own savers
+  // to bank the pocket cash it is short (bankRescueSav), not waiting for its monthly review; and the cash comes back.
+  // Fixture: it pays all but $10 of its equity out to its owners (a fresh bank has lent little, so its vault is mostly its
+  // equity), then its biggest savers take savings out to their pockets until its vault holds half its legal reserve (money
+  // only moves).
+  sec(["dryBankRaisesSav"], () => {
+    reset(7); for (let d = 0; d < WARM; d++) tick();
+    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
+    const b = bankList().sort((x, y) => x.id - y.id)[0], mine = S.live.filter(c => c.bk === b.id && c.dep > 0).sort((x, y) => y.dep - x.dep || x.id - y.id);
+    { const x = Math.max(0, b.eq - 1000), os = b.owners.length ? b.owners : [{ ci: mine[0].id - 1 }]; b.res -= x; b.eq -= x; S.cit[os[0].ci].cash += x; }
+    for (const c of mine) { const gap = b.res - 0.5 * RESERVE * bookOf(b).D; if (!(gap > 0)) break; withdraw(c, Math.min(c.dep, Math.ceil(gap / (1 - 0.5 * RESERVE)))); }
+    const sav0 = b.sav, res0 = b.res, short = Math.max(0, Math.ceil(RESERVE * bookOf(b).D - b.res));
+    bankRescueSav(b, bookMap());
+    const sav1 = b.sav; b.wdShort = 0; tick();
+    out.dryBankRaisesSav = short > 0 && sav1 > sav0 && sav1 <= b.rate + 1e-9 && b.res > res0 && money();
+    out.dryBankSav = { sav0, sav1, short$: Math.round(short / 100), vault0$: Math.round(res0 / 100), vault1$: Math.round(b.res / 100) };
+  });
   sec(["askStartsHigh","askFallsUntilDeal","rentFallsUntilLet","higherCostCutsFaster","pressedCutsFaster","tasteBigFamily","tasteSingle","tasteCloserToWork","tasteRichCondition","renterWithinBudget","banksLendOnAppraisal","askMoneyConserved","askRun"], () => { params.disasters = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     reset(7); for (let d = 0; d < WARM; d++) tick();

@@ -2573,3 +2573,50 @@ selftest.js in Node. No change to sim.js was kept this round, so the town runs a
 sim.js is round 26's, so the town runs are round 26's: out of work 1.43% / 1.45%; longest run over 20% 0 / 9 days; missed
 payrolls a year 90 / 87; real GDP/person yr10 $12,678 / $14,377; startups closed within 3 years 84% / 84%; highest markup
 17× / 25×; bank failures 3 / 13.
+
+## Twenty-eighth round (2026-12-05): seed 5's rent and essentials, banks short of cash, repair founders, young businesses' forecasts, buildingsDelivered
+Traced with Node (one town, at most 10 years, seeds 1 and 5) and targeted self-checks through selftest.js in Node.
+- **Seed 5's rent surge: the "going rent" was two leases (traced, round-26 code).** Days 2440-2600 the town went from 9 leases to
+  2 while 24-39 homes stood empty and 1 person was homeless; the market rent is the average of current leases, so it was those
+  two tenants' rents. At renewal each landlord asks the top of the asks its market has tried (`askFor`: almost no lettings, so the
+  fitted letting rate barely falls with the ask), and the tenant stayed: $243 → $943 → $3,056 → $3,743 a month for one tenant
+  earning $1,744, with empty homes asking 0.1-1× the yardstick. The tenant's choice was the one not serving them: what a home is
+  worth to someone (`tasteOf` R) was the market rent × their means, so their own rent set how much every home was worth to them.
+  **Changed (kept): R comes from what renters earn (`rentYard`: day 1's rent-to-wage ratio × today's average wage, the yardstick
+  landlords already measure asks against) × their means.** Tastes are the households' own; the market rent no longer feeds them.
+- **Pocket and rainy-day money on the household's own costs (kept, `ownDay`).** Each household kept 30 × √(2 ÷ savings rate) days of
+  "essentials" in pocket, where essentials were groceries + power + the town's average rent, plus its own rent or mortgage: owners
+  counted a rent they don't pay and renters counted rent twice. With the two-lease rent, what the town wanted in pocket went
+  $363k → $1.52M (day 2450 → 2600) against $1.0M of money; on its own costs it was $306k → $603k. Now: groceries and power for the
+  people it pays for, plus its own housing (the homeless: the cheapest empty home's ask). Same in the rainy-day fund and in the
+  banks' estimate of the pocket cash a savings rate brings in (`savRateFor`). Groceries and power also rose 2-4× in that window
+  (one grocer raising weekly on its rival's left-over customers while its stock piled up 32 → 168; one-worker utilities raising
+  weekly with nobody out of work); not changed this round, and with the change above the run no longer reaches that path.
+- **Banks short of cash (kept, `bankRescueSav`).** A vault that turned savers away waited for the month's rate review; 30 days of
+  refusals close it and its owners lose their stake. Now, the same day, it pays the lowest savings rate (quarter-point steps, up to
+  its own mortgage rate) at which the pocket cash its own savers would bank covers what it is short (today's refusals plus the gap
+  to its legal reserve), while a month of the extra interest costs less than its stake; the monthly review brings it back down.
+  Borrowing from other banks at a price already existed (`interbankDay`); selling loans to other banks was not added (when the
+  town's money sits in pockets every vault is short at once, so no other bank can buy). No money creation, no central bank.
+  New self-check `dryBankRaisesSav`.
+- **Repair founders (kept, `entryViewNow`, `f.planQ`).** Where the sellers' own slope reads that demand doesn't respond to price
+  (no Cournot price, as for repairs in round 27), a founder no longer assumes the cheapest price holds whatever is made. Shoppers
+  buy from the cheapest with stock, so when the going sellers' output, what businesses opened but not yet making plan to make, and
+  its own plan exceed what the town buys, the price is expected to fall to the cost of the dearest seller still needed (newcomers,
+  itself included, at their long-run unit cost). Founders now record their planned output (`f.planQ`) for the next founder to count.
+  Seed 1, two years: 14 repair startups (round 27: 26 in six years, 10 on day 204). **Open:** on day 498 six repairers still opened
+  the same day ($760 → $537, each expecting $0.9-4.7k a month); that day the sellers' slope read elastic, so the Cournot price
+  applied, and it already counts same-day entrants (each saw a lower price) but not that a one-worker repairer's day (0.44
+  repairs) is more than its share. Extending the capacity test to every service was considered and not done: services keep
+  capacity above average sales on purpose (the newsvendor rule), so idle capacity there is not a price-war signal by itself.
+- **Young businesses' forecasts (kept, `ownersEarnY`, `forecastSpread`).** The founder's forecast counted as a full year of record.
+  It now counts as much as its owners can trust it: each payday's change in free cash is one reading with the business's own swing
+  (`flowV`), the forecast one whose error is as wide as the town's finished startups' (variance of earnings a month run ÷
+  forecast, as if 10 startups had been off by their whole forecast); the forecast counts as flowV ÷ (forecast × spread)² paydays.
+  Startups' realised ÷ expected (sum, three years or closed): 0.24 / 0.34 → 0.73 / 0.40.
+- **buildingsDelivered: the fixture assumed an old town path (rewritten, named here).** It zeroed the farm's buildings and
+  machines and expected it still open 400 days later: a rule from before owners chose to stop. With nothing to work with its owners
+  rightly close it (round 27). The farm now keeps half its old buildings and machines while its orders come, and delivery is
+  measured from there (investing and buying machines are still tested from zero). The check is unchanged; it passes.
+- **noLandEstimate's fixture (rewritten, named here).** Its buyers got a home's price from the richest pockets only; with pocket
+  money on households' own costs no pocket held that, and `transfer` threw. It now takes the rest from savings.
