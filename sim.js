@@ -990,11 +990,7 @@ function newHouse(lot, cond, day, bed = 2, q = 1) {
     rent: 0, owed: 0, due: 0, rentAsk: 0, vacantSince: day, sale: null, loan: null, lastSale: null, lastSaleDay: null, gone: false };
 }
 const mixDraw = (mix, u) => { let k = 0, t = mix[0]; while (u >= t && k < mix.length - 1) t += mix[++k]; return k; };   // index for a uniform draw u
-// The least a landlord takes for a home: a cent. An empty home earns nothing and wears just the same (the decay doesn't
-// depend on anyone living there), so any rent beats none; how far and how fast to cut is the landlord's own choice (cutPlan).
-// (Seventh round: was "about 1.5 repair visits a month", a formula; on seed 1 the cheapest empty home sat at it on 82% of
-// the days someone was homeless, $1,600-4,400 a month, while the homeless held $0-500.)
-const rentFloor = () => 1;
+const rentFloor = () => Math.round(indPrice(REP) * 100 * 1.5);         // landlords won't rent below about 1.5 repair visits a month
 /* ---- Lots and location ----
    Lots: S.lots[lot] = { w: location weight (mean 1; comparables adjust for it), own: citizen holding it empty (-1: none, i.e. the builders' land),
    ord: a rebuild is on order, paid: what a builder paid for it, had: a home has stood there }. The town centre (where the
