@@ -2620,3 +2620,22 @@ Traced with Node (one town, at most 10 years, seeds 1 and 5) and targeted self-c
   measured from there (investing and buying machines are still tested from zero). The check is unchanged; it passes.
 - **noLandEstimate's fixture (rewritten, named here).** Its buyers got a home's price from the richest pockets only; with pocket
   money on households' own costs no pocket held that, and `transfer` threw. It now takes the rest from savings.
+- **Seed 5's long spell out of work (open).** Days 1128-1228 on this round's code: 20 of 60 workers out of work for ~50 days
+  (33%), no business closed, no openings posted, no startups, and pay drifting down $21.3 → $18.8 an hour; the layoffs spread over
+  repairs 13, builders 10, banks 9, utilities 9, farms 5. Seed 5 run with this round's forecast weighting undone, and separately
+  with the repair-founder change undone: 59 and 57 days over 20% (bank failures 2 and 1), so neither change is the cause; the
+  rent/pocket-money changes put the town on a different path from day 1. Not traced further (budget). Open, first.
+- **Self-checks (Node, through selftest.js, targeted; no browser run).** Pass: dryBankRaisesSav (new); the whole capital
+  section with buildingsDelivered; the round-26 entry checks easyEntryLimitPrices, monopolyDrawsFundedEntrant,
+  barrierUnfundedAbove15x, loneMarkupDrawsEntry, noEntryBelowEntryPrice, emptyTradeView, highProfitDrawsEntry; rateFillsCrew,
+  payrollShort, payrollShortLaysOff, rivalStopsRaise, undercut, bizSale and its section; the land section (noLandEstimate,
+  poorOwnerSellsLot, richOwnerRebuilds and the rest; its late UI step still throws in this harness, as on rounds 25-27); the ask
+  and taste section except banksLendOnAppraisal, which fails the same way on round 27's code in this harness (it hooks
+  `window.transfer`, which Node doesn't have: a harness gap); loanRisk/shortBank section. No browser run.
+
+### Twenty-eighth round: results (seeds 1 and 5, 10 years each; round 22 → 25 → 26 → 28)
+Out of work 3.35% / 0.41% → 2.37% / 0.69% → 1.43% / 1.45% → 1.43% / 3.49%; longest run over 20% 2 / 0 → 132 / 0 → 0 / 9 →
+0 / 63 days; missed payrolls a year 52 / 103 → 141 / 108 → 90 / 87 → 83 / 127; real GDP/person yr10 $16,194 / $17,639 → $11,059 /
+$13,527 → $12,678 / $14,377 → $13,283 / $18,006; startups closed within 3 years 68% / 74% → 80% / 80% → 84% / 84% → 81% (120 of
+149) / 78% (124 of 160); highest markup 35× / 28× → 167× / 114× → 17× / 25× → 33× (farm, day 329) / 43× (farm, day 343); bank
+failures (round 26) 3 / 13 → 0 / 0. Startups' realised ÷ expected 0.24 / 0.34 → 0.73 / 0.40. Money bad days 0.
