@@ -12,7 +12,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   const WARM = 60;
   const sec = (keys, fn) => {
     if (ONLY && !keys.some(k => ONLY.includes(k))) return;
-    Object.assign(params, BASE); BP_CACHE = null; EV_FUND = null;
+    Object.assign(params, BASE); BP_CACHE = null; EV_FUND = null; EV_CACHE = null;
     try { fn(); } catch (err) { errors.push(keys[0] + ": " + err.message + " " + (err.stack || "").split("\n")[1]); } };
   // (Fixture helper: brings f up to n workers taken from other industries' businesses that can spare one, never a
   // founder; so a pricing fixture's business has a crew it can lay off, not just an owner who can't be.)
@@ -1258,7 +1258,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const own0 = spare(fo);
     mono.qd = 10 * mono.made; for (const r of rivals) { r.qd = 0; r.stock = 0; r.made = 0; }
     let v; for (let i = 0; i < 6; i++) { BP_CACHE = null; v = entryView(g); mono.price = 1.5 * v.pLim; for (const r of rivals) r.price = 100 * mono.price; }
-    BP_CACHE = null; EV_FUND = null; v = entryView(g);
+    BP_CACHE = null; EV_FUND = null; EV_CACHE = null; v = entryView(g);
     const lone = openFirms(g).filter(x => x.made > 0 || x.stock > 0).length === 1, funded = v.canFund(), nbl = S.bl.length, n0 = openFirms(g).length;
     // That day's startup step; if the founder first in line would rather save up a while (waitBetter) the next in line asks
     // the day after, so it is followed for up to two weeks of ticks (the industry's rival priced 100× it every day).
@@ -1292,7 +1292,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const T = demandTable(g); if (!T) throw new Error("fixture: no households' table");
     mono.price = 50 * margCost(mono) / 100; mono.qd = 0.02 * T.Qn; for (const r of rivals) { r.qd = 0; r.stock = 0; r.made = 0; r.price = 100 * mono.price; }
     let v;
-    BP_CACHE = null; EV_FUND = null; v = entryView(g);
+    BP_CACHE = null; EV_FUND = null; EV_CACHE = null; v = entryView(g);
     const lone = openFirms(g).filter(x => x.made > 0 || x.stock > 0).length === 1, funded = v.canFund(), nbl = S.bl.length, n0 = openFirms(g).length;
     // That day's startup step; if the founder first in line would rather save up a while (waitBetter) the next in line asks
     // the day after, so it is followed for up to two weeks of ticks (the industry's rival priced 100× it every day).
