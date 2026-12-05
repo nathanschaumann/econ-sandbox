@@ -683,6 +683,7 @@ function suRecordDay() {
     const real = suReal(f) / (SU_YEARS * 12);
     const t = S.su || (S.su = { n: 0, sum: 0, real: 0, exp: 0 });
     t.n++; t.real += real; t.exp += f.ev0;
+    if (f.ev0 > 0) { const mo = Math.max(1, ((f.closed ? f.closedDay ?? S.day : S.day) - f.founded) / 30), x = suReal(f) / mo / f.ev0; t.mN = (t.mN || 0) + 1; t.m1 = (t.m1 || 0) + x; t.m2 = (t.m2 || 0) + x * x; }   // (each one's earnings a month it ran ÷ its forecast: forecastSpread)
     if (f.ev0 > 0) { t.nP = (t.nP || 0) + 1; t.rP = (t.rP || 0) + real; t.eP = (t.eP || 0) + f.ev0; t.rG = t.rG || []; t.eG = t.eG || []; t.rG[f.g] = (t.rG[f.g] || 0) + real; t.eG[f.g] = (t.eG[f.g] || 0) + f.ev0; }
   }
 }
@@ -879,7 +880,7 @@ function entryViewNow(g, all, fs) {
   // Its price: what earns it most on its own cost (the Cournot price beside the others at lrE), at most a cent under the
   // cheapest (or nobody buys from it). (It used to price from the incumbents' marginal cost and came in below its own.)
   const mcAll = (cI.reduce((a, c) => a + c, 0) + (young + 1) * lrD) / (n + 1);   // (the Cournot price counts every seller's own cost: their average)
-  const pStar = (Q > 0 || empty) && isFinite(lrE) ? entrantPrice(TD, mcAll, n + 1, empty ? Infinity : Math.max(...fs.map(evP)) * 2) : Infinity;
+  let pStar = (Q > 0 || empty) && isFinite(lrE) ? entrantPrice(TD, mcAll, n + 1, empty ? Infinity : Math.max(...fs.map(evP)) * 2) : Infinity;
   if (empty && !isFinite(pStar)) return null;                         // nobody would buy enough at any price to cover its cost
   if (empty) mcE = lrE;
   const entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
@@ -954,6 +955,23 @@ function entryViewNow(g, all, fs) {
     if (X !== 1) o = plan(o.s, X, o.hrE > hr ? wE * o.hrE / hr : wE, o.Lm);
     atP.set(pe, o); return o;
   };
+  // (Twenty-eighth round) Where the sellers' own slope reads that demand doesn't respond to price (no Cournot price: N·s ≤ 1,
+  // repairs), the newcomer no longer assumes the cheapest price holds whatever is made. Shoppers buy from the cheapest with
+  // stock, so when more is made than the town buys (the going sellers' output, what the businesses opened but not yet
+  // making plan to make, and its own plan), those left with unsold output undercut, down to the cost of the dearest seller
+  // still needed to cover what the town buys (each seller at its own cost; newcomers, itself included, at lrE). Round 27:
+  // on day 204 (seed 1) ten repairers opened the same day, each expecting the lone repairer's $1,091 to hold, and sold at
+  // $590-830.
+  if (g !== B && !empty && !isFinite(pStar) && !TD.nodes && isFinite(lrE)) {
+    const qOwn = planAt(pMin).q, sup = fs.map((f, i) => [cI[i], f.made]);
+    for (const f of all) if (!fs.includes(f)) sup.push([lrD, f.planQ > 0 ? f.planQ : 0]);
+    sup.push([lrD, qOwn]);
+    if (sup.reduce((a, x) => a + x[1], 0) > Q) {
+      sup.sort((a, b) => a[0] - b[0]); let cum = 0, pc = lrD;
+      for (const [c, q] of sup) { cum += q; pc = c; if (cum >= Q) break; }
+      pStar = Math.max(0.01, pc); atP.clear();
+    }
+  }
   const kSu = suTrack(g), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
   const rawAt = p => { const o = planAt(p); return o.prDay * o.Hw; };   // before the track record; nothing made while it waits for its capital
   const p0 = planAt(pMin), full = p0.full, kit0 = p0.kit, cbE0 = p0.cb, cost = p0.cost;
@@ -1500,7 +1518,8 @@ function bedsNeeded(c) {
 /* ---- Choosing a home by one's own taste (Nathan, 2026-12-03; replaces "the cheapest empty home with enough bedrooms" for
    renters and "enough bedrooms, then empty, then the lowest ask ÷ value" for buyers). Each person puts a money value a month
    on living in each home (homeTaste): a standard home (a new standard 2-bedroom on a lot of average location, no commute)
-   is worth R to them, the market rent × (their spending plan per person ÷ the town's)^TASTE_RICH (richer households put
+   is worth R to them, the rent yardstick by what renters earn (rentYard: day 1's rent-to-wage ratio × today's average wage;
+   was the market rent, see below) × (their spending plan per person ÷ the town's)^TASTE_RICH (richer households put
    more money on housing); bigger and better homes are worth more by the size, quality, location, condition and apartment
    weights below; bedrooms beyond what their household needs count only TASTE_EXTRA as much; each bedroom short of it costs
    TASTE_CROWD (log points); condition weighs more the richer they are (κ × (their plan ÷ the town's)^TASTE_COND); and the
@@ -1511,6 +1530,11 @@ function bedsNeeded(c) {
    starting weights, COMP0: the town's tastes, which sales then reveal); TASTE_RICH 0.7 (the usual income elasticity of
    housing, ~0.5-0.8); TASTE_EXTRA 0.3, TASTE_CROWD 0.5, TASTE_COND 0.5, COMMUTE_K 1% (about 5 minutes a lot, both ways,
    in an 8-hour day). ---- */
+// (Twenty-eighth round) What a home is worth to someone comes from their own means, not from what the town's other tenants
+// pay: the market rent is the average of the current leases, so with few of them a tenant's own rent set how much every home
+// was worth to them, and they paid whatever their landlord asked at renewal. Seed 5 (round 26), days 2490-2600: 9 -> 2 leases
+// while 67 homes stood empty, the two renewals went $243 -> $3,743 a month (2x the tenant's income) with empty homes asking
+// 0.1-1x the yardstick, and the market rent $332 -> $5,504.
 const TASTE_RICH = 0.7, TASTE_EXTRA = 0.3, TASTE_CROWD = 0.5, TASTE_COND = 0.5, COMMUTE_K = 0.01;
 // Today's town-wide inputs: the average spending plan per person (payers who planned today) and where each business works.
 function tasteDay() {
@@ -1526,7 +1550,7 @@ function tasteOf(c) {
   const T = tasteDay(), p = payerOf(c), pp = p.planDay === S.day ? p.planD / (1 + depsOf(p)) : null;
   const w = pp != null && T.avg > 0 ? Math.max(0.2, Math.min(5, pp / T.avg)) : 1;
   let wx = null, wy = null; if (c.job >= 0) { const i = T.wl.get(c.job); if (i != null) { wx = i % MAP_W; wy = Math.floor(i / MAP_W); } else { wx = TOWN_CX; wy = TOWN_CY; } }
-  return { R: S.mkt.rent * Math.pow(w, TASTE_RICH), w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wx, wy, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
+  return { R: rentYard() * Math.pow(w, TASTE_RICH), w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wx, wy, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
 }
 // What living in home h is worth to them a month (cents).
 function homeTaste(c, h, t = tasteOf(c)) {
@@ -1839,7 +1863,7 @@ const fLiq = f => f.cash + (f.dep > 0 ? Math.min(f.dep, Math.max(0, fBank(f).res
 function fDraw(f, amt) {                                               // bring the till up to amt from its savings, as far as its bank can pay
   if (!(f.dep > 0) || f.cash >= amt) return;
   const b = fBank(f), want = Math.min(Math.ceil(amt - f.cash), f.dep), x = Math.min(want, Math.max(0, b.res));
-  if (x < want) b.wdFail = true;
+  if (x < want) { b.wdFail = true; b.wdShort = (b.wdShort || 0) + want - x; }
   f.dep -= x; b.res -= x; f.cash += x;
 }
 function fPay(f, amt) { if (amt > 0) { fDraw(f, amt); f.cash -= amt; } }
@@ -1975,7 +1999,7 @@ function savRateFor(b, books, cands, used0) {
   // Its own savers keep less in pocket when savings pay more (cashKeep): the pocket cash each would bank (or take out)
   // at rate t, about 1.5 of a keep (the middle of the band they hold), as far as their pocket or savings go.
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
-  const mine = S.live.filter(c => c.bk === b.id && !c.trust).map(c => [c, essDay * (1 + depsOf(c)) + housingCost(c) / 30]);
+  const mine = S.live.filter(c => c.bk === b.id && !c.trust).map(c => [c, ownDay(c, essDay)]);
   const pocket = t => mine.reduce((a, [c, dc]) => a + Math.max(-c.dep, Math.min(c.cash, 1.5 * (cashKeep(b.sav) - cashKeep(t)) * dc)), 0);
   let best = b.sav, bestP = -Infinity;
   for (const t0 of cands || [b.sav, b.sav + SAV_STEP, b.sav - SAV_STEP]) {
@@ -2000,10 +2024,32 @@ function newBankSav(b) {
   const cands = []; for (let t = 0; t <= b.rate + 1e-9; t += SAV_STEP) cands.push(t);
   return savRateFor(b, books, cands.length ? cands : [0], w > 0 ? u / w : 1);
 }
+// (Twenty-eighth round) A bank whose vault turned savers away today doesn't wait for the month's rate review: refusing
+// withdrawals LIQ_DAYS days running closes it and its owners lose their whole stake (b.eq), so pocket cash brought back
+// into its vault is worth that much to it. Its savers keep fewer days of costs in pocket the more savings pay (cashKeep),
+// so it pays the lowest savings rate (SAV_STEP steps, up to its own mortgage rate) at which the pocket cash its own savers
+// would bank covers what it is short (today's refusals plus the gap to its legal reserve), as long as the extra interest on
+// its savings for a month costs less than its stake; if no rate covers it, the highest it can afford. The month's review
+// (savRateFor) brings it back down when that pays. Round 26's seed 5: vaults $595k -> $4k as the town wanted more in pocket
+// than all its money, and 8 banks failed for cash at their monthly rates.
+function bankRescueSav(b, books) {
+  const k = books.get(b.id); if (!k) return;
+  const short = (b.wdShort || 0) + Math.max(0, Math.ceil(RESERVE * k.D - b.res)); if (!(short > 0)) return;
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  const mine = S.live.filter(c => c.bk === b.id && !c.trust && c.cash > 0).map(c => [c, ownDay(c, essDay)]);
+  const pocket = t => mine.reduce((a, [c, dc]) => a + Math.max(0, Math.min(c.cash, (cashKeep(b.sav) - cashKeep(t)) * dc)), 0);
+  let best = b.sav;
+  for (let t = b.sav + SAV_STEP; t <= b.rate + 1e-9; t += SAV_STEP) {
+    if ((t - b.sav) / 100 * k.D * 30 / 365 >= Math.max(0, b.eq)) break;
+    best = t; if (pocket(t) >= short) break;
+  }
+  if (best > b.sav) { b.sav = Math.round(best * 100) / 100; S.rescueSav = (S.rescueSav || 0) + 1; }
+}
 function banksDay() {
   let books = bookMap();
   interbankDay(books);
   for (const b of bankList()) { if (b.wdFail) b.dry++; else b.dry = 0; b.wdFail = false; if (b.dry >= LIQ_DAYS && bankList().length > 1) { S.failQ.add(b.id); b.why = "cash"; } }
+  for (const b of bankList()) { if (b.dry > 0 && !S.failQ.has(b.id)) bankRescueSav(b, books); b.wdShort = 0; }
   for (const id of [...S.failQ]) bankFail(S.firms[id]);
   S.failQ.clear();
   if (S.day % 30 === 0) {
@@ -2151,7 +2197,7 @@ function homeStatus(c) {
 // Move savings in and out of the bank. Withdrawals can only come out of reserves on hand.
 function withdraw(c, amt) {
   const bank = S.firms[c.bk], want = Math.max(0, Math.min(amt, c.dep)), x = Math.min(want, Math.max(0, bank.res));
-  if (x < want) bank.wdFail = true;                                    // its vault couldn't pay them (see banksDay: liquidity)
+  if (x < want) { bank.wdFail = true; bank.wdShort = (bank.wdShort || 0) + want - x; }   // its vault couldn't pay them (see banksDay: liquidity)
   c.dep -= x; bank.res -= x; c.cash += x; return x;
 }
 function canPay(c, amt) { return c.cash + Math.min(c.dep, S.firms[c.bk].res) >= amt; }
@@ -3447,6 +3493,7 @@ const rentRef = h => S.mkt.rent * rentF(h);                             // a hom
 // the average of the rents they set, so asks measured against it fed on themselves (asking a bit over the average lifted
 // the average), while how fast a home lets depends on what people can pay. A month of the average weekly wage (S.wRefM,
 // set daily), scaled so day 1's market rent is the yardstick (S.rw0), times the home's size, location and wear (rentF).
+const rentYard = () => S.rw0 && S.wRefM > 0 ? S.rw0 * S.wRefM : S.mkt.rent;   // a standard home's rent by what renters earn
 const letRef = h => S.rw0 ? S.rw0 * S.wRefM * rentF(h) : rentRef(h);
 function wageRefDay() { const w = avgWageNow() * 30 / 7; if (w > 0) { S.wRefM = w; if (!S.rw0) S.rw0 = S.mkt.rent / w; } }
 const ownLet = h => h.lk ? (h.lk.d + 1) / (h.lk.L + 1) : 1;
@@ -3943,9 +3990,22 @@ function zUpper(q) {
 // record of what it earns a payday (the change in its free cash, flowSeen); for a business opened after day 0, weighed
 // with the profit its founder opened it on (scaled by how the town's startups have done against their forecasts, suTrack)
 // as if that were a year of record.
+// (Twenty-eighth round) The forecast weighs as much as its owners can trust it against their own record, not as a year of
+// record: each payday's change in free cash is one reading with its own swing (f.flowV, its variance), and the forecast one
+// whose error is as wide as founders' forecasts have turned out (forecastSpread: the variance of earnings a month run ÷
+// forecast over the town's finished startups, as if SU_PRIOR of them had been off by their whole forecast either way). The
+// forecast then counts as flowV ÷ (forecast × spread)² paydays (the usual weighting of two noisy estimates by their
+// precision). As a full year, round 27 (seed 1, day 184): a repair cohort losing $17-256 a payday on 1-3 paydays of record
+// still read $1.5-9k a month, and its owners kept paying crews its sales didn't carry.
+function forecastSpread() {
+  const t = S.su || {}, n = t.mN || 0, v = n > 1 ? (t.m2 - t.m1 * t.m1 / n) / (n - 1) : 0;
+  return (n * v + SU_PRIOR * 1) / (n + SU_PRIOR);
+}
 function ownersEarnY(f) {
   const nR = f.flowN || 0, kP = 365 / params.payday, ev = f.ev0 != null ? f.ev0 * suTrack(f.g) * params.payday / 30 : null;
-  return (ev != null ? (nR * (f.flowM || 0) + kP * ev) / (nR + kP) : f.flowM || 0) * kP;
+  if (ev == null) return (f.flowM || 0) * kP;
+  const tau2 = (f.ev0 * params.payday / 30) ** 2 * forecastSpread(), k = tau2 > 0 ? Math.max(0, f.flowV || 0) / tau2 : kP;
+  return (nR + k > 0 ? (nR * (f.flowM || 0) + k * ev) / (nR + k) : ev) * kP;
 }
 /* (Twenty-first round) A payday it can't cover: its owners' choice. The wages are owed for work already done; what the
    coming months hold is what its weekly plan expects to sell (its crew is sized to that each week, see priceWeek), so a
@@ -4307,7 +4367,7 @@ function financeTerms(c, cost, g, earnMonth, essDay, profitMonth, coll, books) {
 function foundBusiness(c, g, t) {
   const cheapest = Math.min(...openFirms(g).map(f => f.price)), v = g === BANK ? null : entryView(g);   // its most-profit price, at most a cent under the cheapest
   const fi = addFirm(newFirm(g, `${c.name}'s ${g === BANK ? "Bank" : IND[g].ind}`, v ? v.entP(cheapest) : cheapest, c.id, S.day));
-  const f = S.firms[fi]; if (v) f.planL = v.LE;                        // the crew it plans (the next founders count it as taken: entryViewNow's Lmax)
+  const f = S.firms[fi]; if (v) { f.planL = v.LE; f.planQ = v.qE; }                        // the crew it plans (the next founders count it as taken: entryViewNow's Lmax)
   f.owners = [{ ci: c.id - 1, shares: f.shares }]; c.hold.push({ f: fi, shares: f.shares });
   if (!payOut(c, t.own)) throw new Error("founder short");
   if (g === BANK) {
@@ -4493,7 +4553,13 @@ const SPELL0 = 60, SEP0 = 0.001, U0 = 0.05, MEMORY_DAYS = 3 * 365, MEMORY_HIRES 
 // Someone out of work hired (weekly pay wk): the town's record of how long spells last (~MEMORY_HIRES hires) and what they are hired at lately (~50).
 function rehired(c, wk) { S.spell = (S.spell ?? SPELL0) + (c.run - (S.spell ?? SPELL0)) / MEMORY_HIRES; if (wk > 0) S.rehireWk = S.rehireWk == null ? wk : S.rehireWk + (wk - S.rehireWk) / 50; }
 // The household's rainy-day fund (cents): its daily costs over a typical spell out of work. Retirees and children: none.
-const rainyFund = (p, essDay) => inWorkforce(p) ? Math.round((essDay * (1 + depsOf(p)) + housingCost(p) / 30) * (S.spell ?? SPELL0)) : 0;
+// (Twenty-eighth round) A household's own daily costs: groceries and power for everyone it pays for, plus its OWN housing
+// (rent or mortgage; the homeless, the rent they'll need). essDay's "day's rent" is the town's average lease, a cost an
+// owner-occupier doesn't pay and a renter would count twice: seed 5 (round 26), with 2 leases left in town that average went
+// $332 -> $5,504 a month, every household's pocket money and rainy-day fund followed it, the town wanted $1.55M in pocket
+// out of $1.0M of money, and the vaults ran dry (13 bank failures).
+const ownDay = (p, essDay) => (essDay - Math.round(S.mkt.rent / 30)) * (1 + depsOf(p)) + planHousing(p) / 30;
+const rainyFund = (p, essDay) => inWorkforce(p) ? Math.round(ownDay(p, essDay) * (S.spell ?? SPELL0)) : 0;
 // Value today of 1 a year of today's pay for the next n years as age lowers their output (outAt), discounted at r.
 function workPV(age, n, r) {
   const k0 = outAt(age); let v = 0;
@@ -5170,7 +5236,7 @@ function tick() {
     c.want[B] = dwelling(c) >= 0 ? 0 : 100;     // housing: met while they (or their household) have a home
     // Savings: keep some living costs (for the whole household they pay for) in pocket, bank the rest, top up from savings.
     // How much: a month's at a 2% savings rate, less when savings pay more (cashKeep).
-    const keep = Math.round(cashKeep(S.firms[c.bk].sav) * (essDay * (1 + depsOf(c)) + housingCost(c) / 30));
+    const keep = Math.round(cashKeep(S.firms[c.bk].sav) * ownDay(c, essDay));   // (its own costs: ownDay)
     if (c.cash > 2 * keep) deposit(c, c.cash - keep);
     else if (c.cash < keep && c.dep > 0) withdraw(c, Math.round(keep * 1.5) - c.cash);
     if (rng() < sickChance(ageOf(c), P.sick)) c.want[H] = Math.min(200, c.want[H] + SICK_WANT);   // sicker with age (SICK_AGE)
