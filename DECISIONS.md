@@ -1698,3 +1698,35 @@ end 69.1% → 72.6%; real GDP/person yr10 $10,412 → $12,840; startups a year 9
 four sellers); at year end 14.9× → 5.9×; missed payrolls a year 124 → 158; bank failures 3 and 4. CPI (yr1 / yr2 / yr5 /
 yr10): seed 1 691 / 741 / 413 / 1,783 → 942 / 1,688 / 1,291 / 863; seed 5 615 / 934 / 676 / 1,376 → 620 / 1,360 / 717 /
 609. Construction quote (mean, yr1 / yr2 / yr5 / yr10) $96k / $261k / $184k / $288k → $233k / $337k / $466k / $309k.
+
+## Fourteenth round (2026-12-05): essentials as a real choice, banks' equity for the loans they turn away
+Measured with Node traces (one town, at most 10 years), 4 seeds × 5 years per payroll variant (unemployment and its spells
+over 20%), and targeted self-checks in the browser at 1280×800.
+- **Essentials bought at a price they're worth to the household (kept).** Groceries, power and doctor visits were bought
+  "whatever the budget" (at the going price), so a lone farm or clinic read e ≈ −0.1 and raised a full step a week (seed 1
+  days 1-210: groceries $16 → $103 on a marginal cost of $11, still selling 2,700-3,400 a month; doctor visits $170 →
+  $4,000 in two years while pay went ×4.4). Now each unit has a worth to the household that pays (`essWorth` in tick): its
+  money for living — its usual spending plan (a ~3-month average, `PLAN_HABIT`; with no income coming in, at least what it
+  can draw spread over a typical spell without work) — is shared over everything it wants today, each want weighted by how
+  much it matters (IND `w`: essentials 3) and by what a unit is worth beside the others (IND `price`, the starting relative
+  values: only a ratio, so it scales with the household's money and is no price cap). That is the price at which the good
+  takes its fair share of their money; the longer they've gone without, the more they'd pay (× want ÷ BUY_AT, up to 5× at
+  the most-wanted). Above it they go without and spend or keep the money; poorer households drop out first (the curve
+  `townDemand` already assumed). Still paid from cash, then savings; the going-price rule (twelfth round) is unchanged.
+  - Traced: seed 1's farm now reads e −0.7 to −2 and is never sold out (lost sales 500-1,000 a month → 0-8); groceries
+    yr 1 / yr 2 ~$50 / $68 (were $100 / $125); CPI at day 720: seed 1 1,523 → 652, seed 5 1,755 → 890; pay $35 → $16-28.
+  - Tried first: today's spending plan as the household's money. Plans swing with every job loss and rainy-day top-up
+    (seed 5: −70% in four months), groceries fell with them and the lost sales laid off 47% of the town (513 days over 20%).
+    The 3-month average fixed it. Also tried: a month's spread of all the money they can draw (savings of ~$9k a person made
+    that ×3 their plan: no change to the surge).
+- **Banks raise equity for the loans they turn away (kept).** Day 0 gives each bank BANK_EQ0's stake (2% of all money, $10k
+  each); after that equity comes from retained profit and from selling new shares to townspeople (`bankRaise`), but the
+  level a bank raised to counted only the loans already on its books. At the 8% minimum it never raised: seed 1's banks
+  sat at ~$10k for a year, turning $17M-38M of asks a month away while their equity earned 11-37% a year against the owners'
+  7-10%, and their rates climbed 9% → 37% on scarce equity alone. Now, while equity earns more than the owners require, the
+  level also counts what it turned away that month for want of money, as far as its vault could fund it. Seed 1: equity
+  $50k-230k by day 150-390, loans $250k → $0.7-1.7M, rates 8-15% for the first year; the 8% rule is unchanged.
+- **Tried and dropped: a short payday keeps only the crew its last period's net inflow carries.** Runs of 2-12 short
+  paydays in a row (82 in seed 1's first three years) come from businesses whose 30-day sales average lags falling sales.
+  Capping the kept crew at the period's actual inflow: 4 seeds × 5 years unemployment 5.5% (spells over 20%: 217-445 days in
+  two seeds) against 1.7% without it. Missed payrolls fell anyway with the two changes above (see results). Open.
