@@ -889,7 +889,7 @@ function entryViewNow(g, all, fs) {
     const pe = entP(p); let o = atP.get(pe); if (o) return o;
     const plan = (s, x) => {
       const [kb, km] = kitFor(pe, s).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.ceil(kb * kP.b), cmE = Math.ceil(km * kP.m);   // (eleventh round: up to the cent: a kit of a fraction of a cent rounded to nothing, and a newcomer with a nothing kit counted as one nothing pays for; seed 1, year 9: entertainment at 69× its labour cost, a newcomer's plan earning $370k over its horizon on one worker and $0.004 of machines, and nobody could open)
-      const wait = !sp ? Infinity : Math.max(machWait(cmE), sp.kind === "land" ? (bsel ? buildWait(cbE / bQuote(bsel)) : Infinity) : 0), wc = Math.round(payDay * (Math.min(wait, H) + params.payday));
+      const wait = !sp ? Infinity : Math.max(machWait(cmE), sp.kind === "land" && cbE > 0 ? (bsel ? buildWait(cbE / bQuote(bsel)) : Infinity) : 0), wc = Math.round(payDay * (Math.min(wait, H) + params.payday));
       const full = !sp ? Infinity : cmE + sp.up + wc + (sp.kind === "land" ? cbE : 0);
       // Its output from L labour units on that capital: aQ × L^aL (capMult). At price p it makes what pays: up to where one
       // more unit costs p (its own marginal cost), and no more than its share of what the town buys there.
@@ -2872,7 +2872,7 @@ function spaceOptions(g, cost, pm = 0, cb = Math.round(cost * capShare(g))) {   
   const lot = cheapLot();
   if (lot >= 0) { const land = Math.round(lotValue(lot)); opts.push({ kind: "land", lot, up: land, cb, month: (land + cb) * r / 12 + cb * DEP_B / 12 }); }
   const H = entryYears() * 365, mw = machWait(cost - cb), payDay = (avgHr(g) || avgHr() || 0) * HOURS_DAY;
-  const bs = buildingSeller(), bw = bs ? buildWait(cb / bQuote(bs)) : Infinity;
+  const bs = buildingSeller(), bw = !(cb > 0) ? 0 : bs ? buildWait(cb / bQuote(bs)) : Infinity;   // (twenty-third round: a kit with no buildings waits for no builder; it waited for the whole order book)
   return opts.map(o => { const wait = Math.max(mw, o.kind === "land" ? bw : 0), w = Math.min(wait, H), wc = Math.round(payDay * (w + params.payday));
       return { ...o, wait, wc, rank: o.month + (pm / 30 + payDay) * w / (H / 30), cost: cost - cb + o.up + o.cb + wc }; })
     .filter(o => o.wait < H).sort((a, b) => a.rank - b.rank || a.up - b.up);
@@ -2899,6 +2899,42 @@ function bizRaze(i) {
   P.u = 0; S.kLostDis += v; D.capLost = (D.capLost || 0) + v; D.rubble[i] = S.day; D.bizRazed = (D.bizRazed || 0) + 1;
   if (f) { f.stock = 0; f.darkUntil = Math.max(f.darkUntil || 0, S.day + 14); if (P.of !== f.id) { vacate(i); findSpace(f); } else syncKb(f); }
 }
+// (Twenty-third round) A tenant's choice on rent day, before paying the month at its renewed rent (P.rent): stay, or move
+// to whatever space costs it least a month, counting what each does for its output. A building's units are worth to it
+// the sales they make (output ∝ buildings^aB, capMult): a smaller or no building loses rev × (1 − its multiplier with
+// it ÷ now's). Its options are any empty building whose first month it can pay, at its asking rent, and a free lot bought
+// outright (no building: its price at the business's loan rate a month). A trade that uses no buildings (aB 0) loses
+// nothing by having less. Round 22 (seed 1, traced): lone repairers renewing at $2,600-4,900 a month on $1,700-3,000 of
+// sales, and startups whose rent rose 3-30× in a year at renewals while cheaper space stood empty, until evicted.
+function tenantMoves(f, i) {
+  if (f.g === BANK || f.closed) return false;
+  const P = S.lots[i].biz, a = IND[f.g], rev = (f.revEma || 0) * 30, cash = freeCash(f);
+  const units = Math.max(1, S.cit.reduce((s, c) => s + (c.job === f.id ? prodRel(c, f.g) : 0), 0)), kb = f.kb;
+  const mult = k => { const o = f.kb; f.kb = k; const m = capMult(f, units); f.kb = o; return m; }, m0 = mult(kb);
+  const loss = k => a.aB > 0 && m0 > 0 ? rev * Math.max(0, 1 - mult(k) / m0) : 0;
+  let best = null, cost = P.rent;
+  for (const j of bizLotIdx()) {
+    const Q = S.lots[j].biz; if (j === i || Q.occ >= 0 || Q.u < BIZ_EMPTY_U || Q.of === f.id || !(Q.rentAsk > 0) || Q.rentAsk > cash) continue;
+    const c = Q.rentAsk + loss(kb - P.u + Q.u); if (c < cost) { cost = c; best = { j }; }
+  }
+  const lot = cheapLot();
+  if (lot >= 0) { const land = Math.round(lotValue(lot)); if (land <= cash) { const c = land * bizRate(f.g) / 1200 + loss(kb - P.u); if (c < cost) { cost = c; best = { lot }; } } }
+  if (!best) return false;
+  f.moveTo = { from: i, ...best }; return true;                        // it doesn't renew; it moves first thing tomorrow (tenantMoveDay)
+}
+// The moves tenants chose on rent day, at the start of the next day (before anything is made, so a day's output is made
+// with the space it had all day). The space it chose is taken if still free and affordable; else whatever it can find.
+function tenantMoveDay() {
+  for (const f of S.firms) {
+    const m = f.moveTo; if (!m) continue; f.moveTo = null; if (f.closed) continue;
+    const P = S.lots[m.from].biz; if (P && P.occ === f.id) vacate(m.from);
+    S.bizMoves = (S.bizMoves || 0) + 1;
+    const Q = m.j != null ? S.lots[m.j].biz : null;
+    if (Q && Q.occ < 0 && Q.u >= BIZ_EMPTY_U && Q.rentAsk <= freeCash(f)) leaseLot(f, m.j, Q.rentAsk);
+    else { const lot = m.lot != null ? cheapLot() : -1; if (!(lot >= 0 && buyLot(f, lot)) && !hasSpace(f)) findSpace(f); }
+    syncKb(f);
+  }
+}
 // Daily: rent day for leased business buildings, empty ones looking for tenants and buyers, conversions to housing land,
 // investors buying, and businesses with no space looking for some.
 function bizPropDay(essDay) {
@@ -2918,7 +2954,9 @@ function bizPropDay(essDay) {
   for (const i of idx) {                                                 // rent day: a month ahead; a tenant two months behind is evicted
     const P = S.lots[i].biz; if (P.occ < 0 || P.of === P.occ || P.due !== S.day) continue;
     // Rent comes before machines it has budgeted for (that purchase is put off), not out of money customers prepaid.
-    const f = S.firms[P.occ], behind = P.owed > 0, bill = P.owed + P.rent, pay = Math.min(bill, Math.max(0, fLiq(f) - f.pre - (f.fund || 0)));
+    const f = S.firms[P.occ], behind = P.owed > 0;
+    if (!behind && tenantMoves(f, i)) continue;                         // the renewed rent is more than this space is worth to it: it moves
+    const bill = P.owed + P.rent, pay = Math.min(bill, Math.max(0, fLiq(f) - f.pre - (f.fund || 0)));
     if (pay > freeCash(f)) mCancel(f, pay - freeCash(f));
     payRent(f, P, pay); P.owed = bill - pay;
     if (behind && P.owed >= 2 * P.rent) { vacate(i); S.bizEvictions++; continue; }
@@ -3094,6 +3132,25 @@ function buildWeek(f) {
    while the work the next one would do over BUILD_T is worth more than their crew cost (their pay ÷ labour's share); the
    orders' share of the planned work is the share of output that goes to orders (f.ordFrac). A builder with more workers
    than that lets one go after "Builder layoffs after" days in a row (f.slow). */
+// (Twenty-third round) The rates (for a 1.0× worker, cents an hour) at which business f could draw each of the town's
+// workers it doesn't employ within its plan's span T, cheapest first: someone out of work at their asking share of the
+// going rate; someone employed at the pay that gives them even odds of switching within half the span (their pay × (1 +
+// loyalty) × (1 + that raise), jobHop), per unit of what they would make there (prodRel). A founder of their own business
+// is not counted. A business planning more hands than it holds sizes its crew on this, not on an unlimited supply at its
+// own rate (round 22: a builder planned 41-122 workers in a town of 57 with nobody out of work).
+function drawRates(f, T) {
+  const pd = 1 - Math.pow(0.5, 2 / Math.max(2, T));                  // the daily chance that gives even odds over T/2
+  let lo = 0, hi = 5; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (jobHop(m) < pd) lo = m; else hi = m; }
+  const town = avgHr() || f.hr, out = [];
+  for (const c of S.live) {
+    if (c.job === f.id || !inWorkforce(c)) continue;
+    const pr = prodRel(c, f.g); if (!(pr > 0)) continue;
+    if (c.job < 0) { out.push(askShare(c) * town); continue; }
+    const e = S.firms[c.job]; if (e.founder === c.id) continue;
+    out.push(hourly(c, e) * (1 + loyaltyOf(c)) * (1 + hi) / pr);
+  }
+  return out.sort((a, b) => a - b);
+}
 function buildPlans() {
   const bs = openFirms(B), taken = new Set(), free = freeLots();
   let ahead = unsoldNew(), permLeft = params.permits > 0 ? Math.max(0, params.permits - permitsUsed()) + params.permits * BUILD_T / PERMIT_DAYS : Infinity;
@@ -3122,16 +3179,21 @@ function buildPlans() {
     let fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU) + conUndrawn(f), k = 0, specV = 0, specU = 0, specN = 0;   // (+ what its banks promised and it hasn't drawn)
     f.plan = null;
     for (; k < permLeft; k++) {                                        // its next building, then the one after: the most profitable design on the best lot (bestSite)
-      const d = bestSite(cu, ahead + specN, taken, free); if (!d) break;
-      const lot = d.lot, L = S.lots[lot], v = (d.p + cu * d.U) / d.U;   // what a unit of its work earns in this building
-      if (!(v >= cu)) break;
-      if (cu * (specU + d.U) > fund) {                                 // its own money doesn't cover this building's crew: a construction loan on it, if a bank prices one it can take
+      const fits = d => {                                              // it earns more than its crew cost, and its own money or a construction loan covers the crew
+        const L = S.lots[d.lot]; if (!((d.p + cu * d.U) / d.U >= cu)) return false;
+        if (cu * (specU + d.U) <= fund) return true;                    // its own money doesn't cover this building's crew: a construction loan on it, if a bank prices one it can take
         const open = conLoans(f).reduce((a, l) => a + (l.h == null && !l.seized ? Math.max(l.bal, l.lim) : 0), 0), need = Math.ceil(cu * (specU + d.U) - fund);
         const val = d.n * d.V, yrs = (d.n * d.V / Math.max(1, d.p + cu * d.U + L.paid) - 1) / buildRate();   // (its value, and the years it carries it on average)
-        if (open + need > cu * d.U) break;                             // on credit: the building, up to its crew cost
-        if (!conLoan(f, need, val, o => (val / (1 + (o.r / 100 + REQ_PREMIUM) * yrs) - L.paid) / d.U >= cu)) break;
-        fund += need;
-      }
+        if (open + need > cu * d.U) return false;                      // on credit: the building, up to its crew cost
+        if (!conLoan(f, need, val, o => (val / (1 + (o.r / 100 + REQ_PREMIUM) * yrs) - L.paid) / d.U >= cu)) return false;
+        fund += need; return true;
+      };
+      // (Twenty-third round) The best design it can't finance: the best one its own money covers instead, not none (seed 1,
+      // day 210: a 13-unit building half under way gave way to an 81-unit design no bank would fund, and its crew of 25
+      // stood idle until a short payday let 11 go at once).
+      let d = bestSite(cu, ahead + specN, taken, free); if (!d) break;
+      if (!fits(d)) { const m = fund / cu - specU; d = m > 0 ? bestSite(cu, ahead + specN, taken, free, m) : null; if (!d || !fits(d)) break; }
+      const lot = d.lot, v = (d.p + cu * d.U) / d.U;                   // what a unit of its work earns in this building
       if (!f.plan) f.plan = d;
       taken.add(lot); work.push([d.U, v, v]); specV = v; specU += d.U; specN += d.n;
     }
@@ -3143,8 +3205,11 @@ function buildPlans() {
     for (const w of work) { const y = Math.min(st, w[0]); w[0] -= y; st -= y; }
     let n = 0, mv = null;
     const valOf = m => { let lo = m * x, hi = lo + x, val = 0, pos = 0; for (const [q, v] of work) { const a = Math.max(lo, pos), b = Math.min(hi, pos + q); if (b > a) val += (b - a) * v; pos += q; if (pos >= hi) break; } return val; };
+    // (Twenty-third round) Workers beyond its staff must be drawn from the town (drawRates): the (n+1)th costs the rate that
+    // draws them, paid to the whole crew, so it is added while its work is worth more than what the crew's pay rises by.
+    let sup = null; const ns = staff.length, rateAt = m => m <= ns ? f.hr : Math.max(f.hr, (sup || (sup = drawRates(f, BUILD_T)))[m - ns - 1] ?? Infinity);
     if (x > 0 && cu < Infinity) for (;;) {                             // the (n+1)th worker does units [n·x, (n+1)·x) of what's left
-      const val = valOf(n); if (!(val > cu * x)) break;
+      const val = valOf(n); if (!(val > cu * x * ((n + 1) * rateAt(n + 1) - n * rateAt(n)) / f.hr)) break;
       mv = val / x; n++;
     }
     const tot = work.reduce((a, w) => a + w[0], 0), totV = work.reduce((a, w) => a + w[0] * w[2], 0);
@@ -4938,6 +5003,7 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
 function tick() {
   const rng = S.rng, P = params; S.day++;
   disasterDay();
+  tenantMoveDay();
   // 1. Wants grow; some people fall sick.
   //    Extras (anything not essential) grow faster for people with more cash than they
   //    need, so savings get spent instead of piling up forever.
