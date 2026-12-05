@@ -1056,7 +1056,15 @@ function priceWeek(f, staff) {
   //    absorbs the weeks in between, and stock above its norm prices lower). Its price still answers to this month's
   //    orders (qM): only the crew is planned on the wave.
   const qMs = p => Mf ? Mf.share * Mf.DL(p) : 0;
-  const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / params.payday : 0;
+  // (Twenty-second round) The orders waiting beyond the pipeline it delivers over the span that costs least (mfgSpan): on
+  //    the machines it has, each extra worker adds less (its labour share aL), so rushing a queue out in a payday costs more
+  //    a unit than making it over weeks; against that, its buyers wait for machines that would be earning (their required
+  //    yield plus wear on the price, a day), which it pays for in what they will pay it. Delivering every queue over one
+  //    payday, seed 1 (round 21 code, days 3290-3374): two farms ordered $1-7k of machines a payday for six paydays, the
+  //    waiting orders came to 400-700 units against 12 made a day, the maker hired 1 → 15 and let 10 go in two weeks once
+  //    they slowed.
+  const span = Mf ? mfgSpan(f, Math.max(0, Mf.back - qMs(pc) * params.payday / 2), qAt(pc) + qMs(pc), pc) : params.payday;
+  const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / span : 0;
   const q1c = Mf ? q1 * (qAt(pc) + qMs(pc)) / Math.max(1e-9, qAll(pc)) : q1, exC = Mf ? extraC : extra;
   f.yT = cut && p * 100 > mc ? target(q1c + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0), pc, exC) : target(q1c, pc, exC);
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
@@ -1070,7 +1078,20 @@ function priceWeek(f, staff) {
   f.hireN = !left ? 1 : per > 0 ? Math.max(0, Math.ceil((f.yT - per * left) / per - 1e-9)) : 0;
   h.pc = pc; h.k++;
   f.price = Math.max(0.01, pc * (1 + PX_TEST * ((h.k >> 1) % 2 ? -1 : 1)));   // two weeks above, two below
-  return (f.pxLast = { day: S.day, p, pc, want, full, lim, threat, mode, mc, mc0, e: h.e, inel: el <= PX_ELASTIC, Q, laid: out.length, yT: f.yT, need, q1, q1c });
+  return (f.pxLast = { day: S.day, p, pc, want, full, lim, threat, mode, mc, mc0, e: h.e, inel: el <= PX_ELASTIC, Q, laid: out.length, yT: f.yT, need, q1, q1c, span });
+}
+// (Twenty-second round) The days a maker spreads B units of waiting orders over, on top of the q a day it sells anyway at
+// price p (dollars): the span T (a payday to REV_Y_DAYS) that makes the cost of rushing plus its buyers' cost of waiting
+// least. On its machines output is Y ∝ U^aL in its labour units U, so a day's labour cost is C(Y) = aL·mc0·Y0·(Y/Y0)^(1/aL)
+// from what it makes now (Y0) at its marginal cost now (mc0); delivering B over T costs T·(C(q + B/T) − C(q)), falling with T.
+// The buyers wait T/2 days on average for machines that would earn their price × (required yield + wear) a year.
+function mfgSpan(f, B, q, p) {
+  const P = params.payday, aL = 1 - IND[f.g].aB - IND[f.g].aM, Y0 = f.made, mc0 = margCost(f);
+  if (!(B > 0) || !(Y0 > 0) || !(mc0 > 0) || !isFinite(mc0) || !(aL > 0)) return P;
+  const C = Y => aL * mc0 * Y0 * Math.pow(Y / Y0, 1 / aL), W = p * 100 * (reqYield() + DEP_M) / 365, qb = Math.max(0, q);
+  let best = P, bc = Infinity;
+  for (let T = P; T <= REV_Y_DAYS; T++) { const c = T * (C(qb + B / T) - C(qb)) + W * B * T / 2; if (c < bc) { bc = c; best = T; } }
+  return best;
 }
 function newCitizen(i, name, job, cash) {
   return { id: i + 1, name, job, cash, taste: null, want: null,
@@ -2393,12 +2414,15 @@ function buildWait(u = 0) {
   const queued = bs.reduce((a, f) => a + backlog(f), 0), rate = bs.reduce((a, f) => a + f.made * (f.ordFrac ?? 1), 0);
   return rate > 0 ? (queued + u) / rate : Infinity;
 }
-// Days until amt cents of machines could be bought: manufacturers sell buyers up to ORDER_SHARE of their stock a day, and
-// other businesses' machine budgets are spent first.
+// Machines per unit of labour against the trade's day-0 kit (1 = as a day-0 business; 0 = none): the order buyers are
+// served in (buyMachines). u: its labour units (at least 1).
+const mPer = (f, u) => { const r = S.kref[f.g]; return r && r.m > 0 ? f.km / (Math.max(1, u) * r.m) : Infinity; };
+// Days until amt cents of machines could be bought by a business with none (a newcomer): manufacturers sell buyers up to
+// ORDER_SHARE of their stock a day, and the budgets of other businesses with none are served first (buyMachines).
 function machWait(amt) {
   if (!(amt > 0)) return 0;
   const ms = openFirms(MFG); if (!ms.length) return Infinity;
-  const supply = ms.reduce((a, f) => a + Math.max(f.made, f.stock * ORDER_SHARE) * cents(f.price), 0), ahead = S.firms.reduce((a, f) => a + (f.closed ? 0 : f.mBud), 0);
+  const supply = ms.reduce((a, f) => a + Math.max(f.made, f.stock * ORDER_SHARE) * cents(f.price), 0), ahead = S.firms.reduce((a, f) => a + (f.closed || f.km > 0 ? 0 : f.mBud), 0);
   return supply > 0 ? (ahead + amt) / supply : Infinity;
 }
 // What a unit of capital costs a buyer who pays now and gets it `wait` days later: its price plus what the money would
@@ -2416,8 +2440,14 @@ function buyMachines() {
   const c0 = sellers[0], pMin = c0 ? cents(c0.price) : 0, outC = c0 ? Math.max(c0.made, c0.stock * ORDER_SHARE) * pMin : 0;
   const waitC = outC > 0 ? S.firms.reduce((a, f) => a + (f.closed ? 0 : f.mBud), 0) / outC : Infinity;
   const pTop = pMin * (1 + (reqYield() + DEP_M) * Math.min(waitC, 1e6) / 365);
-  for (const f of S.firms) {
-    if (f.closed || !(f.mBud > 0)) continue;
+  // (Twenty-second round) Who is served first when the makers can't fill every budget today: the buyer to whom a machine is
+  // worth most, the one with the fewest machines per unit of labour against its trade's day-0 kit (its marginal product,
+  // Cobb-Douglas, falls as that rises): a startup with none before a business adding to what it has. That is who would
+  // outbid the others for today's machines. Served in the businesses' list order, a startup's budget (last in the list)
+  // waited behind every incumbent's, and a longer queue (mfgSpan) would have left it idle on its wages.
+  const lab = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0) lab[c.job] += eff(c, S.firms[c.job].g);
+  const buyers = S.firms.filter(f => !f.closed && f.mBud > 0).map(f => [f, mPer(f, lab[f.id])]).sort((a, b) => a[1] - b[1] || a[0].id - b[0].id).map(x => x[0]);
+  for (const f of buyers) {
     let want = Math.min(f.mBud, f.mDaily, Math.max(0, fLiq(f)));
     for (const s of sellers) {
       if (want < 1) break;

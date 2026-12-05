@@ -1466,7 +1466,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         for (const c of S.cit.filter(c => !c.trust).sort((x, y) => y.cash - x.cash)) { if (need <= 0) break; const x = Math.min(need, c.cash); c.cash -= x; need -= x; } }   // give it the cash from savers' savings (several if no one has that much; pocket cash if the banks' vaults run short; never the retirement funds' pool)
       // (Eleventh round: what its cash didn't cover it may borrow in its own name (coLoan, since the company loans), and the
       // loan buys buildings and machines too; the check counted only the cash, so it failed whenever the bank lent the rest.)
-      const ncl0 = S.cl.length, room0 = buildWait(), took = invest(f, 5000000), bpart = f.onB * S.mkt.bld, lent = S.cl.slice(ncl0).reduce((a, l) => a + (l.f === f.id ? l.amt : 0), 0);
+      const ncl0 = S.cl.length, room0 = buildWait(), took = invest(f, 5000000), bpart = openFirms(B).reduce((a, b) => a + b.bo.reduce((x, o) => x + (o.f === f.id ? o.c : 0), 0), 0),   // (Twenty-second round: what it paid for its buildings on order, at the builder's quote; it was onB × the market building price, equal only while the quote is)
+      lent = S.cl.slice(ncl0).reduce((a, l) => a + (l.f === f.id ? l.amt : 0), 0);
       out.investPaysBuilders = took > 0 && took <= 5000000 && (f.onB > 0 || !isFinite(room0)) && Math.abs(bs.cash - bc0 - bpart) <= 2 && f.mBud > 0 && Math.abs(f.mBud + bpart - took - lent) <= 2 && S.invDay > inv0 && ok();
       for (const s of openFirms(MFG)) s.stock += 1000;                   // plenty to buy
       const mc0 = openFirms(MFG).reduce((a, s) => a + s.cash, 0), fc1 = f.cash, km1 = f.km, mb1 = f.mBud, others = S.firms.filter(x => x !== f && x.mBud > 0).map(x => [x, x.mBud]);
