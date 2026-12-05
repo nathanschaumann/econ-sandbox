@@ -375,8 +375,8 @@ function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f
 //  - Short of workers most days of the week, or losing them to better jobs: the worker it wants is employed or courted
 //    elsewhere, so o = the best rate another business hiring in its industry posts (none: the industry's or town's rate).
 //    It raises to the bargain if that is higher; repeated, rates climb toward the value of a worker.
-//  - Turning applicants away, or offered work for less: the worker it wants is out of work, earning nothing, so o = 0.
-//    It cuts to the bargain, v ÷ 2, if that is lower.
+//  - Turning applicants away, or offered work for less: the worker it wants is out of work, so o = what they would take
+//    while looking on (their asking share of the going rate; twelfth round, was 0). It cuts to that bargain if lower.
 //  - Otherwise it holds. Losing money is never a reason to cut.
 function rateChoice(f, st, units, hiringNow, U, E, town) {
   const v = outVal(f, units) * labShare(f);
@@ -388,8 +388,29 @@ function rateChoice(f, st, units, hiringNow, U, E, town) {
   // hire still pays, x = (worth + n × rate) ÷ (n + 1): a business with one or two workers raises most of the way, one with
   // 28 hardly at all. (Seed 1, day 694: a farm startup with 28 workers kept raising to fill its crew, its cost a unit went
   // $194 → $380 while the incumbent cut to $290, and it closed.)
-  if (short || f.quits > 0) { const n = st.length, x = Math.min(v, (v + Rb) / 2, (v + n * f.hr) / (n + 1)); return x > f.hr ? x : f.hr; }
-  if (plenty) { const x = v / 2; return x < f.hr ? Math.max(1, x) : f.hr; }
+  // (Twelfth round) And the raise must still sell the hire's output. A business that sells to shoppers prices at a markup on
+  // its cost, which is mostly pay, so a raise of r (x ÷ rate) lifts its price by r and its customers buy r^(−e) as much
+  // (its learned elasticity e): the raise pays only while the demand at that price still takes its crew's output plus the
+  // hire's, r ≤ (output it wants ÷ (output now + a worker's))^(1/e). With no unmet demand for a hire's output, the hire's
+  // output only sells at a lower price: it is worth its marginal revenue, price × (1 − 1/e). Demand that reads inelastic
+  // (e ≤ 1): more output brings in less money, so it raises its price instead of its pay. (Seed 1, days 60-210: 40-100
+  // raises a month at +12-16%, each lifting the raiser's price, which lifted the worth of the next hire; pay ×6 and prices
+  // ×11 in seven months with the same money.)
+  if (short || f.quits > 0) {
+    const n = st.length; let w = v, rMax = Infinity;
+    if (IND[f.g].shop !== false && f.g !== BANK) {
+      const el = -(f.px ? f.px.e : PX_E0), y = n > 0 && f.made > 0 ? f.made / n : 0;
+      if (!(el > 1)) return f.hr;
+      if (y > 0) { if ((f.yT || 0) >= f.made + y) rMax = Math.pow(f.yT / (f.made + y), 1 / el); else w = v * (1 - 1 / el); }
+    }
+    const x = Math.min(w, (w + Rb) / 2, (w + n * f.hr) / (n + 1), f.hr * rMax); return x > f.hr ? x : f.hr;
+  }
+  // (Twelfth round) Turning applicants away, the worker it bargains with is out of work, but not earning nothing for good:
+  // looking on, they would take a job at their asking share of the going rate (askShare, for someone a typical spell into
+  // looking, of the best rate hiring in its trade), as the undercutting offers count it. The bargain splits the difference
+  // from there: (worth + ask × going rate) ÷ 2. (With nothing as their alternative, v ÷ 2, a business with a few applicants
+  // halved its pay: seed 1, 10-40 cuts a month to 0.2-0.75 of the rate, each cut halving its price too.)
+  if (plenty) { const x = (v + askShare(null, S.spell ?? SPELL0) * Rb) / 2; return x < f.hr ? Math.max(1, x) : f.hr; }
   return f.hr;
 }
 // What a 1.0× worker's work is worth to business f an hour, in cents, at today's prices: its output an hour × its price (a
