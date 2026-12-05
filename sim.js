@@ -984,7 +984,7 @@ function priceWeek(f, staff) {
   // wanted was only 7-20% high.)
   const sd = Math.sqrt(f.qv), mcS = margCost(f);
   const busy = (q, pr) => { const k = mcS / Math.max(1e-9, pr * 100); return k >= 1 ? 0 : Math.max(0, q + normInv(1 - k) * sd * (qc > 0 ? q / qc : 1)); };
-  const target = (q, pr) => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock + extra(pr)) / RD_DAYS : busy(q, pr));
+  const target = (q, pr, ex = extra) => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock + ex(pr)) / RD_DAYS : busy(q, pr));
   // 2. Marginal cost, with stock on hand counted as cheap. A service down to its last worker who makes more than it sells
   //    can't shed that capacity: it counts only the share it sells.
   const mc0 = margCost(f); let mc = mc0;
@@ -1041,11 +1041,22 @@ function priceWeek(f, staff) {
   const pLR = el > PX_ELASTIC ? Math.min(pc, lr / 100 * el / (el - 1)) : pc;
     const MfL = f.g === MFG ? machDemand(f, true) : null, qLR = p => qAt(p) + (MfL ? MfL.share * MfL.D(p) : 0);   // (capital lasts years: the machines' long-run demand, machDemand)
   f.yK = isFinite(lr) && pLR * 100 > lr ? Math.max(0, Math.min(goods ? qLR(pLR) : busy(qAt(pLR), pLR), ev && ev.D ? ev.D(pLR) : Infinity)) : 0;   // (its sales rate: not the stock it would make up)
-  f.yT = cut && p * 100 > mc ? target(q1 + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0), pc) : target(q1, pc);
+  // (Twentieth round) A maker's crew: machine orders come in waves (the town's businesses close their capital gaps over
+  //    half a year, kAdj), and a month's orders are one slice of a wave: seed 5, days 819-1071, orders ran 2 → 42 → 4 a
+  //    day; the maker, planning on the month and on clearing every waiting order within a week (RD_DAYS), hired 2 → 12
+  //    while the town had nobody out of work (so it never caught up: 300-970 units waiting) and let 10 go in four weeks
+  //    when the wave passed, a tenth of the town's workforce. What it can count on is the orders over the half-year (the
+  //    same orders, S.mOrdUL), and the orders already placed, which it can deliver over the same half-year at a steady
+  //    crew; its output keeps (stock absorbs the weeks in between, and stock above its norm prices lower). Its price still
+  //    answers to this month's orders (qM): only the crew is planned on the wave.
+  const qMs = p => Mf ? Mf.share * Mf.DL(p) : 0;
+  const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / REV_Y_DAYS : 0;
+  const q1c = Mf ? q1 * (qAt(pc) + qMs(pc)) / Math.max(1e-9, qAll(pc)) : q1, exC = Mf ? extraC : extra;
+  f.yT = cut && p * 100 > mc ? target(q1c + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0), pc, exC) : target(q1c, pc, exC);
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
   //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.
-  const need = (goods ? q1 + Math.max(0, extra(pc)) / RD_DAYS : busy(q1, pc)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
+  const need = (goods ? q1c + Math.max(0, exC(pc)) / RD_DAYS : busy(q1, pc)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
   h.ex = staff.length > 1 && f.made > need ? (h.ex || 0) + 1 : 0;
   const out = h.ex >= PX_EXCESS ? profitLayoffs(f, need, f.made) : [];
   //    Workers to hire this week (filled day by day, see "6. Job market"): enough, at its output per worker, to make f.yT.
@@ -1053,7 +1064,7 @@ function priceWeek(f, staff) {
   f.hireN = !left ? 1 : per > 0 ? Math.max(0, Math.ceil((f.yT - per * left) / per - 1e-9)) : 0;
   h.pc = pc; h.k++;
   f.price = Math.max(0.01, pc * (1 + PX_TEST * ((h.k >> 1) % 2 ? -1 : 1)));   // two weeks above, two below
-  return (f.pxLast = { day: S.day, p, pc, want, full, lim, threat, mode, mc, mc0, e: h.e, inel: el <= PX_ELASTIC, Q, laid: out.length, yT: f.yT });
+  return (f.pxLast = { day: S.day, p, pc, want, full, lim, threat, mode, mc, mc0, e: h.e, inel: el <= PX_ELASTIC, Q, laid: out.length, yT: f.yT, need, q1, q1c });
 }
 function newCitizen(i, name, job, cash) {
   return { id: i + 1, name, job, cash, taste: null, want: null,
@@ -2302,7 +2313,11 @@ function budgetMachines(f, amt) {
 // output owed, like stock short of its norm.
 function machDemandDay() {
   const n = S.mOrdK = (S.mOrdK || 0) + 1, a = n < 30 ? 1 / n : 1 / 30;
-  S.mOrd = (S.mOrd || 0) + ((S.mOrdC || 0) - (S.mOrd || 0)) * a; S.mOrdU = (S.mOrdU || 0) + ((S.mOrdN || 0) - (S.mOrdU || 0)) * a; S.mOrdC = 0; S.mOrdN = 0;
+  S.mOrd = (S.mOrd || 0) + ((S.mOrdC || 0) - (S.mOrd || 0)) * a; S.mOrdU = (S.mOrdU || 0) + ((S.mOrdN || 0) - (S.mOrdU || 0)) * a;
+  // (Twentieth round) The same orders over the half-year the buyers close their capital gaps over (kAdj, REV_Y_DAYS): the
+  // flow a maker plans its crew on (see priceWeek).
+  const aL = n < REV_Y_DAYS ? 1 / n : 1 / REV_Y_DAYS;
+  S.mOrdL = (S.mOrdL || 0) + ((S.mOrdC || 0) - (S.mOrdL || 0)) * aL; S.mOrdUL = (S.mOrdUL || 0) + ((S.mOrdN || 0) - (S.mOrdUL || 0)) * aL; S.mOrdC = 0; S.mOrdN = 0;
   for (const f of openFirms(MFG)) { const k = f.mqn = (f.mqn || 0) + 1; f.mq = (f.mq || 0) + ((f.mSold || 0) - (f.mq || 0)) / Math.min(30, k); f.mSold = 0; }
 }
 // An order withdrawn (wages took it, or the business closed): no longer wanted.
@@ -2327,7 +2342,8 @@ function machDemand(f = null, lr = false) {
   if (f) { const ms = openFirms(MFG), tot = ms.reduce((a, m) => a + (m.mq || 0), 0);
     share = tot > 0 ? (f.mq || 0) / tot : (ms.slice().sort((a, b) => a.price - b.price || a.id - b.id)[0] === f ? 1 : 0); }
   const back = S.firms.reduce((a, b) => a + (b.closed ? 0 : b.mBud), 0) / 100 / Math.max(0.01, f ? f.price : p0);
-  return { eps, p0, U0, share, back: share * back, D: p => U0 * Math.pow(Math.max(1e-9, p) / p0, -eps) };
+  const UL = S.mOrdUL > 0 && S.mOrdL > 0 ? S.mOrdUL : U0, pL = S.mOrdUL > 0 && S.mOrdL > 0 ? S.mOrdL / S.mOrdUL / 100 : p0;   // (the half-year flow, Twentieth round)
+  return { eps, p0, U0, share, back: share * back, D: p => U0 * Math.pow(Math.max(1e-9, p) / p0, -eps), DL: p => UL * Math.pow(Math.max(1e-9, p) / pL, -eps) };
 }
 // A builder builds what it owes from today's output, oldest order first; while it builds homes for sale too, only the
 // orders' share of its planned work (f.ordFrac, see buildPlans) goes to orders. Orders from a
