@@ -1381,3 +1381,49 @@ $7,026 → $8,697; startups a year 4.9 → 8.0, closures 4.65 → 7.6; founder l
 **Homes at year 10 91 → 52.5 (built a year 2.3 → 0.35)**: fewer homes built, not yet traced (the rent-value reference and
 the landlords keeping homes change what builders' comparables and sellers' asks show). quick.sh (4 seeds × 5 years):
 0 collapses, unemployment 7.27%, homeless 11.3, money adds up every day.
+
+## Ninth round (2026-12-04): home sellers' wear, home building, founders' kit size, startup pay raises, bidding wars
+Measured with Node traces (seeds 1 and 5, one town, at most 10 years) and targeted self-checks (Node copies of the
+sections, then one browser run at 1280×800).
+- **Why homes stopped being built (partly fixed).** Seed 1, round 8: the home price level (th0) fell from 2.41 to −0.99 at
+  day ~650 and price risk went to 0.95, so no design paid again. Two sales did it: day 647, a home the comparables valued at
+  $772k sold for $50 after its ask fell 95% in 63 days; day 660, one valued $465k sold for $0.00 after 119 days. Neither
+  owner was pressed. Cause: a seller counted a day's wear at the comparables' full value as a fixed cost ($152 a day) even
+  with its ask at 1% of that value, so cutting to any price beat waiting; and the daily cut kept going below the lowest ask
+  its own plan assumed (HZ_LO), to a cent. Now wear is a share of what the home will fetch (`wearRate`, added to the waiting
+  cost ρ: the price and the rent both fall with wear) and the ask stops where the plan stops. Seed 1 trace: th0 stays
+  1.4-2.4 (was −2.1 to −0.7). Still low building: builders' crew cost a unit ($130k-230k) sits near or above what a new
+  home sells for (seed 5: $155k a unit vs $85k a home), with builder loans at 50-80% and price risk 0.3-0.7. Open.
+- **Founders choose how big to start (kept).** Round 8 sized every startup for its full share of the town's sales; seed 7's
+  farm kit was $465k and its machines would take 703 days to arrive, so it counted on a third of its horizon, and no bank
+  had $295k to lend. Now `entryView` weighs its share, a half, a quarter… (to 1/128) and plans the one that earns most
+  after the wait for machines (`machWait`) and buildings (`buildWait`) and the money tied up meanwhile. The same farm: $113k,
+  150 days. "Startup costs" scales the chosen kit. Its cache (`EV_CACHE`) now also keys on the founder's loan rate, the
+  builders' wait and the trade's pay (a plan from earlier in the day was reused after those moved).
+- **Pay raises to fill a crew (kept).** A business short of hands raised halfway to one more worker's worth whatever its
+  size; a raise goes to its whole crew, so now the most it raises to is where one more hire still pays,
+  (worth + n × rate) ÷ (n + 1). Tried and dropped: also valuing the hire at marginal revenue (its learned elasticity):
+  firms reading inelastic demand never raised at all (rateRaisedWhenShort failed).
+- **Bidding wars (askFallsUntilDeal rewritten as strictly).** Step 7 has always let two buyers bid (the winner pays the
+  runner-up's most), and a seller taking the best offer is its own choice, so the check now allows a sale over the first ask
+  only when two or more bid that day and the price is exactly the runner-up's most (`h.lastBid`); any other sale above the
+  first ask still fails.
+- **Fixtures that assumed removed rules:** startupPaysBuilders and startupCostScales used a repair shop, which needs no
+  building since round 7 (now the first trade that needs one; the kit is compared before it opens, since an open founder is
+  one more seller); handoffKeepsBusiness set pay below what keeps a worker in essentials (now at least 1.1 × that) and gave
+  the founder too little savings for a stake sized by round 8 (they sold 30% to spread risk); startupGetsLoan and the
+  hand-off set the founder's down payment before changing the market that sizes the kit; loneMarkupDrawsEntry gave the
+  founder their money before groceries went to 50× cost (a month of basics then ate it).
+- Not done: the minimum-output rule (task 5).
+- Self-test, browser at 1280×800 (one run, before the pay-raise change was committed? no: after): pass startupPaysBuilders,
+  startupCostScales, handoffKeepsBusiness, saleMovesOwnershipPaysLoan, easyEntryLimitPrices, monopolyDrawsFundedEntrant,
+  askFallsUntilDeal, rateRaisedWhenShort, rateCutOnPlenty, rateNotCutWhenLosing, rivalStopsRaise,
+  barrierStartupsOffAbove15x, barrierFullAbove15x, highProfitDrawsEntry, tasteCloserToWork. Fail (open):
+  rateFillsCrew (the crew filled in 26 days at only 1.2× its first rate; the check wants a raise over 1.5×),
+  barrierUnfundedAbove15x (broke with the kit-size choice, not traced), loneMarkupDrawsEntry (browser picks utilities;
+  the founder's loan was the whole cost, so their own money was gone by the day they opened; in Node it passes).
+
+### Ninth round: results (seeds 1 and 5, 10 years each, round 8 → round 9)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 5.98% → 2.00%; homeless avg 17.2 → 14.8; owners at the end
+22.2% → 20.6%; real GDP/person yr10 $8,697 → $7,183; startups a year 8.0 → 11.5, closures 7.6 → 11.15 (189 of 203 within
+3 years); highest markup 63× → 44×; homes built a year 0.35 → 0.65; homes at year 10 52.5 → 48.5.
