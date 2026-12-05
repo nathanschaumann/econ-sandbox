@@ -4762,12 +4762,32 @@ function tick() {
   // too. Essentials come out of it first.
   const budgets = new Map();
   const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), saving(p) ? Math.min(planOf(p), Math.floor(p.goal.k * afterHousing(p) / 30)) : planOf(p)); budgets.set(p, b); } return b; };
+  // What one more unit of an essential is worth to the household that pays for it (fourteenth round). Essentials were
+  // bought whatever the budget, so a lone farm, utility or clinic saw almost no sales drop when it raised its price and
+  // raised it weekly (seed 1's doctor visits $170 → $4,000 in two years while pay went ×4.4). Now the household weighs a
+  // unit against its other spending and saving: its money for living (its spending plan; with no income coming in, at
+  // least what it can draw today spread over a typical spell without work, S.spell: the out-of-work, whose plan is ~0
+  // while they rebuild their rainy-day fund, live on that fund) is shared over everything it
+  // wants today, each want weighted by how much it matters (IND w: essentials 3, extras 1-2) and by what a unit of it is
+  // worth beside the others (IND price: the town's starting relative values; only a ratio, so it moves with the
+  // household's money, not a price cap). That gives the price at which this good takes its fair share of their money;
+  // the longer they've gone without (want past BUY_AT), the more they'd pay, up to 5× it at the most-wanted (200). Above
+  // that they go without and spend or keep the money instead: the poorer households drop out first, so the seller sees
+  // its sales fall (the curve townDemand already assumes). Paid from cash, then savings, as before.
+  const vals = new Map();
+  const essWorth = (c, hp, g) => {
+    let v = vals.get(hp);
+    if (v == null) { let V = 0; if (hp.wgDay === S.day) for (let k = 0; k < NG; k++) if (IND[k].rate && IND[k].shop !== false) V += IND[k].w * hp.wg[k] * IND[k].price;
+      v = V > 0 ? Math.max(planOf(hp), hp.inc > 0 ? 0 : cashAvail(hp) / (S.spell ?? SPELL0)) * RELIEF / V : Infinity; vals.set(hp, v); }
+    return v * IND[g].w * IND[g].price * c.want[g] / BUY_AT;
+  };
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
   // counts the turned-away if `count`.
   const buy = (c, pc, g, any, count) => {
     let f = null;
+    const wv = isEss(g) ? essWorth(c, pc, g) : Infinity;             // an essential: only at a price it's worth to them
     for (const x of byInd[g]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
-    if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && ((any && anyOk(g, x)) || cents(x.price) <= budgetOf(pc)));
+    if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && cents(x.price) <= wv && ((any && anyOk(g, x)) || cents(x.price) <= budgetOf(pc)));
       // Turned away: only shoppers who could have bought it (extras must fit the budget); for pricing, each counts as 1/k of a
       // lost sale at each of the k businesses they could have paid. A shopper turned away again before their want has grown
       // by another unit's worth (RELIEF) since they were last counted is asking for the same unit, not a new one: a sick
@@ -4776,6 +4796,7 @@ function tick() {
       for (const x of could) { x.short++; if (fresh) x.lost += 1 / could.length; }
       if (could.length && fresh) ms[g] = c.want[g]; } return false; }
     const p = cents(f.price);
+    if (p > wv) return false;
     if (c !== pc && !isMinor(c) && canPay(c, p)) pc = c;              // a grown-up living with family spends their own money first
     const budget = budgetOf(pc);
     if (!(any && anyOk(g, f)) && p > budget) return false;
