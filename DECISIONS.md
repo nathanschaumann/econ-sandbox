@@ -2266,3 +2266,54 @@ payrolls a year 130 / 134 → 52 / 103; real GDP/person yr10 $12,685 / $15,238 �
 years 75% / 76% → 68% (43 of 63) / 74% (82 of 111); highest markup 46× / 34× → 35× / 28× (farm, both). One earlier run of
 an intermediate file read 303 / 214 days over 20% and could not be reproduced (the same file run again gave 2 / 0); the
 numbers above are from the committed code.
+
+## Twenty-third round (2026-12-05): same seed same run, builders' crews and designs, tenants' renewals, building-free kits
+Measured with Node traces (one town, at most 10 years per run, seeds 1 and 5) and targeted self-checks in the browser at
+1280×800.
+- **Determinism: no source found.** Seed 1 for 3 years run twice gave byte-identical output; seeds 1, 5, 1, then 2 and 1
+  again in one process gave identical state checksums (nothing carries across `newSim`); the round-22 code run again gave
+  exactly round 22's table; the browser's `deterministic` check passes. The day caches are keyed by the state and the day,
+  `S.day` moves first in `tick`, and sim.js uses no Math.random or Date. Round 22's one 303 / 214-day reading was most
+  likely a run that loaded sim.js mid-edit (run-seed.js reads the file when it starts).
+- **Builders size their crew on the workers they can draw (kept: `drawRates`, `rateAt` in `buildPlans`).** Round 22's
+  rateFillsCrew builder wanted 41-122 workers in a town of 57 with nobody out of work: its plan added a worker while their
+  work was worth their pay at its own rate, as if the whole town would come at it. Now each worker beyond its staff is
+  drawn at the rate that brings them within the plan's span (someone out of work at their asking share of the going rate;
+  someone employed at their pay × (1 + loyalty) × (1 + the raise that gives even odds of switching within half the span),
+  per unit of what they would make there), and that rate is paid to the whole crew: the next worker is added while their
+  work is worth more than the crew's pay rises by. rateFillsCrew passes on this (browser: wanted 18, filled on day 9,
+  rate raised 5.9×).
+- **A builder that can't finance its best design builds the best one it can (kept: `fits` in `buildPlans`).** Traced
+  (seed 1, day 210): a 13-unit spec building half under way gave way to an 81-unit design no bank would fund, the plan fell
+  to nothing, its crew of 25 stood idle and a short payday let 11 go in one day (that week the town went to 35% out of
+  work). Now it falls back to the best design its own money covers.
+- **Tenants choose on rent day (kept: `tenantMoves`, `tenantMoveDay`).** Traced (seed 1): startup rents rose 3-30× in a
+  year at renewals (a textile maker $218 → $7,719 a month on $800-2,600 of sales; a maker $3,967 → $34,155) until they
+  were evicted. Before paying the month at the renewed rent, a tenant compares it with any empty building whose first month
+  it can pay, and with buying a free lot outright, counting the sales a smaller (or no) building would lose it (output ∝
+  buildings^aB; a trade that uses no buildings loses nothing). It moves first thing the next day (so a day's output is made
+  with the space it had all day). Seed 1: 27 moves in two years.
+- **A kit with no buildings waits for no builder (kept, `spaceOptions` and `entryView`).** A founder buying a bare lot for
+  a trade that needs no buildings counted the builders' whole order book as its wait. The founder's forecast already counts
+  a lease's rent over its horizon (`needAt`); unchanged.
+- **Founders leaving (traced, seed 1, 84 closed within 3 years: 55 when the founder took a job, 23 emptied, 6 for want of
+  premises).** Their forecasts were 3-5× what they sold: a day-90 farm planned 30 units a day on 15 workers in a town of 57
+  with nobody out of work, hired 1-3 and sold 3-7; four farms opened within two weeks, each counting the others' shares.
+  The founder leaving such a business for a job is the right choice; the entry forecast is the wrong one. Tried and
+  dropped: the founder's plan paying the rate that draws each worker (`drawRates`, as builders): loneMarkupDrawsEntry and
+  emptyTradeDrawsFounder failed (no founder came where entry paid) and seed 1 had a 155-day spell. Open.
+- **Minimum-output rule: unchanged** (not retried: spells still come from other causes).
+- **Self-checks, browser 1280×800, targeted:** pass the sections of rateFillsCrew, day0CapitalAtTarget (investPaysBuilders,
+  machinesFromManufacturers, buildingsDelivered, productionUsesCapital, capitalLongRun, startupBecomesCapital), loneMarkup,
+  emptyTradeView, deterministic. **Fail (passed on round 22): payrollShortLaysOff, rivalStopsRaise, loneMarkupDrawsEntry, richOwnerRebuilds**
+  (from the sections of payrollShort, loneInelastic, loneMarkup, noLandEstimate; not traced for want of budget; loneMarkupDrawsEntry
+  passed with the tenant moves made the same day and fails with them made the next morning). Open: trace these first.
+- No fixture rewritten.
+
+### Twenty-third round: results (seeds 1 and 5, 10 years each, round 22 → round 23)
+Money bad days 0 → 0; out of work 3.35% / 0.41% → 1.24% / 2.23%; longest run over 20% out of work 2 / 0 → 0 / 42 days;
+missed payrolls a year 52 / 103 → 174 / 212 (seed 1, five years: one-worker builders 112 → 399 short paydays, utilities 177 →
+387, transit 258 → 469; not traced further); real GDP/person yr10 $16,194 / $17,639 → $9,880 / $12,087; startups closed within
+3 years 68% / 74% → 65% (56 of 86) / 68% (72 of 106); highest markup 35× / 28× → 38× / 24× (farm, both). Intermediate
+versions of this round on the same two seeds read 3-11% out of work with 42-800-day spells; the round does not yet show that
+it helps the town as a whole, and the lower GDP and the doubled missed payrolls are open.
