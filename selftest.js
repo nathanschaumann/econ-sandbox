@@ -1632,7 +1632,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     params.disasters = 1;
     const oo = liveHouses().filter(h => h.ownerC >= 0 && h.occ === h.ownerC), wealth = c => c.cash + c.dep - owes(c);
     const liq = c => c.cash + c.dep - owes(c) - loanOf(c);   // (finWorth would also move with their shares in the builder that paid)
-    { const h = oo.slice().sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], fw0 = liq(c);
+    // (Twenty-seventh round, fixture: the poorest owner-occupier with no pay coming in, who can neither pay for a rebuild nor
+    // borrow for one. On round 26's path the poorest was a 23-year-old who had founded a business on day 1 with his savings
+    // (the founder's-full-day forecast): his pay record carried a rebuild loan, rebuilding was worth $239k against a lot bid of
+    // $11k, so he rebuilt, as he should; the check is about the owner who can't.)
+    { const h = (oo.filter(x => S.cit[x.ownerC].job < 0).length ? oo.filter(x => S.cit[x.ownerC].job < 0) : oo).sort((a, b) => wealth(S.cit[a.ownerC]) - wealth(S.cit[b.ownerC]))[0], c = S.cit[h.ownerC], fw0 = liq(c);
       disFire(h); const L = S.lots[h.lot];
       S.mkt.price = Math.max(S.mkt.price, Math.round(3 * S.bcu * (1 + buildK()) / (1 - S.mkt.risk))); lotValues();   // fixture: homes selling well above cost, so builders bid for lots
       const land0 = Math.round(lotBid(h.lot));
