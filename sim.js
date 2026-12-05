@@ -4056,6 +4056,7 @@ const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
    how many times the plan covers what a person's tastes cost at today's prices (between 0.5 and RICH_CAP). */
 const LIFE_LEFT = (() => { const a = []; for (let age = 0; age <= 120; age++) { let s = 1, e = 0; for (let x = age; x < 140; x++) { const q = 1 - Math.exp(-(MORT_M + MORT_A * Math.exp(MORT_B * (x + 0.5)))); e += s * (1 - q / 2); s *= 1 - q; } a.push(e); } return a; })();
 const lifeLeft = age => Math.max(1, LIFE_LEFT[Math.max(0, Math.min(120, Math.floor(age)))]);
+const PLAN_HABIT = 90;   // days: the average of a payer's spending plan their essentials are budgeted from (fourteenth round)
 const SPELL0 = 60, SEP0 = 0.001, U0 = 0.05, MEMORY_DAYS = 3 * 365, MEMORY_HIRES = 200;
 // Someone out of work hired (weekly pay wk): the town's record of how long spells last (~MEMORY_HIRES hires) and what they are hired at lately (~50).
 function rehired(c, wk) { S.spell = (S.spell ?? SPELL0) + (c.run - (S.spell ?? SPELL0)) / MEMORY_HIRES; if (wk > 0) S.rehireWk = S.rehireWk == null ? wk : S.rehireWk + (wk - S.rehireWk) / 50; }
@@ -4704,7 +4705,7 @@ function tick() {
   // tech level), so the extra output is bought rather than leaving workers idle. Repairs and homes are tied to the homes.
   const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
   // Each payer's spending plan for today (see spendPlan), and the town's job-loss record it uses.
-  const plans = new Map(), richs = new Map(), planOf = p => { let v = plans.get(p); if (v == null) { v = spendPlan(p, essDay); plans.set(p, v); p.planD = v; p.planDay = S.day; } return v; };   // (kept on the payer for today's home choices: homeTaste)
+  const plans = new Map(), richs = new Map(), planOf = p => { let v = plans.get(p); if (v == null) { v = spendPlan(p, essDay); plans.set(p, v); p.planD = v; p.planDay = S.day; p.planE = p.planE == null ? v : p.planE + (v - p.planE) / PLAN_HABIT; } return v; };   // (kept on the payer for today's home choices: homeTaste)
   let wf = 0, idle = 0, lost = 0;
     for (const c of S.live) {
     if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; c.run = 0; wf++; }
@@ -4772,7 +4773,10 @@ function tick() {
   // What one more unit of an essential is worth to the household that pays for it (fourteenth round). Essentials were
   // bought whatever the budget, so a lone farm, utility or clinic saw almost no sales drop when it raised its price and
   // raised it weekly (seed 1's doctor visits $170 → $4,000 in two years while pay went ×4.4). Now the household weighs a
-  // unit against its other spending and saving: its money for living (its spending plan; with no income coming in, at
+  // unit against its other spending and saving: its money for living (its usual spending plan, a ~3-month average
+  // (PLAN_HABIT): households budget essentials from what they usually have, not today's plan, which swings with every
+  // job loss and rainy-day top-up; on today's plan seed 5's plans fell 70% in four months, groceries with them, and
+  // the lost sales laid off 47% of the town; with no income coming in, at
   // least what it can draw today spread over a typical spell without work, S.spell: the out-of-work, whose plan is ~0
   // while they rebuild their rainy-day fund, live on that fund) is shared over everything it
   // wants today, each want weighted by how much it matters (IND w: essentials 3, extras 1-2) and by what a unit of it is
@@ -4785,7 +4789,7 @@ function tick() {
   const essWorth = (c, hp, g) => {
     let v = vals.get(hp);
     if (v == null) { let V = 0; if (hp.wgDay === S.day) for (let k = 0; k < NG; k++) if (IND[k].rate && IND[k].shop !== false) V += IND[k].w * hp.wg[k] * IND[k].price;
-      v = V > 0 ? Math.max(planOf(hp), hp.inc > 0 ? 0 : cashAvail(hp) / (S.spell ?? SPELL0)) * RELIEF / V : Infinity; vals.set(hp, v); }
+      planOf(hp); v = V > 0 ? Math.max(hp.planE, hp.inc > 0 ? 0 : cashAvail(hp) / (S.spell ?? SPELL0)) * RELIEF / V : Infinity; vals.set(hp, v); }
     return v * IND[g].w * IND[g].price * c.want[g] / BUY_AT;
   };
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
@@ -4917,7 +4921,12 @@ function tick() {
         // payday (its ~30-day average) less its loan payments and rent, whichever is more. A payday that comes short while its
         // sales carry its crew is a timing gap, not too many workers. (It cut to what it had in the till that day: seed 5's
         // spells over 20% out of work were 30-35 such layoffs on single paydays.) Builders' sales are lumpy: what they have.
-        const carry = f.g === B ? avail : Math.max(avail, Math.round(f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30));
+        // (Fourteenth round) ... and no more than what actually came into its till over the last pay period after every other
+        // cost (its money now less what it had left after the last payday): the sales average lags a business whose sales
+        // are falling and leaves out what else the till pays (seed 1, years 1-3: 82 runs of 2-12 short paydays in a row; a
+        // school whose 30-day sales read $9.4k a payday against $8k of wages had $7.4k in the till, then $4k, then $0.8k).
+        const revB = Math.round(f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30), flow = f.cashAfter != null ? liq0 - f.cashAfter : revB;
+        const carry = f.g === B ? avail : Math.max(avail, Math.min(revB, flow));
         let cost = due;
         for (const c of keep) { if (cost <= carry || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
       }
