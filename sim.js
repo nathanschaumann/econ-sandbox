@@ -987,7 +987,12 @@ function priceWeek(f, staff) {
   const target = (q, pr, ex = extra) => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock + ex(pr)) / RD_DAYS : busy(q, pr));
   // 2. Marginal cost, with stock on hand counted as cheap. A service down to its last worker who makes more than it sells
   //    can't shed that capacity: it counts only the share it sells.
-  const mc0 = margCost(f); let mc = mc0;
+  //    (Twenty-first round) A business waiting for buildings or machines it has paid for (a startup on the minimum-output
+  //    rule, K_FLOOR) costs a unit on the kit it will have once they come, not on the few it has: priced on today's, seed 1's
+  //    startups (round 19 code) raised their prices 1.3-2.8× in their first months, above the incumbents they opened under,
+  //    and sold about half what they planned. What it makes meanwhile it sells at the price it means to keep.
+  const kxN = f.kxs || f.kx || 1, kxP = f.mBud > 0 || f.onB > 0 ? capMult({ g: f.g, kb: f.kb + f.onB, km: f.km + f.mBud / Math.max(1, kPrices().m) }, staff.reduce((a, c) => a + eff(c, f.g), 0) || 1) : 0;
+  const mc0 = kxP > kxN ? margCost(f) * kxN / kxP : margCost(f); let mc = mc0;
   if (goods) { const x = Math.max(0, f.stock - STOCK_NORM * qc) / Math.max(qc, 0.01); mc *= Math.pow(1 - IND[f.g].spoil, x); }
   else if (staff.length === 1 && f.made > qc && f.made > 0) mc *= qc / f.made;
   // 3. Price for the most profit, within a step of last week's choice.
@@ -3717,6 +3722,32 @@ function ownersEarnY(f) {
   const nR = f.flowN || 0, kP = 365 / params.payday, ev = f.ev0 != null ? f.ev0 * suTrack(f.g) * params.payday / 30 : null;
   return (ev != null ? (nR * (f.flowM || 0) + kP * ev) / (nR + kP) : f.flowM || 0) * kP;
 }
+/* (Twenty-first round) A payday it can't cover: its owners' choice. The wages are owed for work already done; what the
+   coming months hold is what its weekly plan expects to sell (its crew is sized to that each week, see priceWeek), so a
+   short payday says its cash ran low, not that the crew is wrong. Its owners put in what it lacks from their own money (each
+   their share, then any of them with more to spare; at the share price, for new shares) when carrying on is worth more to
+   them than closing: what it earns them a year as they judge it (ownersEarnY: their record, and a young one's forecast as
+   the town's startups have done) at their required yield, against its capital sold (RESALE). Otherwise it comes short and
+   cuts its crew to what it can pay, as before. Each owner puts in only what they could invest (investable: above their
+   rainy-day money and a down payment they're saving for). Seed 2 (5 years), days 798-826: a farm whose sales a payday
+   ($7,824) were above its payroll ($5,032) came short with $4,596 on hand and let 4 of 9 go, then 4 of 7 two weeks later;
+   with two other businesses' short paydays the same day, the town went from 12% to 24% out of work and stayed over 20% for
+   193 days (weekly layoffs as spending fell). A maker short on a payday let 11 of 12 go (seed 7, round 20). */
+function ownersBridge(f, gap, essDay) {
+  if (!(gap > 0) || !f.owners.length || !(ownersEarnY(f) / reqYield() > RESALE * capVal(f))) return 0;
+  const p = Math.max(1, Math.round(f.sp)), sh0 = f.shares, os = f.owners.slice(), spare = new Map();
+  for (const o of os) { const c = S.cit[o.ci]; spare.set(o, c.trust || c.dead ? 0 : Math.max(0, Math.floor(investable(c, essDay)))); }
+  let got = 0;
+  for (let pass = 0; pass < 2 && got < gap; pass++) for (const o of os) {
+    if (got >= gap) break;
+    const c = S.cit[o.ci], x = Math.min(pass === 0 ? Math.ceil(gap * o.shares / sh0) : gap - got, gap - got, spare.get(o));
+    if (!(x > 0) || !payOut(c, x)) continue;
+    spare.set(o, spare.get(o) - x); f.cash += x; got += x;
+    moveShares(f, -1, o.ci, Math.max(1, Math.round(x / p)));
+  }
+  if (got > 0) { S.bridges = (S.bridges || 0) + 1; S.bridged = (S.bridged || 0) + got; }
+  return got;
+}
 function flowSeen(f, free, wages) {
   if (f.freeAfter == null) { f.flowN = 0; f.flowM = 0; f.flowV = (wages / 2) ** 2; f.freeAfter = free; return; }   // before any record: a guess of half a payroll either way
   const x = free - f.freeAfter, w = Math.max(FLOW_W, 1 / (++f.flowN + 1));
@@ -5118,9 +5149,17 @@ function tick() {
       // on hand: seed 1, day 336, a farm short with $48,920 of its own in the bank.
       // (Everything else it pays in cash, as before: its till, then its savings as far as its bank's vault can pay.)
       const liq = () => f.g === BANK ? f.cash : fLiq(f), pay = x => { if (f.g === BANK) f.cash -= x; else fPay(f, x); };
-      const liqW = () => f.g === BANK ? f.cash : Math.max(0, f.cash) + Math.max(0, f.dep);
+      // (Twenty-first round) A bank pays from its cash, then from its owners' equity above what it chooses to hold (bankEqNeed:
+      // the legal minimum on its loans plus its buffer against losses), by transfer into the worker's account (its vault pays
+      // their bank, or owes it overnight). A cent of payroll short costs more (MISS_COST) than a cent of equity earns, so
+      // equity it doesn't need pays wages before any is missed. Its income is interest (paid into its cash monthly) and a new
+      // bank's money is all equity: seed 5 (round 20, 5 years), banks opened on days 368-369 with $33k of equity, no loans
+      // yet and $0-6 of cash, paid their one worker 0-19% of their pay for months: 88 of the town's 361 short paydays.
+      const eqFree = f.g === BANK ? Math.max(0, Math.floor(f.eq - bankEqNeed(f, bookOf(f)).need)) : 0;
+      const liqW = () => f.g === BANK ? Math.max(0, f.cash) + eqFree : Math.max(0, f.cash) + Math.max(0, f.dep);
+      let eqUsed = 0;
       const payC = (c, amt) => {                                        // returns the part paid in cash
-        if (f.g === BANK) { f.cash -= amt; return amt; }
+        if (f.g === BANK) { const t = Math.min(Math.max(0, f.cash), amt), x = Math.min(amt - t, eqFree - eqUsed); f.cash -= amt - x; if (x > 0) { f.eq -= x; eqUsed += x; c.dep += x; ibPay(f, S.firms[c.bk], x); } return amt - x; }
         const t = Math.min(Math.max(0, f.cash), amt); f.cash -= t;
         if (amt > t) { f.dep -= amt - t; c.dep += amt - t; ibPay(fBank(f), S.firms[c.bk], amt - t); }
         return t;
@@ -5135,14 +5174,32 @@ function tick() {
       if (f.g === B && f.pre > 0) avail = Math.max(0, Math.min(liq0, avail + Math.min(f.pre, Math.ceil(due * (f.ordFrac ?? 1)))));
       // Its homes for sale's share of the payroll that its own money doesn't cover: drawn on its construction loans.
       if (f.g === B && avail < due) avail += conDraw(f, Math.min(due - avail, Math.ceil(due * (1 - (f.ordFrac ?? 1)))));
-      if (avail < due) avail += wageLoan(f, due - avail);
+      // (Twenty-first round) What it can't cover, its owners put in from their own money when carrying on is worth more to
+      // them than closing (the same choice as below), so a payday that comes short is a gap they bridge, not a reason to
+      // let the crew go (see ownersBridge).
+      // (Twenty-first round) A founder working alone in their own business is its owner-operator: what it pays them is a
+      // draw on what it has, not a wage owed (their pay and its profit are the same pocket), so what it can't pay them is
+      // no missed payroll: no layoff, no bridge from their own savings to pay themselves. Whether it is worth running is
+      // their own choice in the job market (mineOf: what they draw here and their stake, against the best job offered).
+      // Seed 1 (this round, years 8-10): one-person repairers and clinics paying their founder the trade's rate ($1,700-2,400
+      // a week) on $1,000-3,500 of sales a fortnight came short every payday, their owners closed them (letting the founder
+      // go) and they took the founder back the same day: 190-210 such short paydays a year.
+      const solo = staff.length === 1 && staff[0].id === f.founder && f.g !== BANK && f.g !== B && !!holdOf(staff[0], f);
+      // An owner-operator draws what is left after the business's bills for the coming payday period (its rent and company
+      // loan payments): drawing everything, solo startups fell behind on their rent and were evicted (seed 1, this round:
+      // 7 of 25 startups that closed within three years closed with no premises).
+      if (solo) avail = Math.max(0, Math.min(avail, liq0 - f.pre - Math.round((bizRentOf(f) + coPayOf(f)) * P.payday / 30)));
+      else if (avail < due) avail += wageLoan(f, due - avail);
+      const bridge = avail < due && !solo && f.g !== BANK && !(f.g === B && f.pre > 0) ? ownersBridge(f, due - avail, essDay) : 0;
+      avail += bridge;
       const k = avail >= due ? 1 : avail / due;
       let wages = 0;
       staff.forEach((c, i) => { const amt = k < 1 ? Math.floor(owed[i] * k) : owed[i]; const t = payC(c, amt); payWorker(f, c, amt, c.accH, avgWk, essDay, t); c.acc = k < 1 ? 0 : c.acc - owed[i]; c.accH = 0; wages += amt; });
       if (f.ev0 != null && !f.suDone) f.suW = (f.suW || 0) + wages;     // for the startup track record
       if (wages > freeB && f.mBud > 0) { mCancel(f, wages - freeB); f.mDaily = Math.ceil(f.mBud / params.payday); }   // (what wages took from the machine budget)
-      f.payShort = k < 1; f.payK = k; if (k < 1) { f.losing = true; S.payShorts = (S.payShorts || 0) + 1; f.unpaid = (f.unpaid || 0) + due - wages; }
-      if (k < 1) {                                                     // couldn't make payroll: let people go until it fits what it could pay
+      f.payShort = k < 1; f.payK = k; if (k < 1 && !solo) { f.losing = true; S.payShorts = (S.payShorts || 0) + 1; f.unpaid = (f.unpaid || 0) + due - wages; }
+      if (k < 1 && solo) S.soloDraws = (S.soloDraws || 0) + 1;
+      if (k < 1 && !solo) {                                                     // couldn't make payroll: let people go until it fits what it could pay
         const keep = staff.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
         // (Thirteenth round) ... until it fits what it can pay by the next payday: what it has now or what its sales bring in a
         // payday (its ~30-day average) less its loan payments and rent, whichever is more. A payday that comes short while its
@@ -5186,7 +5243,7 @@ function tick() {
       // required yield (prepayLoans), and pays out what's left.
       f.fund = Math.max(0, Math.min(f.fund - Math.ceil(f.fund / FUND_PAYDAYS), liq() - f.pre - f.mBud));
       const free = liq() - f.fund - f.pre - f.mBud;
-      flowSeen(f, free, wages); { const fo = S.cit[f.founder - 1]; f.fdisc = fo && fo.job === f.id ? fo.disc : 1; }   // (the founder's pay it was earned after: keepRaise)
+      flowSeen(f, free - bridge, wages);   // (the owners' money put in is not what it earned) { const fo = S.cit[f.founder - 1]; f.fdisc = fo && fo.job === f.id ? fo.disc : 1; }   // (the founder's pay it was earned after: keepRaise)
       const div = Math.floor(Math.max(0, free - keepCash(f, wages) - bizRentOf(f) - (f.g === B ? conOwed(f) : 0)));   // (a builder's construction loans: not paid out while owed)
       const bk = f.g === BANK ? bankKeep(f, div) : 0;                  // a bank keeps the equity it chooses (bankEqNeed)
       const inv = invest(f, div - bk) + bk;                            // capital comes out of profit (retained earnings)
