@@ -1050,7 +1050,7 @@ function priceWeek(f, staff) {
   //    crew; its output keeps (stock absorbs the weeks in between, and stock above its norm prices lower). Its price still
   //    answers to this month's orders (qM): only the crew is planned on the wave.
   const qMs = p => Mf ? Mf.share * Mf.DL(p) : 0;
-  const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / REV_Y_DAYS : 0;
+  const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / params.payday : 0;
   const q1c = Mf ? q1 * (qAt(pc) + qMs(pc)) / Math.max(1e-9, qAll(pc)) : q1, exC = Mf ? extraC : extra;
   f.yT = cut && p * 100 > mc ? target(q1c + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0), pc, exC) : target(q1c, pc, exC);
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it

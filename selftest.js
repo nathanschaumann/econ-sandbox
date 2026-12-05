@@ -1454,7 +1454,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // Investing from cash: a business short of capital orders buildings (the builder is paid now) and budgets machines,
     // bought from manufacturers' stock: money moves from it to them and is conserved.
     // Fixture: builders can be booked up for months after the simple start; wait for a day they can take an order.
-    { for (let d = 0; d < 1500 && !isFinite(buildWait()); d++) tick();
+    // (Twentieth round: and deliver it within a season: on this path the first day they could take one, day 62, an order
+    // waited 734 days behind the queue and the farm closed on day 321 before any came.)
+    { for (let d = 0; d < 1500 && !(buildWait() < 90); d++) tick();
       const f = openFirms().filter(x => ![B, MFG, BANK].includes(x.g) && x.onB === 0 && x.mBud === 0 && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0];
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u = 0; syncKb(f); f.km = 0;   // far short of its target, whatever prices have done since day 0 (one that owns its lot: it builds there)
       const bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash, kb0 = f.kb, inv0 = S.invDay;
@@ -1476,7 +1478,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // (a business with no capital loans yet; it may owe a wage loan from the pay premium, which stays as it was)
     // (Banks lend only to a business at least a year old: on a fast town the deliveries above can end well before that.)
     while (S.day < 366) tick();
-    { const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.founded === 0 && !x.cls.some(id => !S.cl[id].wage) && tenure(x) === "Owned").sort((a, b) => b.revY - a.revY)[0] || openFirms().filter(x => ![B, BANK].includes(x.g) && tenure(x) === "Owned").sort((a, b) => a.founded - b.founded)[0], wage0 = coLoanOf(f);
+    // (Twentieth round: one whose own building stays a building after the 20% cut below (BIZ_EMPTY_U), so that closing it
+    // leaves one a new business can lease; on this path the top earner was a school on 0.03 of a unit, 0.023 after the cut.)
+    const bldg = x => S.lots.some(L => L.biz && L.biz.of === x.id && L.biz.occ === x.id && L.biz.u * 0.8 >= BIZ_EMPTY_U);
+    { const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.founded === 0 && !x.cls.some(id => !S.cl[id].wage) && tenure(x) === "Owned" && bldg(x)).sort((a, b) => b.revY - a.revY)[0] || openFirms().filter(x => ![B, BANK].includes(x.g) && tenure(x) === "Owned" && bldg(x)).sort((a, b) => a.founded - b.founded)[0], wage0 = coLoanOf(f);
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u *= 0.8; syncKb(f); f.km *= 0.8; const n0 = S.cl.length, v0 = vaultTotal(), bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash;
       const rev = f.revY * 365, tc = capWant(f, reqYield(), rev, buildWait()).reduce((a, b) => a + b, 0) * kAdj(), wl = capWant(f, bizRate(f.g) / 100, rev, buildWait());   // as invest() does: the builders' wait lowers what buildings are worth
       const amt = Math.round(Math.min((wl[0] + wl[1]) * kAdj(), tc));

@@ -2083,3 +2083,65 @@ Money bad days 0 → 0; collapses 0 → 0; unemployment 2.27% → 2.95% (seed 1 
 177 → 190); real GDP/person yr10 $14,759 → $14,045 (seed 1 $15,308 → $10,919, seed 5 $14,209 → $17,171); startups closed
 within 3 years 79% → 80%; highest markup 42× → 34× (transit, seed 1). quick.sh (4 seeds × 5 years): unemployment 3.85% →
 3.51%, collapses 1 → 0, worst day 47% → 37%, longest runs over 20% 120 / 4 / 266 / 7 → 14 / 62 / 69 / 121 days.
+
+## Twentieth round (2026-12-05): the machine maker's crew, startups' forecasts, missed payrolls
+Measured with Node traces (one town, at most 10 years per run), 5-year runs of seeds 2-8 (quick.sh's size) and targeted
+self-checks in the browser at 1280×800.
+- **The maker's crew follows the half-year of orders (kept: `S.mOrdUL`, `machDemand(f).DL`, `qMs`/`extraC` in
+  `priceWeek`).** Traced on seed 5 (round 19 code): orders ran 2 → 42 → 4 units a day over days 819-1071 (the town's
+  businesses close their capital gaps over half a year, `kAdj`). The maker planned its crew on the ~30-day order average
+  and on clearing every waiting order fast: it hired 2 → 12 while nobody in town was out of work (so it never caught up:
+  300-970 units waiting), then let 10 go in four weeks when the wave passed (days 1008-1036), a tenth of the town's
+  workforce; the town went over 20% out of work two weeks later. Now its crew is planned on the same orders averaged over
+  REV_Y_DAYS (the buyers' own pace) plus the orders already waiting (delivered over a payday, as before); its price still
+  answers to this month's orders. Its output keeps, so stock carries the weeks between. There is no hiring or firing cost
+  in the sim (pay scales with productivity, so a novice costs the same per unit); the case for the longer view is that a
+  month of orders is a poor forecast of the next months', not a cost of changing the crew.
+  - Tried first: waiting orders delivered over the half-year too. Machine waits rose (seed 1: 18 → 33 days of the makers'
+    sales) and a startup's machine budget waited long enough for its wages to take part of it (startupBecomesCapital
+    failed); dropped.
+  - Round 19's own-cost machines (not retried): with the crew on the month's orders, more machines per worker meant each
+    month's swing in orders moved the planned output further above or below what the crew made, so it hired and fired
+    harder. Retrying it on the half-year plan is open.
+  - Not robust everywhere: seed 7 (5 years) on an earlier variant fell into a 356-day spell that began with the maker
+    coming short on a payday with 12 workers and letting 11 go at once (a missed payroll, not its weekly plan); on the
+    kept code seed 7 runs 39 days over 20%, seed 2 193 days (not traced).
+- **Startups (traced seed 1, 71 startups, 41 closed, round 19 code): every closure was its founder leaving for a job.**
+  Measured against the plan: the units they sold were ~0.5 of what they planned (median, closed ones; ~1.0 for the
+  survivors); entrants into trades priced well above their cost (going price ÷ the newcomer's cost 2-5×) saw the price fall
+  to 0.4-0.6 of it once they opened (the cheaper incumbent answered), and many others raised their own price 1.3-2.8× in
+  their first months (priced on their cost while waiting for machines, on the minimum-output rule). The town's record of
+  startups (`suTrack`) shows the gap: earned ÷ expected ~0.44 raw, 0.53-0.60 after its prior of ten startups that did as
+  expected. Not fixed this round; three changes were tried and dropped:
+  - *The founder's forecast weighed by its precision* (`ownersEarnY`: as many paydays of record as the forecast is precise,
+    from the spread of finished startups' earnings around their forecasts): the spread is wide in money, so the forecast
+    counted ~1 payday instead of 26, and owners judged young businesses on their first paydays (machines bought, nothing
+    made yet). 5-year runs: seed 3 372 days over 20% (was 2), seed 1 105, seed 4 116. The early record needs its ramp-up
+    accounted for before it can replace the forecast.
+  - *The founder's first-year stake on that same weighed record* (not their forecast alone): with it, seed 1 ran 171 days.
+  - *A startup's first crew sized to its planned output* (not to one day's turned-away shoppers; a repair startup planned
+    1.3 jobs a day and hired 8 in its first month): seeds 2 and 3 117 / 116 days over 20%, startups fell to 7-10 a year,
+    markups 66-72×.
+- **Missed payrolls (traced seed 5, 5 years, 361 short paydays):** banks 88 (three opened on days 368-369, each paying its
+  one worker 0-3% of their pay for months: a bank pays wages from its cash, and a new bank's money is all equity in its
+  vault), repairers 60, builders 59 (one with no orders, 39 short paydays), transit 55 (solo founders paying the trade's
+  rate on sales under it). Tried and dropped: a bank paying a short payroll from equity above the legal minimum (seed 5,
+  10 years: 303 days over 20%; seed 1: 130); and a maker counting its stock that waiting orders will take as next payday's
+  sales (no effect on the traced case). Open.
+- **Minimum-output rule: not retried** (long spells remain in some towns).
+- **Fixtures rewritten (paths, not checks):** buildingsDelivered waits for a day the builders' order book is under 90 days
+  (the first day it was finite, day 62, an order waited 734 days and the farm closed on day 321 before any came);
+  closingEmptiesProperty picks a business whose own building is still a building (BIZ_EMPTY_U) after its 20% cut (the top
+  earner was a school on 0.03 of a unit).
+- **Self-checks, browser 1280×800, targeted:** ALL PASS (168 checks) in the sections of machinesFromManufacturers,
+  profitLayoffs, stockSellDown, rivalStopsRaise, payrollShortLaysOff, deterministic, day0MoneyConserved, rateFillsCrew,
+  monopolyEntry, emptyTradeView, loneMarkup, easyEntryLimitPrices, noEntryBelowEntryPrice, highProfitDrawsEntry,
+  moneyConserved, priceRun, bizSale.
+
+### Twentieth round: results (seeds 1 and 5, 10 years each, round 19 → round 20)
+Money bad days 0 → 0; unemployment 2.98% / 2.92% → 1.11% / 1.49%; longest run over 20% out of work 85 / 37 → 0 / 7 days;
+missed payrolls a year 164 / 190 → 142 / 189; real GDP/person yr10 $10,919 / $17,171 → $14,838 / $13,943; startups closed
+within 3 years 80% → 70% / 79%; highest markup 34× → 43× (transit, seed 1). 5-year runs, longest over 20% (round 19 →
+round 20): seed 2 62 → 193, seed 3 69 → 1, seed 4 121 → 40, seed 6 20 → 1, seed 7 46 → 39, seed 8 26 → 91 (round 19's
+seeds 2-4 from its quick.sh line). Paths move a lot with any change; the two traced seeds are the evidence for the maker's
+change, the wider runs say it is no worse on balance.
