@@ -1828,8 +1828,15 @@ function banksDay() {
 // that level. The money comes out of their savings (through the banks if theirs is another) and becomes
 // equity in its vault, so all money still adds up. Without it a bank whose losses took its equity to zero could never
 // lend again (its income, and so its retained equity, come only from lending).
+// Fourteenth round: the level also counts the loans it turned away this month for want of equity, as far as its vault could
+// fund them (spare above the reserve), while equity earns more than its owners require (e.all). It counted only the loans
+// already on its books, so a bank at the 8% minimum never raised: seed 1's two banks sat at ~$10k each (BANK_EQ0's day-0
+// stake) for a year, turning $17M-38M of asks a month away (a $200k farm loan among them) while their equity earned 11-37%
+// a year against the owners' 7-10%, and their rates climbed 9% → 37% on the scarce equity alone.
 function bankRaise(b, books, essDay) {
-  const k = books.get(b.id), target = Math.max(bankEqNeed(b, k).need, BANK_EQ0 * S.total / 2);
+  const k = books.get(b.id), e = bankEqNeed(b, k), spare = Math.max(0, b.res - RESERVE * k.D);
+  const more = e.all && b.ratM > 0 ? Math.min(b.ratM, spare) : 0;
+  const target = Math.max(e.need * (k.L + more) / Math.max(1, k.L), CAP_REQ * (k.L + more), BANK_EQ0 * S.total / 2);
   if (b.eq >= target || b.rate <= fundCost(b)) return 0;
   const p = Math.max(1, Math.floor((b.eq + b.cash) / b.shares));
   let need = target - b.eq, raised = 0;
