@@ -4703,6 +4703,13 @@ function tick() {
   const gIdx = IND.map((_, g) => g);
   const byInd = IND.map((_, g) => openFirms(g).filter(f => !(f.darkUntil > S.day)));   // a business closed for repairs sells nothing
   const isEss = g => IND[g].kind === "Essential";
+  // The going price of each good: the cheapest seller that is making it or has it in stock (twelfth round). An essential is
+  // bought whatever the day's budget only at that price: paying a dearer seller while the going price's seller is sold out
+  // for the day is a choice like any extra, made within the budget (or wait for tomorrow's stock). Seed 5, days 1700-2300:
+  // a utility at $7k-45k a unit beside a rival at $0.4-8 sold to everyone the rival turned away, from their savings; the
+  // town's households went from $2.1M to $23k and the business held it.
+  const going = byInd.map(fs => fs.reduce((a, x) => (x.made > 0 || x.stock >= 1) && x.price < a ? x.price : a, Infinity));
+  const anyOk = (g, x) => g === REP || !(x.price > going[g]);   // (repairs are judged by what they add to the home: repairs())
   // Daily budget: the payer's spending plan (spendPlan: consumption smoothing at their savings rate, with a rainy-day
   // fund), within what they can pay today. One budget per payer: a parent's covers what they buy for their children
   // too. Essentials come out of it first.
@@ -4713,7 +4720,7 @@ function tick() {
   const buy = (c, pc, g, any, count) => {
     let f = null;
     for (const x of byInd[g]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
-    if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && (any || cents(x.price) <= budgetOf(pc)));
+    if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && ((any && anyOk(g, x)) || cents(x.price) <= budgetOf(pc)));
       // Turned away: only shoppers who could have bought it (extras must fit the budget); for pricing, each counts as 1/k of a
       // lost sale at each of the k businesses they could have paid. A shopper turned away again before their want has grown
       // by another unit's worth (RELIEF) since they were last counted is asking for the same unit, not a new one: a sick
@@ -4724,7 +4731,7 @@ function tick() {
     const p = cents(f.price);
     if (c !== pc && !isMinor(c) && canPay(c, p)) pc = c;              // a grown-up living with family spends their own money first
     const budget = budgetOf(pc);
-    if (!any && p > budget) return false;
+    if (!(any && anyOk(g, f)) && p > budget) return false;
     if (p > pc.cash) withdraw(pc, p - pc.cash);                     // short of cash: from savings
     if (p > pc.cash) return false;
     pc.cash -= p; budgets.set(pc, budget - p); pc.spent += p; if (isEss(g)) pc.essToday = (pc.essToday || 0) + p; addOut(p); f.cash += p; f.totalSales += p; S.sp += p; f.stock -= 1; f.sold++;
