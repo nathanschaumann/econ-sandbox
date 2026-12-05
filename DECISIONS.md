@@ -2145,3 +2145,69 @@ within 3 years 80% → 70% / 79%; highest markup 34× → 43× (transit, seed 1)
 round 20): seed 2 62 → 193, seed 3 69 → 1, seed 4 121 → 40, seed 6 20 → 1, seed 7 46 → 39, seed 8 26 → 91 (round 19's
 seeds 2-4 from its quick.sh line). Paths move a lot with any change; the two traced seeds are the evidence for the maker's
 change, the wider runs say it is no worse on balance.
+
+## Twenty-first round (2026-12-05): short paydays as the owners' choice, owner-operators' draws, banks' wages, startups
+Measured with Node traces (one town, at most 10 years per run, seeds 1 and 5; single-town 5-year traces of seeds 2 and 3
+for specific spells), and targeted self-checks in the browser at 1280×800.
+- **Seed 2's 193-day spell (round 20, traced): short paydays, then the weekly spiral.** Day 798, three businesses came
+  short the same payday and let 7 go (a farm 9 → 5, then 7 → 3 on day 826; it had borrowed and leased its way to $3,975
+  a payday of loan payments and rent beside a $5,032 payroll on $7,824 of sales); the town went from 12% to 24% out of work,
+  and weekly plan layoffs followed as spending fell (48% at the worst). Round 20's maker case (11 of 12 let go) was its
+  owners closing it (`ownersEarnY` against `RESALE × capVal`: a maker holding $5.6M of its own machines, planning no
+  output with 30 weeks of stock), not the cash rule.
+- **Owners bridge a short payday (kept: `ownersBridge`).** Wages left uncovered after the till, savings and a wage loan
+  are put in by the owners from their own money (each their share, then any with more; at the share price, for new
+  shares; each only what they could invest, `investable`) when carrying on is worth more to them than closing (the same
+  test as their close choice), up to the payroll the coming payday's sales carry (its ~30-day sales, plus a maker's
+  orders in hand, less loan payments and rent). The rest is too many workers for its sales and they go as before. Their
+  money is not counted as earnings (`flowSeen` gets free cash less the bridge).
+  - Tried first: bridging the whole payroll. The self-check's business whose sales fell to 40% of its payroll was paid
+    in full and kept its crew (payrollShortLaysOff failed); owners would be paying a crew their sales can't carry.
+- **Owner-operators draw what is left (kept: `solo` in the payday).** A founder working alone in their own business
+  (not a bank or builder) draws what it has after the coming payday's rent and loan payments; what it can't pay them is
+  not a missed payroll (no layoff, no owners' close, no bridge from their own savings to pay themselves). Whether running
+  it is worth it is their choice in the job market (`mineOf`: what they drew there and their stake). Traced on an earlier
+  version of this round (seed 1, years 8-10): one-person repairers and clinics paying their founder $1,700-2,400 a week
+  on $1,000-3,500 of sales a fortnight came short every payday, were closed by their owners and took the founder back
+  the same day, 190-210 times a year.
+- **Banks pay wages from equity they don't need (kept: `eqFree`).** Traced (round 20 code, seed 5): banks opened on days
+  366-369 with $33k of equity, $0-66 of cash (interest is paid into cash; equity sits in the vault) and some no loans at all
+  (their vault lent overnight), and paid their worker 0-19% for months. Now a bank pays from its cash, then from equity
+  above what it chooses to hold (`bankEqNeed`: legal minimum plus its loss buffer), by transfer into the worker's account
+  (its vault pays their bank or owes it overnight), since a cent of payroll short costs more than a cent of equity earns.
+  Round 20's version (equity above the legal minimum only, its 303-day spell) was not retraced for want of budget; this
+  one keeps the loss buffer, and seeds 1 and 5 ran without spells from it (no bank in the traced spells).
+- **Startups price on the kit they are waiting for (kept: `kxP` in `priceWeek`).** A business with buildings or machines
+  paid for and not yet delivered costs a unit at the multiplier it will have with them, not on the minimum-output floor
+  (round 20: startups raised prices 1.3-2.8× in their first months, above the incumbents they opened under).
+- **Startups, tried and dropped this round:**
+  - *A record of what entrants' prices come to* (the going price 180 days after an opening ÷ its opening price, in
+    opening-day prices, applied to the founder's planned price). Seed 1's record: 1.26-1.42 in years 1-2 and 0.81-0.95 by
+    year 8: the going price after entry rose about as often as it fell, so the incumbents' matching seen in round 20 is
+    not general. With it, seed 1 averaged 12.7% out of work (a 266-day spell, few openings in years 3-7).
+  - *Founders weigh staying on the owners' view* (`ownersEarnY`, less their stake's worth if they go: capital sold when
+    alone, all of it with a crew). Founders of businesses with any crew left within days (one repairer on day 2, a school on
+    day 12, each forecasting $40-60k a year) and the businesses closed within weeks: the crew does not carry a business
+    without its owner-operator in this town.
+  - Startup closures (seed 1, earlier version, 25 closed within 3 years): most when the founder took a job, 7 for want of
+    premises, the rest emptied by weekly plan layoffs. Startups closed within 3 years stay at 70-80%; open.
+- **What still makes long spells: the maker's order waves (open, round 19-20).** Seed 3 (5 years, this round): orders
+  waiting jumped 28 → 628 in two weeks; the maker hired 3 → 20 to deliver them over a payday and let 16 go in one week
+  when the queue fell to 116 (day 728), and the town stayed over 20% out of work for 174 days. Seed 1 (an earlier
+  version): two makers let 12 and 14 go in one week each. Delivering the queue over a longer, cost-minimizing span
+  (rising marginal cost on fixed machines against the buyers' wait) is the next step; round 20's half-year spread failed
+  startupBecomesCapital.
+- **Self-checks, browser 1280×800, targeted:** ALL PASS in the sections of moneyConserved, deterministic, bankFounded,
+  startupBecomesCapital, profitLayoffs, rateFillsCrew, bizSale, payrollShortLaysOff, emptyTradeDrawsFounder,
+  monopolyEntry, loneMarkup, easyEntryLimitPrices, noEntryBelowEntryPrice, stockSellDown, rivalStopsRaise, priceRun,
+  jobSearchMoneyConserved, bankRaise, postedPay, rateRules.
+- **Fixture rewritten (path, not check):** emptyTradeDrawsFounder watches the 30 days after the first day founding pays
+  (on this path that day was 59, the last day the loop looked).
+
+### Twenty-first round: results (seeds 1 and 5, 10 years each, round 20 → round 21)
+Money bad days 0 → 0; unemployment 1.11% / 1.49% → 3.82% / 2.30%; longest run over 20% out of work 0 / 7 → 44 / 1 days;
+missed payrolls a year 142 / 189 → 130 / 134 (owner-operators' draws below the trade's rate no longer count); real
+GDP/person yr10 $14,838 / $13,943 → $12,685 / $15,238; startups closed within 3 years 70% / 79% → 75% / 76%; highest
+markup 43× / 34.5× → 46× (utilities) / 34× (farm). Variants of this round on the same two seeds ranged 0.9-12.7% out of
+work with spells of 1-266 days, nearly all from the maker's waves and the weekly layoffs after them; the two seeds do not
+say whether the round helps or hurts unemployment, only that short paydays no longer start the spells traced.

@@ -1421,7 +1421,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // before they do, founding there must pay (a newcomer's profit over its horizon above its cost, or, for someone earning
     // little, founding beats their pay: founderTakes).
     let opened = null, before = null, paidDay = null;
-    for (let d = 0; d < 60 && !(opened && paidDay != null); d++) { empty(); BP_CACHE = null; EV_CACHE = null; const vv = entryView(g); before = vv ? { pays: +(vv.profitH / vv.need).toFixed(2) } : null; if (paidDay == null && vv && vv.profitH > vv.need) paidDay = d; tick(); opened = openFirms(g).find(f => f.founded > d0) || null; }
+    // (Twenty-first round, fixture: the days a founder has to come after a day it first pays are watched too; on this path
+    // it first paid on day 59, the loop's last.)
+    for (let d = 0; d < (paidDay == null ? 60 : paidDay + 31) && !opened; d++) { empty(); BP_CACHE = null; EV_CACHE = null; const vv = entryView(g); before = vv ? { pays: +(vv.profitH / vv.need).toFixed(2) } : null; if (paidDay == null && vv && vv.profitH > vv.need) paidDay = d; tick(); opened = openFirms(g).find(f => f.founded > d0) || null; }
     out.emptyTradeInfo = { pays0: pays, g: IND[g].id, pays: v ? +(v.profitH / v.need).toFixed(2) : null, pStar: v && +v.pStar.toFixed(2), opened: opened && opened.founded - d0, before, paidDay };
     out.emptyTradeDrawsFounder = paidDay == null || (!!opened && opened.founded - d0 <= paidDay + 30); });   // (on a day it pays, a founder comes within a month; NOTE: on this path no trade paid within 60 days, so this held vacuously, DECISIONS round 18)
   sec(["day0CapitalAtTarget","capitalRaisesOutput","capitalBoost","productionUsesCapital","depreciationShrinks","investPaysBuilders","machinesFromManufacturers","buildingsDelivered","companyLoanCase","companyLoan","closingSellsCapital","closingEmptiesProperty","closingWritesOffLoan","startupSpace","startupBecomesCapital","noLotHomeAndBiz","bizPropertyValid","everyBizHasSpace","bizNoSpaceDays","bizLeaseMoney","capitalLongRun","capitalLongRunInvPct"], () => { params.disasters = 0; reset(7); for (let d = 0; d < WARM; d++) tick();

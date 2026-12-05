@@ -3724,15 +3724,19 @@ function ownersEarnY(f) {
 }
 /* (Twenty-first round) A payday it can't cover: its owners' choice. The wages are owed for work already done; what the
    coming months hold is what its weekly plan expects to sell (its crew is sized to that each week, see priceWeek), so a
-   short payday says its cash ran low, not that the crew is wrong. Its owners put in what it lacks from their own money (each
+   short payday whose sales carry the crew says its cash ran low, not that the crew is wrong. Its owners put in what it
+   lacks, up to the payroll those sales carry (the rest is too many workers for its sales: they go), from their own money (each
    their share, then any of them with more to spare; at the share price, for new shares) when carrying on is worth more to
    them than closing: what it earns them a year as they judge it (ownersEarnY: their record, and a young one's forecast as
    the town's startups have done) at their required yield, against its capital sold (RESALE). Otherwise it comes short and
    cuts its crew to what it can pay, as before. Each owner puts in only what they could invest (investable: above their
-   rainy-day money and a down payment they're saving for). Seed 2 (5 years), days 798-826: a farm whose sales a payday
-   ($7,824) were above its payroll ($5,032) came short with $4,596 on hand and let 4 of 9 go, then 4 of 7 two weeks later;
-   with two other businesses' short paydays the same day, the town went from 12% to 24% out of work and stayed over 20% for
-   193 days (weekly layoffs as spending fell). A maker short on a payday let 11 of 12 go (seed 7, round 20). */
+   rainy-day money and a down payment they're saving for). Before, a short payday paid what the till held that day and
+   cut the crew to the larger of that and a payday of sales, with nobody's own money behind it: seed 2 (round 20, 5 years),
+   day 798, three businesses came short the same payday and let 7 go (a farm 9 → 5, then 7 → 3 two weeks later), the town
+   went from 12% to 24% out of work and stayed over 20% for 193 days as spending fell. (That farm's sales, $7,824 a
+   payday, did not carry its $5,032 payroll and $3,975 of loan payments and rent: by this rule its owners bridge only part
+   and it still lets some go.) Tried first: the owners bridging the whole payroll whenever carrying on was worth it. They
+   paid crews their sales could not carry (the self-check's case: sales fallen to 40% of the payroll, paid in full). */
 function ownersBridge(f, gap, essDay) {
   if (!(gap > 0) || !f.owners.length || !(ownersEarnY(f) / reqYield() > RESALE * capVal(f))) return 0;
   const p = Math.max(1, Math.round(f.sp)), sh0 = f.shares, os = f.owners.slice(), spare = new Map();
@@ -5181,16 +5185,22 @@ function tick() {
       // draw on what it has, not a wage owed (their pay and its profit are the same pocket), so what it can't pay them is
       // no missed payroll: no layoff, no bridge from their own savings to pay themselves. Whether it is worth running is
       // their own choice in the job market (mineOf: what they draw here and their stake, against the best job offered).
-      // Seed 1 (this round, years 8-10): one-person repairers and clinics paying their founder the trade's rate ($1,700-2,400
+      // Seed 1 (an earlier version of this round, years 8-10): one-person repairers and clinics paying their founder the trade's rate ($1,700-2,400
       // a week) on $1,000-3,500 of sales a fortnight came short every payday, their owners closed them (letting the founder
       // go) and they took the founder back the same day: 190-210 such short paydays a year.
       const solo = staff.length === 1 && staff[0].id === f.founder && f.g !== BANK && f.g !== B && !!holdOf(staff[0], f);
       // An owner-operator draws what is left after the business's bills for the coming payday period (its rent and company
-      // loan payments): drawing everything, solo startups fell behind on their rent and were evicted (seed 1, this round:
-      // 7 of 25 startups that closed within three years closed with no premises).
+      // loan payments). Drawing everything leaves nothing for the rent (two months behind is an eviction; seed 1, an earlier
+      // version of this round: 7 of 25 startups that closed within three years closed for want of premises).
       if (solo) avail = Math.max(0, Math.min(avail, liq0 - f.pre - Math.round((bizRentOf(f) + coPayOf(f)) * P.payday / 30)));
       else if (avail < due) avail += wageLoan(f, due - avail);
-      const bridge = avail < due && !solo && f.g !== BANK && !(f.g === B && f.pre > 0) ? ownersBridge(f, due - avail, essDay) : 0;
+      // What the coming payday's sales carry (its ~30-day average, and a maker's orders in hand, less its loan payments and rent; a builder's lumpy sales:
+      // what it has): the crew those sales pay for is the crew worth keeping; the owners bridge up to that, no further.
+      // A maker's orders already placed and waiting are sales in hand: its share of the machine budgets its buyers spend
+      // over the coming payday (machDemand's back, at its price).
+      const inHand = f.g === MFG ? (() => { const M = machDemand(f); return M ? Math.round(M.back * cents(f.price)) : 0; })() : 0;
+      const carryS = f.g === B ? avail : Math.max(avail, Math.round(f.revEma * P.payday + inHand - (coPayOf(f) + bizRentOf(f)) * P.payday / 30));
+      const bridge = avail < due && !solo && f.g !== BANK && !(f.g === B && f.pre > 0) ? ownersBridge(f, Math.min(due, carryS) - avail, essDay) : 0;
       avail += bridge;
       const k = avail >= due ? 1 : avail / due;
       let wages = 0;
@@ -5205,7 +5215,7 @@ function tick() {
         // payday (its ~30-day average) less its loan payments and rent, whichever is more. A payday that comes short while its
         // sales carry its crew is a timing gap, not too many workers. (It cut to what it had in the till that day: seed 5's
         // spells over 20% out of work were 30-35 such layoffs on single paydays.) Builders' sales are lumpy: what they have.
-        const carry = f.g === B ? avail : Math.max(avail, Math.round(f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30));
+        const carry = Math.max(avail, carryS);
         let cost = due;
         for (const c of keep) { if (cost <= carry || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
         // Its owners then choose between carrying on and closing (Seventeenth round; replaces round 16's fixed rule: closed on a
