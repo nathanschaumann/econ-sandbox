@@ -1217,3 +1217,41 @@ bank failures/seed 2.9 → 2.3 (banks open 1.39 → 1.40); highest markup 1,676�
 industries yr20 8.94 → 9.56; startups realised 81% of expected in total (median startup 7%); 95% of days had both
 homeless people and empty homes. Seed 5 did not keep money exact: from day 6,401 the town's money was NaN (900 bad days;
 every other seed 0). Found and fixed in the sixth round.
+
+## Sixth round (2026-12-04): seed 5's money, startup hiring sprees, the minimum-output rule
+Measured with Node probes (seeds 1-5, 3-17.5 years; probes in the session, not kept) and quick.sh.
+- **Seed 5 lost track of its money from day 6,401 (round 5's full.sh: 900 bad days).** Not a leak of cents: the town's
+  money became NaN. The home price level (`S.mkt.price`, a year's market rent × e^th0) was rounded to whole cents; on
+  seed 5 th0 had drifted to −17.5 (homes selling for ~nothing against a $19,226-a-month market rent), the level rounded
+  to 1 cent, then 0, every home's value became 0, the market rent 0 ÷ 0, and the next day citizens' investable money
+  (which counts a down payment on a typical home) was NaN, so a share auction paid NaN. Fix: the level is no longer rounded
+  (it scales values; it is never paid). Seed 5 to day 6,600 with the fix: 0 bad days (the run's path changes slightly, so
+  the collapse itself didn't recur there). **Still open:** why seed 5's home prices fell to nothing against rents
+  (th0 −17.5) — the comparables' level ran away; not traced.
+- **Startup hiring sprees.** A business that sold out while a dearer rival still had stock planned output for all of
+  every dearer rival's customers (`priceWeek`, f.yT). Seed 1, 3 years: a farm startup's second-week plan was 106 units a
+  day against 2.3 sold; it hired 13 in a week, raised its rate 30 → 70 $/h to hire 33, then the incumbent cut its price
+  and it missed 5 payrolls and closed; 9 of 12 startups closed, 8 of them after missed payrolls, median crew peak 22.
+  Fix: a rival that would lose its customers cuts its price to keep them as long as this price still covers its own
+  marginal cost, so the seller counts only the customers of dearer rivals that can't (margCost(rival) ≥ its price).
+  Seeds 1-3 × 3 years, per startup (before → after): median crew peak 22/19/17 → 14/11/11; seed 1 closures 9 of 12 → 5
+  of 11, median life 61 → 262 days; seed 2 117 → 247 days (more startups opened, 15 of 21 closed); seed 3 485 → 125
+  days. Missed payrolls remain, mostly at one-person startups with no cash (a different problem: not a spree).
+  Tried and dropped: weighing a raise against its cost on the whole crew (a short-handed business raises only if the
+  hires pay for the raise on everyone): rateRaisedWhenShort's fixture then never raised (a quarter-of-value rate was
+  never worth raising for on Cobb-Douglas output) and quick.sh looked worse, though quick.sh's GDP swings $4,700-7,600
+  between runs of the same rules (one rounding change alone moved it from $7,233 to $4,683), so it can't judge this.
+- **The minimum-output rule (`K_FLOOR`/`K_CAP`) stays.** Machine makers mostly keep up now: a big order's wait (machWait)
+  is under a few days most months on seed 1 (spikes to 40-240 days). But the floor still binds on ~17% of business-days
+  (seed 1, 5 years: machines below it 4,242 of 24,878; buildings 3,365, 2,699 with no building at all), and in most of
+  those the business has no machine budget waiting (mBud 0): it isn't buying, because capital is sized on its sales, and
+  a business with little capital sells little. 1,662 of 2,798 no-building days were at premises with no building on
+  them. Removing the floor (4 seeds × 5 years): 2 collapses, unemployment 26.7%, real GDP/person $3,433. The fix is the
+  businesses' own capital plan (size it on what more capital would earn, not on today's sales), not machine supply.
+- Self-test, targeted at 1280×800: pass rateRaisedWhenShort, rateFillsCrew, rivalStopsRaise, highProfitDrawsEntry,
+  rentFallsUntilLet, handoffSaleMoneyConserved; fail barrierUnfundedAbove15x, stockSoldDownByPrice, stockPriceRecovers,
+  rateNotCutWhenLosing (fails on round 5's code too). barrierUnfundedAbove15x: the fixture is wrong, not the sim. Since
+  round 5 a startup's cost is the capital it buys, so making it cost twice anyone's wealth makes it a huge plant whose
+  output the town's budgets can never buy back: no price draws a newcomer, the entry price is infinite, and no threat is
+  ever weighed. The barrier has to come from money nobody has (founders' wealth), not from the cost; not yet rewritten.
+- Not done: homelessness with empty homes (task 4).

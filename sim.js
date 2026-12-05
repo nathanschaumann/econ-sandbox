@@ -1030,7 +1030,7 @@ function initComps(P0) {
   const m = S.mkt, hs = S.houses;
   m.th = [0, ...COMP0]; m.sig = COMP_SIG0; m.risk = COMP_SIG0; m.price = 1;
   const f = hs.reduce((a, h) => a + homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(h.cond), isApt(h)), 0), target = hs.reduce((a, h) => a + P0 * condF(h), 0);
-  m.th[0] = Math.log(target / f / yrRent()); m.price = Math.round(yrRent() * Math.exp(m.th[0]));
+  m.th[0] = Math.log(target / f / yrRent()); m.price = yrRent() * Math.exp(m.th[0]);
   S.comps = hs.map(h => compRow(h, houseValue(h))); S.lotComps = []; S.bizComps = []; m.bq = 1;
   lotValues();
 }
@@ -1040,7 +1040,7 @@ const compRow = (h, price) => ({ day: S.day, z: Math.log(price / yrRent()) - S.m
 function compSale(h, price) {                                           // an arm's-length sale: moves the level and the spread
   const m = S.mkt, r = Math.log(price / yrRent()) - compPred(h);
   S.comps.push(compRow(h, price)); m.th[0] += COMP_GAIN * r; m.sig = Math.sqrt(m.sig * m.sig + COMP_GAIN * (r * r - m.sig * m.sig));
-  m.price = Math.round(yrRent() * Math.exp(m.th[0]));
+  m.price = yrRent() * Math.exp(m.th[0]);
 }
 // Daily: refit the size, location and condition adjustments on recent sales (their price vs the level when they sold):
 // the 5×5 normal equations (a free constant plus the size, location, condition and apartment-vs-house terms) with the ridge
@@ -1058,7 +1058,7 @@ function compDay() {
   }
   const th = [0, 0, 0, 0, 0]; for (let r = N - 1; r >= 0; r--) { let v = b[r]; for (let j = r + 1; j < N; j++) v -= A[r][j] * th[j]; th[r] = v / A[r][r]; }
   if (th.every(Number.isFinite)) for (let i = 1; i < N; i++) m.th[i] = th[i];
-  m.price = Math.round(yrRent() * Math.exp(m.th[0]));
+  m.price = yrRent() * Math.exp(m.th[0]);
   // Price risk for builders: how far home prices have fallen over a building period (BUILD_T days) lately — the root mean
   // square of the falls over every such span in the last COMP_DAYS (rises count as no fall). Too little history: COMP_SIG0.
   { const p = S.hist.price[B], n = p.length; let e = 0, k = 0;
@@ -3281,7 +3281,9 @@ function housingDay(essDay) {
   // 9. Market rent = average current rent (at full condition). Builders plan their work and crews (buildPlans).
   const leases = liveHouses().filter(h => h.occ >= 0 && h.occ !== h.ownerC && h.rent > 0);
   if (leases.length) S.mkt.rent = Math.round(leases.reduce((a, h) => a + h.rent / rentF(h), 0) / leases.length);
-  S.mkt.price = Math.round(yrRent() * Math.exp(S.mkt.th[0]));            // home values follow the rent (see compSale)
+  S.mkt.price = yrRent() * Math.exp(S.mkt.th[0]);            // home values follow the rent (see compSale)
+  // (Not rounded to whole cents: it is a level that values are scaled by, not a payment. Rounded, a price level under half a
+  // cent became 0, every home's value 0 and the market rent 0 ÷ 0: seed 5 lost track of its money from day 6,401.)
   S.wantedB = wanted;                                                  // buyers who found nothing to buy (builders' wait to sell, see buildK)
   buildPlans();
   // Banks: each needs one worker per 20 of its open loans (mortgages and business loans), plus one; each sets its mortgage rate.
