@@ -1555,3 +1555,13 @@ sections, then one browser run at 1280×800).
   easyEntryLimitPrices, highProfitDrawsEntry, barrierUnfundedAbove15x, barrierStartupsOffAbove15x, barrierFullAbove15x,
   rateFillsCrew, rateRaisedWhenShort, day0CapitalAtTarget, investPaysBuilders, machinesFromManufacturers, buildingsDelivered,
   startupBecomesCapital, capitalLongRun. (builderPicksBest throws in Node on round 10's code too; it passed in the browser.)
+- Browser at 1280×800 on the final code (one run, those sections): ALL PASS, including every check named above and the rest
+  of their sections (39 checks, no errors).
+
+### Eleventh round: results (seeds 1 and 5, 10 years each, round 10 → round 11)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 1.16% → 1.40%; homeless avg 12.1 → 10.0; owners at the end 28.5% →
+35.2%; real GDP/person yr10 $8,119 → $8,893 (per seed it swings with the year-10 price level: round 10 $12.9k / $3.3k, now
+$4.7k / $13.0k); startups a year 6.4 → 6.35, closed within 3 years 82% → 82% (91 of 111); homes built a year 0.70 → 0.50;
+homes at year 10 46.5 → 56.5; highest markup 104× → 3,065× (seed 5, utilities, two sellers, during the price-level swing
+above; seed 1's highest 81×, transit, two sellers); highest markup at year end 94.6× → 12.7×. CPI by seed (yr1, yr2, yr5,
+yr10): seed 1 1,954 / 2,459 / 1,696 / 2,115; seed 5 1,583 / 2,137 / 10,338 / 101.
