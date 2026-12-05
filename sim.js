@@ -383,7 +383,12 @@ function rateChoice(f, st, units, hiringNow, U, E, town) {
   if (!(v > 0)) return f.hr > 0 ? f.hr : (avgHr(f.g) || town || 1);
   const rivals = hiringNow.filter(o => o !== f && o.g === f.g), Rb = rivals.length ? Math.max(...rivals.map(o => o.hr)) : (avgHr(f.g, f) || avgHr(null, f) || town || f.hr);
   const short = 2 * f.unf > 7, plenty = !short && (f.tdw > 0 || f.bids > 0);
-  if (short || f.quits > 0) { const x = Math.min(v, (v + Rb) / 2); return x > f.hr ? x : f.hr; }
+  // (Ninth round) Short of hands, it raises toward the worth of one more worker, but its rate is everyone's rate: a raise of
+  // Δ to fill one more place costs it Δ on each of its n workers as well, so the most a raise can take it to is where that
+  // hire still pays, x = (worth + n × rate) ÷ (n + 1): a business with one or two workers raises most of the way, one with
+  // 28 hardly at all. (Seed 1, day 694: a farm startup with 28 workers kept raising to fill its crew, its cost a unit went
+  // $194 → $380 while the incumbent cut to $290, and it closed.)
+  if (short || f.quits > 0) { const n = st.length, x = Math.min(v, (v + Rb) / 2, (v + n * f.hr) / (n + 1)); return x > f.hr ? x : f.hr; }
   if (plenty) { const x = v / 2; return x < f.hr ? Math.max(1, x) : f.hr; }
   return f.hr;
 }
@@ -3343,6 +3348,7 @@ function housingDay(essDay) {
       const mine = S.firms[c.bk];
       if (c.cash + loan + Math.min(c.dep, mine.res - (o && o.b === mine ? loan : 0)) < price) continue;
       const so = h.ownerC >= 0 ? S.cit[h.ownerC] : null; h.distress = !!h.sale.pressed || (!!so && (owes(so) > 0 || so.cash + so.dep < 14 * essDay));   // sold under pressure: not a comparable
+      h.lastBid = { day: S.day, n: bs.length - k, runner: k + 1 < bs.length ? bs[k + 1].max : null };   // (how many bid when it sold, and the runner-up's most: a price over the ask comes only from a second bidder)
       transfer(h, b.i, price, loan, b.moveIn, o); if (o) books.get(o.b.id).L += loan; break;
     }
   }

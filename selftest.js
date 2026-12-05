@@ -1759,7 +1759,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.askStartsHigh = a0 > 0 && ra > 0 && beatS === 0 && beatR === 0; }
     // (2) A year: every listed home's ask only falls while listed and every sale is at most its first ask; every empty rental's
     // asking rent only falls (or sits at the rent floor) and every letting is at most its first ask, within the tenant's budget.
-    { const sale = new Map(), rent = new Map(), s0 = { ...(S.sold || { n: 0 }) }, l0 = { ...(S.lets || { n: 0 }) }; let up = 0, rup = 0, over = 0, overR = 0, budget = 0, lets = 0, bad = 0, sales = 0;
+    { const sale = new Map(), rent = new Map(), s0 = { ...(S.sold || { n: 0 }) }, l0 = { ...(S.lets || { n: 0 }) }; let up = 0, rup = 0, over = 0, war = 0, overR = 0, budget = 0, lets = 0, bad = 0, sales = 0;
       const homeOf = new Map(S.live.map(c => [c, c.home]));
       // (Banks lend on the appraisal: every mortgage a sale takes was priced (mortQ) on the home's comparables' value.)
       const realQ = window.mortQ, realT = window.transfer, vals = new Set(); let appr = 0, notAppr = 0, offAsk = 0;
@@ -1770,7 +1770,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         const prevSale = new Map(liveHouses().filter(h => h.sale).map(h => [h, [h.sale.ask, h.sale.ask0, h.ownerC, h.ownerF]]));
         const prevRent = new Map(liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore).map(h => [h, [h.rentAsk, h.rent0, h.vacantSince]]));
         tick(); if (!money()) bad++;
-        for (const [h, [a, a0, oc, of]] of prevSale) { if (h.sale && h.sale.ask0 === a0 && h.sale.ask > a) up++; if (h.lastSaleDay === S.day && (h.ownerC !== oc || h.ownerF !== of)) { sales++; if (h.lastSale > Math.max(a0, a) + 1 && h.lastSale > a0) over++; } }
+        for (const [h, [a, a0, oc, of]] of prevSale) { if (h.sale && h.sale.ask0 === a0 && h.sale.ask > a) up++; if (h.lastSaleDay === S.day && (h.ownerC !== oc || h.ownerF !== of)) { sales++; if (h.lastSale > Math.max(a0, a) + 1 && h.lastSale > a0) { const B2 = h.lastBid; if (B2 && B2.day === S.day && B2.n >= 2 && h.lastSale === B2.runner) war++; else over++; } } }
         for (const [h, [a, a0, vs]] of prevRent) { if (h.occ < 0 && h.vacantSince === vs && h.rentAsk > Math.max(a, S.rentFl) + 1) rup++; if (h.occ >= 0 && h.occ !== h.ownerC && h.due === S.day + LEASE_DAYS && h.rent > Math.max(a0, S.rentFl) + 1) overR++; /* (the rent floor, 1.5 repair visits, can rise past a first ask) */ }
         for (const c of S.live) { const was = homeOf.get(c); if (c.home >= 0 && c.home !== was) { const h = S.houses[c.home]; if (h.occ === c.id - 1 && h.ownerC !== c.id - 1 && h.due === S.day + LEASE_DAYS) { lets++; if (!(h.rent <= c.moveCap + 1)) budget++; } } homeOf.set(c, c.home); }
       }
@@ -1778,7 +1778,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.banksLendOnAppraisal = appr > 0 && notAppr === 0 && offAsk > 0;
       out.appraisalLoans = { onAppraisal: appr, other: notAppr, pricedAwayFromValue: offAsk };
       const dS = (S.sold?.n || 0) - (s0.n || 0), dL = (S.lets?.n || 0) - (l0.n || 0);
-      out.askRun = { sales: dS, lets: dL, salesSeen: sales, askRose: up, rentRose: rup, saleOverFirstAsk: over, rentOverFirstAsk: overR, overBudget: budget, avgDaysToSell: dS ? Math.round((S.sold.days - (s0.days || 0)) / dS) : null, avgDaysToLet: dL ? Math.round((S.lets.days - (l0.days || 0)) / dL) : null };
+      out.askRun = { sales: dS, lets: dL, salesSeen: sales, askRose: up, rentRose: rup, saleOverFirstAsk: over, biddingWars: war, rentOverFirstAsk: overR, overBudget: budget, avgDaysToSell: dS ? Math.round((S.sold.days - (s0.days || 0)) / dS) : null, avgDaysToLet: dL ? Math.round((S.lets.days - (l0.days || 0)) / dL) : null };
+      // (Ninth round: a sale above its first ask is allowed only as a bidding war: two or more buyers bid that day and the
+      // winner paid exactly the runner-up's most (step 7, "Buyers"). A seller taking the best offer it gets is its own choice;
+      // any other sale over the first ask still fails.)
       out.askFallsUntilDeal = dS > 0 && up === 0 && over === 0 && (S.sold.drop - (s0.drop || 0)) < 0;
       out.rentFallsUntilLet = dL > 0 && rup === 0 && overR === 0 && (S.lets.drop - (l0.drop || 0)) < 0;
       out.renterWithinBudget = lets > 0 && budget === 0;
