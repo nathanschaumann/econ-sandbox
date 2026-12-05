@@ -890,8 +890,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const f = openFirms().filter(x => x.g !== B && x.g !== BANK && S.cit.filter(c => c.job === x.id).length >= 3).sort((a, b) => a.id - b.id)[0];
     const staff = S.cit.filter(c => c.job === f.id), rich = S.live.slice().sort((a, b) => b.cash - a.cash)[0];
-    const keep = Math.floor(staff.reduce((a, c) => a + c.acc, 0) * 0.4), x = Math.max(0, f.cash - f.pre - f.mBud - keep);   // fixture: leave it 40% of its payroll
+    // fixture: leave it 40% of its payroll less a day's sales (it sells on payday before it pays: a farm's day of groceries
+    // took it from 40% to 61-65%, thirteenth round), and no machine budget (wages come before machines still to be bought)
+    const keep = Math.max(0, Math.floor(staff.reduce((a, c) => a + c.acc, 0) * 0.4 - f.revEma)), x = Math.max(0, f.cash - f.pre - keep); f.mBud = 0; f.mDaily = 0;
     f.cash -= x; rich.cash += x; f.founded = S.day;          // fixture: too young for a wage loan
+    // fixture: and its sales have fallen to what pays 40% of its payroll a payday (thirteenth round: a business whose sales
+    // carry its crew treats a short payday as a timing gap and keeps them; this one can't carry them)
+    f.revEma = Math.floor(staff.reduce((a, c) => a + c.acc, 0) * 0.4 / params.payday);
     moveDep(f, rich, f.dep);                                            // and its savings in the bank go too
     const owed = new Map(staff.map(c => [c, Math.floor(c.acc)])), laid0 = new Map(staff.map(c => [c, c.laidOff]));
     tick();
@@ -1466,7 +1471,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       for (const c of S.live) { const x = Math.max(0, c.cash - 60 * essDay * (1 + depsOf(c))); deposit(c, x); }   // fixture: spare pocket cash banked (see the startup tests)
       // (the first industry and the first of the richest whose loan the bank approves: workers don't all move to the best-paying job at once, so the very richest may earn too little for the payments)
       let rich = null, t = null, g = -1;
-      for (const x of [6, 9, 10, 5, 4, 8]) { for (const c of richs) { const tt = startupTerms(c, x, ws / wn, essDay); if (tt && tt.ok) { rich = c; t = tt; g = x; break; } } if (rich) break; }
+      // (thirteenth round: and whose kit has machines and, on land, buildings to order: on this path the first approved plan
+      // was a one-worker restaurant whose kit came to under a dollar, nothing for the check to watch arrive)
+      const kitted = tt => tt.base - tt.baseB >= 100 && (tt.space.kind !== "land" || tt.space.cb >= 100);
+      for (const x of [6, 9, 10, 5, 4, 8]) { for (const c of richs) { const tt = startupTerms(c, x, ws / wn, essDay); if (tt && tt.ok && kitted(tt)) { rich = c; t = tt; g = x; break; } } if (rich) break; }
       if (!rich) {                                                     // fixture: nobody qualifies (the banks can't lend): hand the richest the cost in pocket cash from others
         g = [6, 9, 10, 5, 4, 8][0]; rich = richs[0];
         let need = startupTerms(rich, g, ws / wn, essDay).cost + 30 * essDay * (1 + depsOf(rich)) + housingCost(rich);

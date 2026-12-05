@@ -1638,3 +1638,63 @@ $10,412 (by seed $4.7k / $13.0k → $9.1k / $11.7k); startups a year 6.35 → 9.
 163); homes built a year 0.50 → 1.10; homes at year 10 56.5 → 46.0; highest markup 3,065× → 55× (seed 1, transit, two
 sellers); at year end 12.7× → 14.9×; Gini 0.83 → 0.66; missed payrolls a year 95 → 124; construction quote (mean, yr1 /
 yr2 / yr5 / yr10) $109k / $396k / $182k / $42k → $96k / $261k / $184k / $288k.
+
+## Thirteenth round (2026-12-05): the starting town's makers and tills, short paydays, what the price surge is
+Measured with Node traces (one town, at most 10 years), 4 seeds × 5 years per variant (`run-seed.js`, compared by
+unemployment, its worst spells, missed payrolls and payroll layoffs: single runs swing too much to judge a change by), and
+targeted self-checks in the browser at 1280×800.
+- **Manufacturing staffed for the machines' upkeep too (kept).** `coldStart` gave each trade jobs for its shoppers' wants
+  only, but manufacturing also makes every business's machines, which wear out 10% a year. Seed 1: two makers made 5.5
+  units a day against 16.5 a day of wear plus 7 of shopping; machine orders queued ~490 days, the machine price rose 4×,
+  and every newcomer's kit with it (a farm newcomer needed $425k, nobody could open). Now manufacturing's share counts the
+  wear on the machines each trade starts with (the same yield `seedCapital` sizes them by, settled for the makers' own):
+  6 makers in seed 1, the newcomer's wait 130 days. On its own it changed unemployment for the worse in 4 seeds × 5 years
+  (paths differ); with the two changes below it is the best of the variants tried.
+- **Day-0 businesses start with a payroll in the till (kept).** `startTills`: each one's owners put in its first payroll, by
+  their shares, as far as their money goes (money only moves). They started empty and met day 14 on 13 days of sales less
+  machines: seed 2's manufacturer and school paid 78% and 48% and let 8 of 13 go (27% of the town out of work on day 14).
+- **A short payday lays off only what its sales can't carry (kept).** A business that can't make payroll pays what it
+  has, pro rata, as before, but lets workers go only until the payroll fits what it can pay by the next payday: what it
+  has or a payday of its sales (~30-day average) less loan payments and rent, whichever is more (builders: what they
+  have). It cut to what was in the till that day: seed 5's spells over 20% out of work were 30-35 such layoffs on single
+  paydays. Missed payrolls count more often (a business keeps its crew through a short payday and pays part), layoffs fewer.
+- **4 seeds × 5 years** (round 12 → each variant): unemployment 3.42% → manufacturing alone 6.56%, tills alone 5.32%,
+  tills + short-payday rule 2.94%, all three 2.59% (worst spells over 20%: 37/75/17/14 days → 3/28/17/60).
+- **Tried and dropped:**
+  - *A business left with nobody bargains for its first worker and reopens at the going rate.* Traced: founders sell most
+    of their shares (seed 1: 0-172 of 1,000 left) and leave for jobs paying 1.3-3× the rate their business posts, which
+    with inelastic demand never rose; the business then closed at once because its rate was below `minHr` (a utility
+    earning its owners $1,650 a week). Reopening at the going rate: unemployment 4.9-5.4% and more missed payrolls (it
+    rehired at a rate its sales couldn't carry). Open.
+  - *Raises on inelastic demand while customers are turned away.* Pay and prices spiralled again (CPI 1,600 by day 360).
+  - *Planned output never above what the whole town buys at that price (`townDemand`)*: unemployment 9.2%, two collapses
+    (that curve reads too little demand for this). Open: the overhiring it aimed at (seed 2's clinic read e −14.7 from a
+    rival a few percent away, hired 24 at $79 an hour and sold under half of what they made).
+- **What the first half-year price surge is (traced, not fixed).** Essentials are bought whatever the budget, so a lone
+  farm, utility or clinic reads demand near e = −0.1 and raises its price a step a week; the money comes back to
+  households as its dividends, so it never runs out. Nothing checks it but entry, and entry was blocked: no workers to hire
+  (unemployment 0 for the first 200 days, every business short), machines on a 490-day queue (fixed above), banks at
+  $10k equity each lending at most 12.5× that (a $200k farm loan: "money"), founders' loan rates 15% → 32% in 200 days as
+  startups closed. Where newcomers do come, Cournot with demand this inelastic has no finite price (`pStar` Infinity), so
+  they enter a cent under the incumbent. Open: how households choose essentials when their price is far above normal.
+- **Startups (traced).** Of 18 closed in seed 1's first two years, 14 closed when their founder (often holding under a fifth
+  of the shares by then) left for a better-paid job, 1 founder died, 1 was laid off; realised profit is 0.1-0.2 of what
+  founders expected (forecasts made at the surge's monopoly prices, which fall when they open).
+- **Self-checks:** stockSoldDownByPrice and stockPriceRecovers pass unchanged on this path (cleared on day 158, price
+  back up after). Fixtures rewritten: payrollShortLaysOff — leaves 40% of the payroll less a day's sales (the farm sold a
+  day of groceries before paying and paid 61-65%, the cause of the old failure), no machine budget, and sales cut to 40% of
+  the payroll (a business whose sales carry its crew now keeps it); startupBecomesCapital — takes the first approved plan
+  whose kit has machines and, on land, buildings (on this path the first was a one-worker restaurant with a kit under $1).
+  Browser 1280×800, targeted: pass payrollShortLaysOff, day0MoneyConserved's section (day1500 included), stockSellDown's,
+  profitLayoffs', handoff and sale, startupGetsLoan, monopoly and lone-markup entry, the capital section (startupBecomesCapital
+  included), rate rules, rateFillsCrew, postedPayIsPaid, rivalStopsRaise, startupCostScales, undercut, sickStaffsDoctors.
+- Not done: the slow drift (seed 1's years 8-10 drift is gone on this path: CPI 1,291 at year 5 → 863 at year 10), builders'
+  quote, founders leaving, the minimum-output rule.
+
+### Thirteenth round: results (seeds 1 and 5, 10 years each, round 12 → round 13)
+Money bad days 0 → 0; collapses 0 → 0 (worst day 35% → 41%); unemployment 2.03% → 3.31%; homeless 6.1 → 2.1; owners at the
+end 69.1% → 72.6%; real GDP/person yr10 $10,412 → $12,840; startups a year 9.8 → 9.55, closed within 3 years 85% → 85%
+(134 of 157); homes built a year 1.10 → 1.35; homes at year 10 46.0 → 63.0; highest markup 55× → 40× (seed 5, utilities,
+four sellers); at year end 14.9× → 5.9×; missed payrolls a year 124 → 158; bank failures 3 and 4. CPI (yr1 / yr2 / yr5 /
+yr10): seed 1 691 / 741 / 413 / 1,783 → 942 / 1,688 / 1,291 / 863; seed 5 615 / 934 / 676 / 1,376 → 620 / 1,360 / 717 /
+609. Construction quote (mean, yr1 / yr2 / yr5 / yr10) $96k / $261k / $184k / $288k → $233k / $337k / $466k / $309k.

@@ -224,7 +224,20 @@ function newSim(seed) {
   countDeps();
   makeTrust();
   initRates();
+  startTills();
   recordHistory();
+}
+// (Thirteenth round) Day 0: each business's owners put in its first payroll as working capital, by their shares, as far
+// as their money goes (money only moves). Every day-0 business started with an empty till and met its first payday on
+// 13 days of sales less what it spent on machines: seed 2's manufacturer and school paid 78% and 48% and let 8 of their
+// 13 workers go on day 14 (27% of the town out of work on its first payday).
+function startTills() {
+  const crew = S.firms.map(() => 0); for (const c of S.cit) if (c.job >= 0) crew[c.job]++;
+  for (const f of S.firms) {
+    if (f.closed || f.g === BANK || !crew[f.id] || !(f.payPerWorker > 0)) continue;
+    const need = Math.ceil(f.payPerWorker * crew[f.id]);
+    for (const o of f.owners) { const c = S.cit[o.ci], x = Math.min(Math.floor(need * o.shares / f.shares), Math.max(0, cashAvail(c))); if (x > 0 && payOut(c, x)) f.cash += x; }
+  }
 }
 // A bank's sales, for its hourly rate: a day's interest on its loans (mortgages, business and company loans) less a day's
 // interest on its savers' savings, in cents.
@@ -1014,7 +1027,20 @@ function coldStart(seed) {
   const nHouse = Math.round(N_HOUSE / 100 * yrs.filter(y => y >= ADULT).length * 0.95);
   const fixed = { [B]: 3, [REP]: Math.max(1, Math.round(nHouse * 12 / 365 / IND[REP].per / startEff(REP))), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
   const sickWant = yrs.reduce((a, y) => a + sickChance(y, params.sick) * SICK_WANT, 0) / consumers;   // the town's sickness, from its own age mix
-  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? sickWant : 0)) / RELIEF * consumers / g.per / startEff(k)), needSum = need.reduce((a, b) => a + b, 0);
+  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? sickWant : 0)) / RELIEF * consumers / g.per / startEff(k));
+  // (Thirteenth round) Manufacturing also makes every business's machines, and they wear out (DEP_M a year): the town needs
+  // its makers for the machines' upkeep too, not only for shoppers' household goods. Each business starts with the machines
+  // that pay at the owners' yield (seedCapital), so a worker in trade g wears out wearW(g) manufacturing workers' output a
+  // day. Staffing for shoppers alone gave seed 1 two makers for 5.5 units a day against 16.5 a day of wear plus 7 of
+  // shopping: machines queued 490 days, their price rose 4×, and every newcomer's kit with it.
+  const r0 = Math.max(INVEST_YIELD, params.saveRate / 100 + REQ_PREMIUM), pM = IND[MFG].per * startEff(MFG) * IND[MFG].price;
+  const wearW = k => k === BANK ? 0 : IND[k].aM * startEff(k) * IND[k].per * IND[k].price * DEP_M / (r0 + DEP_M) / pM;
+  const shopM = need[MFG], nonFixed = NW - nFixed, fixedWear = Object.entries(fixed).reduce((a, [k, n]) => a + n * wearW(+k), 0);
+  for (let i = 0; i < 50; i++) {                                      // the makers' own machines wear too: settle the share
+    const sum = need.reduce((a, b) => a + b, 0);
+    need[MFG] = shopM + need.reduce((a, n, k) => a + n * wearW(k), 0) + fixedWear * sum / nonFixed;
+  }
+  const needSum = need.reduce((a, b) => a + b, 0);
   const slots = need.map((n, k) => fixed[k] != null ? fixed[k] : Math.max(1, Math.round(n / needSum * (NW - nFixed))));
   while (slots.reduce((a, b) => a + b, 0) > NW) slots[slots.indexOf(Math.max(...slots))]--;   // trim/pad the biggest
   while (slots.reduce((a, b) => a + b, 0) < NW) slots[slots.indexOf(Math.max(...slots))]++;
@@ -4859,8 +4885,13 @@ function tick() {
       f.payShort = k < 1; f.payK = k; if (k < 1) { f.losing = true; S.payShorts = (S.payShorts || 0) + 1; f.unpaid = (f.unpaid || 0) + due - wages; }
       if (k < 1) {                                                     // couldn't make payroll: let people go until it fits what it could pay
         const keep = staff.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
+        // (Thirteenth round) ... until it fits what it can pay by the next payday: what it has now or what its sales bring in a
+        // payday (its ~30-day average) less its loan payments and rent, whichever is more. A payday that comes short while its
+        // sales carry its crew is a timing gap, not too many workers. (It cut to what it had in the till that day: seed 5's
+        // spells over 20% out of work were 30-35 such layoffs on single paydays.) Builders' sales are lumpy: what they have.
+        const carry = f.g === B ? avail : Math.max(avail, Math.round(f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30));
         let cost = due;
-        for (const c of keep) { if (cost <= avail || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
+        for (const c of keep) { if (cost <= carry || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
       }
       // Pension: the business pays into its fund on top of wages (see penContrib), as far as its spare cash goes.
       const pc = Math.min(penContrib(f, staff, wages, penL[f.id]), Math.max(0, liq() - f.pre - f.mBud));
