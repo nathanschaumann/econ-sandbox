@@ -1900,9 +1900,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     { const sale = new Map(), rent = new Map(), s0 = { ...(S.sold || { n: 0 }) }, l0 = { ...(S.lets || { n: 0 }) }; let up = 0, rup = 0, over = 0, war = 0, overR = 0, budget = 0, lets = 0, bad = 0, sales = 0;
       const homeOf = new Map(S.live.map(c => [c, c.home]));
       // (Banks lend on the appraisal: every mortgage a sale takes was priced (mortQ) on the home's comparables' value.)
-      const realQ = window.mortQ, realT = window.transfer, vals = new Set(); let appr = 0, notAppr = 0, offAsk = 0;
-      window.mortQ = (c, amt, value, own) => { vals.add(Math.round(value)); return realQ(c, amt, value, own); };
-      window.transfer = (h, b, price, loan, mi, o) => { if (loan > 0) { if (vals.has(Math.round(houseValue(h)))) appr++; else notAppr++; if (Math.abs(price - houseValue(h)) > 100) offAsk++; } return realT(h, b, price, loan, mi, o); };
+      const realQ = mortQ, realT = transfer, vals = new Set(); let appr = 0, notAppr = 0, offAsk = 0;
+      // (Rebinds sim.js's own functions by name, not through window, so it runs in the Node runner too: twenty-ninth round.)
+      mortQ = (c, amt, value, own) => { vals.add(Math.round(value)); return realQ(c, amt, value, own); };
+      transfer = (h, b, price, loan, mi, o) => { if (loan > 0) { if (vals.has(Math.round(houseValue(h)))) appr++; else notAppr++; if (Math.abs(price - houseValue(h)) > 100) offAsk++; } return realT(h, b, price, loan, mi, o); };
       try {
       for (let d = 0; d < 365; d++) { vals.clear();
         const prevSale = new Map(liveHouses().filter(h => h.sale).map(h => [h, [h.sale.ask, h.sale.ask0, h.ownerC, h.ownerF]]));
@@ -1912,7 +1913,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         for (const [h, [a, a0, vs]] of prevRent) { if (h.occ < 0 && h.vacantSince === vs && h.rentAsk > Math.max(a, S.rentFl) + 1) rup++; if (h.occ >= 0 && h.occ !== h.ownerC && h.due === S.day + LEASE_DAYS && h.rent > Math.max(a0, S.rentFl) + 1) overR++; /* (the rent floor, 1.5 repair visits, can rise past a first ask) */ }
         for (const c of S.live) { const was = homeOf.get(c); if (c.home >= 0 && c.home !== was) { const h = S.houses[c.home]; if (h.occ === c.id - 1 && h.ownerC !== c.id - 1 && h.due === S.day + LEASE_DAYS) { lets++; if (!(h.rent <= c.moveCap + 1)) budget++; } } homeOf.set(c, c.home); }
       }
-      } finally { window.mortQ = realQ; window.transfer = realT; }
+      } finally { mortQ = realQ; transfer = realT; }
       out.banksLendOnAppraisal = appr > 0 && notAppr === 0 && offAsk > 0;
       out.appraisalLoans = { onAppraisal: appr, other: notAppr, pricedAwayFromValue: offAsk };
       const dS = (S.sold?.n || 0) - (s0.n || 0), dL = (S.lets?.n || 0) - (l0.n || 0);
@@ -1934,7 +1935,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.cutSpeeds = { byHoldingCost: kc, byWaitingCost: kr, pressed: k(0.05, 0.02, 14, 0.3) }; }
     // (4) Taste. Same money tastes, two homes on one lot: a family needing 4 bedrooms takes the 4-bedroom one, a single person
     // the cheaper 1-bedroom; a worker takes the home next to work over one far away that a person without a job would
-    // pick; a rich household pays more for good condition than a poor one.
+    // pick; a rich household pays more for good condition than a poor one. (Twenty-ninth round, fixture: the poor and rich
+    // are taken among households that value a home above nothing; R is now each household's own budget, so the poorest can
+    // be 0, where condition is worth nothing to them and the ratio below is 0/0.)
     { const r = S.mkt.rent, fam = S.live.find(c => !isMinor(c)), base = Object.assign(tasteOf(fam), { R: r, kap: COMP0[2], wx: null, pay: 0 });
       const mk = (bed, ask, lot = 0, cond = 100) => ({ occ: -1, bed, rentAsk: ask, lot, cond, q: 1 }), one = mk(1, Math.round(0.8 * r)), four = mk(4, Math.round(1.2 * r));
       out.tasteBigFamily = rentalFor(fam, [one, four], 2 * r, { ...base, need: 4 }) === four;
@@ -1943,7 +1946,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const A = mk(1, 0, wl), Bf = mk(1, 0, far), t0 = { ...tw, wx: null };
       Bf.rentAsk = Math.max(1, Math.round(homeTaste(w, Bf, t0) - 0.1 * r)); A.rentAsk = Math.round(homeTaste(w, A, t0) - 0.1 * r + 100);   // without a commute: B is the better deal by a dollar
       out.tasteCloserToWork = rentalFor(w, [A, Bf], Infinity, t0) === Bf && rentalFor(w, [A, Bf], Infinity, tw) === A;
-      const byW = S.live.filter(c => !isMinor(c)).map(c => [c, tasteOf(c)]).sort((a, b) => a[1].w - b[1].w || a[0].id - b[0].id), [pc, pt] = byW[0], [rc, rt] = byW.at(-1);
+      const byW = S.live.filter(c => !isMinor(c)).map(c => [c, tasteOf(c)]).filter(([, t]) => t.R > 0).sort((a, b) => a[1].w - b[1].w || a[0].id - b[0].id), [pc, pt] = byW[0], [rc, rt] = byW.at(-1);
       const good = mk(2, 0, 1, 100), worn = mk(2, 0, 1, 40), tp = { ...pt, wx: null }, trr = { ...rt, wx: null };
       const gp = homeTaste(pc, good, tp) - homeTaste(pc, worn, tp), gr = homeTaste(rc, good, trr) - homeTaste(rc, worn, trr);
       worn.rentAsk = Math.round(0.5 * r); good.rentAsk = Math.round(worn.rentAsk + (gp + gr) / 2);

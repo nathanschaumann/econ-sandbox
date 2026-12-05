@@ -1518,31 +1518,31 @@ function bedsNeeded(c) {
 /* ---- Choosing a home by one's own taste (Nathan, 2026-12-03; replaces "the cheapest empty home with enough bedrooms" for
    renters and "enough bedrooms, then empty, then the lowest ask ÷ value" for buyers). Each person puts a money value a month
    on living in each home (homeTaste): a standard home (a new standard 2-bedroom on a lot of average location, no commute)
-   is worth R to them, the rent yardstick by what renters earn (rentYard: day 1's rent-to-wage ratio × today's average wage;
-   was the market rent, see below) × (their spending plan per person ÷ the town's)^TASTE_RICH (richer households put
-   more money on housing); bigger and better homes are worth more by the size, quality, location, condition and apartment
+   is worth R to them, their own: the most their budget would put on housing, but no more than their next-best option
+   (the cheapest empty home's ask per standard home; see tasteOf; was the market rent, then round 28's day-1 yardstick);
+   bigger and better homes are worth more by the size, quality, location, condition and apartment
    weights below; bedrooms beyond what their household needs count only TASTE_EXTRA as much; each bedroom short of it costs
    TASTE_CROWD (log points); condition weighs more the richer they are (κ × (their plan ÷ the town's)^TASTE_COND); and the
    commute to their workplace costs COMMUTE_K of a day's pay per lot of distance, every working day. Renters take the home
    whose value less its asking rent is highest, within their rent budget; buyers the one whose value less the monthly cost
    of owning it at its ask is highest and beats where they live now (see housingDay). Banks still lend on the comparables'
    value (houseValue). Assumed taste weights: size 0.55, location 0.45, condition 0.6, apartment −0.15 (the comparables'
-   starting weights, COMP0: the town's tastes, which sales then reveal); TASTE_RICH 0.7 (the usual income elasticity of
-   housing, ~0.5-0.8); TASTE_EXTRA 0.3, TASTE_CROWD 0.5, TASTE_COND 0.5, COMMUTE_K 1% (about 5 minutes a lot, both ways,
+   starting weights, COMP0: the town's tastes, which sales then reveal); TASTE_EXTRA 0.3, TASTE_CROWD 0.5, TASTE_COND 0.5, COMMUTE_K 1% (about 5 minutes a lot, both ways,
    in an 8-hour day). ---- */
 // (Twenty-eighth round) What a home is worth to someone comes from their own means, not from what the town's other tenants
 // pay: the market rent is the average of the current leases, so with few of them a tenant's own rent set how much every home
 // was worth to them, and they paid whatever their landlord asked at renewal. Seed 5 (round 26), days 2490-2600: 9 -> 2 leases
 // while 67 homes stood empty, the two renewals went $243 -> $3,743 a month (2x the tenant's income) with empty homes asking
 // 0.1-1x the yardstick, and the market rent $332 -> $5,504.
-const TASTE_RICH = 0.7, TASTE_EXTRA = 0.3, TASTE_CROWD = 0.5, TASTE_COND = 0.5, COMMUTE_K = 0.01;
+const TASTE_EXTRA = 0.3, TASTE_CROWD = 0.5, TASTE_COND = 0.5, COMMUTE_K = 0.01;
 // Today's town-wide inputs: the average spending plan per person (payers who planned today) and where each business works.
 function tasteDay() {
   if (S.tasteD && S.tasteD.day === S.day) return S.tasteD;
   let n = 0, sum = 0; const wl = new Map();
   for (const p of S.live) if (p.planDay === S.day && p.planD > 0) { sum += p.planD / (1 + depsOf(p)); n++; }
   S.lots.forEach((L, i) => { if (L.biz && L.biz.occ >= 0 && !wl.has(L.biz.occ)) wl.set(L.biz.occ, i); });
-  return (S.tasteD = { day: S.day, avg: n ? sum / n : 0, wl });
+  const vac = liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore && h.rentAsk > 0);   // the empty homes to let, as the day starts (each household's next-best options)
+  return (S.tasteD = { day: S.day, avg: n ? sum / n : 0, wl, vac, R: new Map() });
 }
 // A person's tastes today: R (cents a month for a standard home), ω (their plan per person ÷ the town's), κ (condition
 // weight), need (bedrooms), and their workplace (lot coordinates; banks have no lot: the town centre) and day's pay.
@@ -1550,13 +1550,34 @@ function tasteOf(c) {
   const T = tasteDay(), p = payerOf(c), pp = p.planDay === S.day ? p.planD / (1 + depsOf(p)) : null;
   const w = pp != null && T.avg > 0 ? Math.max(0.2, Math.min(5, pp / T.avg)) : 1;
   let wx = null, wy = null; if (c.job >= 0) { const i = T.wl.get(c.job); if (i != null) { wx = i % MAP_W; wy = Math.floor(i / MAP_W); } else { wx = TOWN_CX; wy = TOWN_CY; } }
-  return { R: rentYard() * Math.pow(w, TASTE_RICH), w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wx, wy, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
+  const t = { R: 0, w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wx, wy, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
+  let R = T.R.get(c.id);
+  if (R == null) {
+    // (Twenty-ninth round) R is the household's own: the most it would put on housing a month (its rent budget, as maxRent:
+    // its means' month plus what it pays for housing now, less a month of groceries and power for the people it
+    // pays for; the plan is what's left after housing, so a higher rent of its own lowers the plan about as much and doesn't
+    // raise this), and no more than its next-best option costs: the cheapest empty home's asking rent per standard home, by
+    // its own bedroom need and condition weight. (Round 28's R was day 1's rent-to-wage ratio x today's average wage x its
+    // means^TASTE_RICH: a town formula frozen at day 1.) With no empty home to let, the budget alone.
+    // (Its means a day: its spending plan, or its pay less its loan payments when that is more: a household building its
+    // rainy-day fund plans to spend nothing extra for a while but can still afford a home on its pay.)
+    const fixed = (planHousing(p) + bizPayOf(p)) / 30, means = Math.max(p.planD != null ? p.planD : 0, p.inc / INC_DAYS - fixed);
+    const budget = 30 * (fixed + means) - bizPayOf(p) - 30 * (cents(indPrice(0)) + cents(indPrice(1))) * (1 + depsOf(p));
+    let alt = Infinity; for (const h of T.vac) { const a = h.rentAsk / homeShape(h, t); if (a < alt) alt = a; }
+    R = Math.max(0, Math.min(budget, alt)); T.R.set(c.id, R);
+  }
+  t.R = R; return t;
+}
+// How much more (or less) home h is worth than a standard home, to someone with tastes t (size, quality, location, wear,
+// apartment, crowding; not the commute).
+function homeShape(h, t) {
+  const uN = BED_UNITS[t.need], uH = BED_UNITS[h.bed], size = uH <= uN ? uH : uN + TASTE_EXTRA * (uH - uN), short = Math.max(0, t.need - fitB(h));
+  return Math.exp(COMP0[0] * Math.log(size * QUAL_UNITS[h.q]) + COMP0[1] * Math.log(S.lots[h.lot].w) - t.kap * wearOf(h.cond) + APT0 * (h.apt ? 1 : 0) - TASTE_CROWD * short);
 }
 // What living in home h is worth to them a month (cents).
 function homeTaste(c, h, t = tasteOf(c)) {
-  const uN = BED_UNITS[t.need], uH = BED_UNITS[h.bed], size = uH <= uN ? uH : uN + TASTE_EXTRA * (uH - uN), short = Math.max(0, t.need - fitB(h));
-  const L = S.lots[h.lot], x = h.lot % MAP_W, y = Math.floor(h.lot / MAP_W);
-  const v = t.R * Math.exp(COMP0[0] * Math.log(size * QUAL_UNITS[h.q]) + COMP0[1] * Math.log(L.w) - t.kap * wearOf(h.cond) + APT0 * (h.apt ? 1 : 0) - TASTE_CROWD * short);
+  const x = h.lot % MAP_W, y = Math.floor(h.lot / MAP_W);
+  const v = t.R * homeShape(h, t);
   const commute = t.wx == null ? 0 : COMMUTE_K * Math.hypot(x - t.wx, (y - t.wy) * 1.5) * t.pay * 30;
   return v - commute;
 }
@@ -5130,8 +5151,11 @@ function ownTake(c, g, take, tw) {
   return take[g] + (tw.hr[g] * prodRel(c, g) * HOURS_WEEK - tw[g]) * 30 / 7;
 }
 // What this person earns now a month: their job's pay, or out of work, what their own trade pays them (its rate × their
-// productivity in it) times the chance of being in work (the town's employment rate).
-const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) : (c.lastG != null && c.lastG >= 0 && tw.hr[c.lastG] > 0 ? tw.hr[c.lastG] * prodRel(c, c.lastG) * HOURS_WEEK : avgWage) * Math.max(0, 1 - (S.uRate || 0)) * 30 / 7;
+// productivity in it) times what looking for it is worth to them now (askShare: their own chance of a job, from the town's
+// typical spell out of work plus the days they have already looked, against the town's job-loss rate). (Twenty-ninth round:
+// was the town's employment rate over ~3 years. Seed 5, days 2690-2900: 20-24 of ~58 out of work with no openings, yet each
+// counted 93-98% of their trade's pay as what waiting earned them, so founding never looked better.)
+const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) : (c.lastG != null && c.lastG >= 0 && tw.hr[c.lastG] > 0 ? tw.hr[c.lastG] * prodRel(c, c.lastG) * HOURS_WEEK : avgWage) * askShare(c) * 30 / 7;
 // (Tenth round) The best job open to them today, a month (yesterday's openings, at what each would pay them: its rate × their
 // own productivity there, a pension counted as in the job market). A founder who could have had it took it within weeks of
 // opening and their business closed (seed 7, days 14-57: six of eight startups closed at 13-27 days old, each founder
@@ -5176,7 +5200,12 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   // open in the best one (no loan, or it wouldn't pay them) still opens in the next. Only the best was tried: the
   // monopolyDrawsFundedEntrant fixture (round 25), education's paper gain 1.49-1.62 beat the lone farm's 1.38-1.43 on its
   // first two days, nobody opened a school, the funded farm founder was never asked, and the farm cut its price on day 3.
-  const tryG = gp >= 0 ? IND.map((_, x) => x).filter(x => x !== BANK && gain[x] > 1).sort((a, b) => gain[b] - gain[a] || a - b) : [g];
+  // (Twenty-ninth round) The low-paid likewise try every trade that would pay a typical founder more than nothing, best
+  // first: only the best (by take) was tried, and when it couldn't be opened at all (startupTerms null: no premises to be had,
+  // or nothing it could sell pays for equipment) nobody was asked about any other trade. Seed 5, days 2690-2900: utilities had
+  // the highest take on its workers' pay, could not be opened, and 20-24 idle people never looked at another trade.
+  const tryG = gp >= 0 ? IND.map((_, x) => x).filter(x => x !== BANK && gain[x] > 1).sort((a, b) => gain[b] - gain[a] || a - b)
+    : g < 0 ? [] : IND.map((_, x) => x).filter(x => x !== BANK && draws(x)).sort((a, b) => take[b] - take[a] || a - b);
   let pool = gp >= 0 ? founderPool(Infinity) : candidates;
   // A bank needs its founder's own money; if nobody low-paid can put it up, the best other industry gets its chance as before.
   let opened = false;
