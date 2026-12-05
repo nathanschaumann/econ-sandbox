@@ -4921,12 +4921,7 @@ function tick() {
         // payday (its ~30-day average) less its loan payments and rent, whichever is more. A payday that comes short while its
         // sales carry its crew is a timing gap, not too many workers. (It cut to what it had in the till that day: seed 5's
         // spells over 20% out of work were 30-35 such layoffs on single paydays.) Builders' sales are lumpy: what they have.
-        // (Fourteenth round) ... and no more than what actually came into its till over the last pay period after every other
-        // cost (its money now less what it had left after the last payday): the sales average lags a business whose sales
-        // are falling and leaves out what else the till pays (seed 1, years 1-3: 82 runs of 2-12 short paydays in a row; a
-        // school whose 30-day sales read $9.4k a payday against $8k of wages had $7.4k in the till, then $4k, then $0.8k).
-        const revB = Math.round(f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30), flow = f.cashAfter != null ? liq0 - f.cashAfter : revB;
-        const carry = f.g === B ? avail : Math.max(avail, Math.min(revB, flow));
+        const carry = f.g === B ? avail : Math.max(avail, Math.round(f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30));
         let cost = due;
         for (const c of keep) { if (cost <= carry || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
       }
