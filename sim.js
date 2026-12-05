@@ -716,7 +716,7 @@ function entryView(g) {
   if ((IND[g].shop === false && g !== B) || g === BANK) return null;
   const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
   if (!fs.length) return null;
-  const key = [S.startups, S.firms.length, params.startCostX, S.mkt.bld, S.bb.def[g], S.bb.fdef[g], ...all.map(f => f.price + ":" + f.qd + ":" + f.made + ":" + f.hr + ":" + (f.ordRate || 0))].join(",");
+  const key = [S.startups, S.firms.length, params.startCostX, S.mkt.bld, S.bb.def[g], S.bb.fdef[g], bizRate(g, "b"), buildWait(), avgHr(g), ...all.map(f => f.price + ":" + f.qd + ":" + f.made + ":" + f.hr + ":" + (f.ordRate || 0))].join(",");
   if (!EV_CACHE || EV_CACHE.S !== S || EV_CACHE.day !== S.day) EV_CACHE = { S, day: S.day, v: {} };
   const hit = EV_CACHE.v[g]; if (hit && hit.key === key) return hit.view;
   const view = entryViewNow(g, all, fs); EV_CACHE.v[g] = { key, view }; return view;
@@ -3050,15 +3050,20 @@ function homeGainExp() {
   const back = Math.min(730, n - 1); return p[n - 1 - back] > 0 && p[n - 1] > 0 ? Math.log(p[n - 1] / p[n - 1 - back]) * 365 / back : 0;
 }
 const homeWear = h => houseValue(h) - valueAt(h, h.cond - DECAY);       // value a day of wear takes off it (cents)
+// The share of its worth a day of wear takes (κ × a day's wear): what it would sell for and the rent it brings both fall at it.
+const wearRate = h => S.mkt.th[3] * Math.min(DECAY, Math.max(0, h.cond)) / 100;
 // Who is selling home h and what waiting costs them. pressed: they need the money (the sale won't be a comparable).
+// (Ninth round: wear is a share of what the home will fetch, added to the waiting cost ρ, not a fixed cost a day at the
+// comparables' value: a seller whose ask had fallen to 1% of the comparables still counted a day's wear at their full value,
+// $152 a day on a home it then sold for $50 (seed 1, day 647-660), so cutting to any price beat waiting.)
 function homeSeller(h) {
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), o = h.ownerC >= 0 ? S.cit[h.ownerC] : null;
-  const rentIn = o && h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 30 : 0, c = homeWear(h) - rentIn;
-  if (h.fore && h.loan != null) { const b = S.firms[S.loans[h.loan].bk]; return { rho: (S.rate + (b.lam || 0)) / 36500, c, D: 0, pressed: true, forced: true }; }
-  if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; return { rho: (f.g === BANK ? S.rate + (f.lam || 0) : buildRate() * 100) / 36500, c, D: 0, pressed: !!h.fore, forced: true }; }
-  const l = h.loan != null ? S.loans[h.loan] : null, rho = (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500;
+  const rentIn = o && h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 30 : 0, c = -rentIn, w = wearRate(h);
+  if (h.fore && h.loan != null) { const b = S.firms[S.loans[h.loan].bk]; return { rho: (S.rate + (b.lam || 0)) / 36500 + w, c, D: 0, pressed: true, forced: true }; }
+  if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; return { rho: (f.g === BANK ? S.rate + (f.lam || 0) : buildRate() * 100) / 36500 + w, c, D: 0, pressed: !!h.fore, forced: true }; }
+  const l = h.loan != null ? S.loans[h.loan] : null, rho = (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500 + w;
   const pressed = owes(o) > 0 || o.cash + o.dep < 14 * essDay, dr = o.debt > 0 && S.firms[o.debtBk] ? S.firms[o.debtBk].rate / 36500 : 0;   // in debt: what the debt costs them
-  return { rho: Math.max(1e-6, rho, dr), c, D: pressed ? Math.max(7, (o.cash + o.dep) / essDay) : 0, pressed, forced: false, o };
+  return { rho: Math.max(1e-6, rho, dr > 0 ? dr + w : 0), c, D: pressed ? Math.max(7, (o.cash + o.dep) / essDay) : 0, pressed, forced: false, o };
 }
 // Sellers measure asks against the home's comparables' value (saleRef). (With one ask chosen from the record, plan item 6,
 // that fed sellers' low asks back into the value, so it was a year of the rent yardstick at the opening price-to-rent ratio;
@@ -3077,7 +3082,7 @@ function saleStart(h) {                                                // (see r
 // What a forced sale brings (cents): what the listing is worth to a bank selling it after a foreclosure (the best ask held
 // from the record, at the bank's waiting cost: its mortgage rate plus how short of money it is), less the foreclosure costs.
 function forcedWorth(h, c) {
-  const R = saleRef(h), Hz = S.hz.S, b = h.loan != null ? S.firms[S.loans[h.loan].bk] : null, rho = (S.rate + (b && b.lam || 0)) / 36500;
+  const R = saleRef(h), Hz = S.hz.S, b = h.loan != null ? S.firms[S.loans[h.loan].bk] : null, rho = (S.rate + (b && b.lam || 0)) / 36500 + wearRate(h);
   let best = 0; for (let z = HZ_LO; z <= 1 + 1e-9; z += 0.05) { const l = hzRate(Hz, z); best = Math.max(best, (l * R * Math.exp(z) - c) / (l + rho)); }
   return best * (1 - FORE_COST);
 }
@@ -3093,7 +3098,7 @@ function homeCut(h, ask = h.sale.ask) {
 function keepWorth(h, s) {
   const letShare = r => { const z = Math.log(r / letRef(h)), l = ownLet(h) * hzRate(S.hz.R, z); return l / (l + hzRate(S.hz.RE, z)); };
   const r = h.occ === h.ownerC ? rentRef(h) : h.occ >= 0 ? h.rent : rentTarget(h) * letShare(rentTarget(h));
-  return (r / 30 - homeWear(h)) / s.rho;
+  return r / 30 / s.rho;                                                  // (s.rho counts wear: the rent falls with it)
 }
 function housingDay(essDay) {
   const P = params, live = liveHouses(), rng = S.rng;
@@ -3230,7 +3235,9 @@ function housingDay(essDay) {
         if (!a.s.forced && !a.s.pressed && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it (a landlord cashing out too, eighth round: it listed because the comparables valued the home above what its rent earns, and sold it at 3-10% of its rent value once its ask fell)
         else h.sale.k = a.k;
       }
-      if (h.sale) h.sale.ask = Math.max(1, Math.round(h.sale.ask * Math.exp(-h.sale.k)));
+      // (Its plan, cutPlan, stops the ask at the lowest the record has seen, HZ_LO below the reference, and waits there; the ask
+      // kept falling past it, to a cent: seed 1, day 660, a home valued $465k sold for $0.00 after 119 days.)
+      if (h.sale) h.sale.ask = Math.max(1, Math.round(Math.max(Math.min(h.sale.ask, saleRef(h) * Math.exp(HZ_LO)), h.sale.ask * Math.exp(-h.sale.k))));
     }
     if (h.occ < 0 && h.ownerC >= 0 && !h.fore && S.day > h.vacantSince) {
       if ((S.day - h.vacantSince) % 7 === 0 || h.rk == null) h.rk = rentCut(h);

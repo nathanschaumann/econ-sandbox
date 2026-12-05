@@ -141,20 +141,24 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     settleJob(rich);                                                   // (paid for the days worked at their job first: leaving it settles them)
     // (Fixture: the richest can pay for it without a loan: what's missing, plus a margin, moved to them in savings from the
     // others, richest first, so this case is self-funded whatever the town's land prices are that day.)
-    { const need = startupTerms(rich, REP, avgWage, essDay).cost; let miss = Math.round(1.2 * need) + 60 * essDay * (1 + depsOf(rich)) - rich.cash - rich.dep;
+    // (Ninth round: a business that needs a building, so the builders get paid; it was a repair shop, which since the seventh
+    // round needs none (aB 0: repairers work on their customers' homes) and so ordered nothing from the builders.)
+    const G1 = [6, 9, 8, 4, 0].find(g => IND[g].aB > 0 && startupTerms(rich, g, avgWage, essDay)) ?? REP;
+    { const need = startupTerms(rich, G1, avgWage, essDay).cost; let miss = Math.round(1.2 * need) + 60 * essDay * (1 + depsOf(rich)) - rich.cash - rich.dep;
       for (const o of S.live.filter(c => c !== rich && c.dep > 0).sort((a, b) => b.dep - a.dep || a.id - b.id)) { if (miss <= 0) break; const x = Math.min(o.dep, miss); moveDep(o, rich, x); miss -= x; } }
-    const t1 = startupTerms(rich, REP, avgWage, essDay), b1 = t1.builder, bc0 = b1.cash, w0 = rich.cash + rich.dep, nbl0 = S.bl.length;
-    const f1 = foundBusiness(rich, REP, t1);
+    const t1 = startupTerms(rich, G1, avgWage, essDay), b1 = t1.builder, bc0 = b1.cash, w0 = rich.cash + rich.dep, nbl0 = S.bl.length;
+    // ("Startup costs" scales the equipment a founder buys: since the eighth round its size is the founder's own plan, the
+    // mix of buildings and machines that makes its expected sales cheapest (entryView), not weeks of the average wage.
+    // Measured before it opens: once open it is one more seller, and the next founder's share is smaller.)
+    { const x0 = params.startCostX, v1 = entryView(G1); params.startCostX = 2 * x0; const v2 = entryView(G1); params.startCostX = x0;
+      out.startupCostScales = !!v1 && !!v2 && t1.base === v1.cost && v1.cost > 0 && v1.kit[0] > 0 && v1.kit[1] > 0 && Math.abs(v2.cost / v1.cost - 2) < 1e-6 && v2.kit[0] === 2 * v1.kit[0] && v2.kit[1] === 2 * v1.kit[1]; }
+    const f1 = foundBusiness(rich, G1, t1);
     // Its cost: its machines (budgeted), plus its premises: a lease's first month, a building bought, or a lot (its land
     // value) and its first buildings, ordered from the builder (paid now).
     const sp1 = t1.space, cm1 = t1.base - t1.baseB;
-    out.startupSpace1 = sp1.kind;
+    out.startupSpace1 = IND[G1].id + ": " + sp1.kind;
     out.startupPaysBuilders = t1.cost > 0 && t1.loan === 0 && t1.cost === cm1 + sp1.up + sp1.cb + sp1.wc && f1.mBud === cm1 && f1.cash === cm1 + sp1.wc && hasSpace(f1) && (sp1.kind !== "land" || (f1.onB > 0 && b1.cash - bc0 >= sp1.cb))
       && w0 - rich.cash - rich.dep === t1.cost && f1.cost === t1.cost && f1.loan == null && S.bl.length === nbl0 && ok();
-    // ("Startup costs" scales the equipment a founder buys: since the eighth round its size is the founder's own plan, the
-    // mix of buildings and machines that makes its expected sales cheapest (entryView), not weeks of the average wage.)
-    { const x0 = params.startCostX, v1 = entryView(REP); params.startCostX = 2 * x0; const v2 = entryView(REP); params.startCostX = x0;
-      out.startupCostScales = !!v1 && !!v2 && t1.base === v1.cost && v1.cost > 0 && Math.abs(v2.cost / v1.cost - 2) < 1e-6 && v2.kit[0] === 2 * v1.kit[0] && v2.kit[1] === 2 * v1.kit[1]; }
     // 2. A founder with no savings (their money handed to the richest, so none is lost) gets a loan, priced for them. A
     //    founder borrows only for a business expected to pay its way at the rate offered (see financeTerms): where the
     //    industry's sales today wouldn't, the fixture says shoppers want ten times what its businesses make (as in (E)).
