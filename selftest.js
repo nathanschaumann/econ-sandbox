@@ -896,6 +896,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     while (S.day % params.payday !== params.payday - 1) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const f = openFirms().filter(x => x.g !== B && x.g !== BANK && S.cit.filter(c => c.job === x.id).length >= 3).sort((a, b) => a.id - b.id)[0];
+    // (Thirtieth round) fixture: no layoffs at its weekly price review, which falls on its paydays (every 14 days, review
+    // every 7, farm 0): workers let go at the review earlier that day are paid in full (settleJob), not by the payroll this
+    // checks. On this round's path the farm let 2 of 10 go at the review, their full pay lifted paidShare to 0.60 while the
+    // payroll paid 0.44 (round 29's path let none go at the review).
+    if (f.px) f.px.ex = -Infinity;
     const staff = S.cit.filter(c => c.job === f.id), rich = S.live.slice().sort((a, b) => b.cash - a.cash)[0];
     // fixture: leave it 40% of its payroll less a day's sales (it sells on payday before it pays: a farm's day of groceries
     // took it from 40% to 61-65%, thirteenth round), and no machine budget (wages come before machines still to be bought)

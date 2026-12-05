@@ -2693,3 +2693,66 @@ days; missed payrolls a year 52 / 103 → 90 / 87 → 83 / 127 → 46 / 116; rea
 (151 of 183); highest markup 35× / 28× → 17× / 25× → 33× / 43× → 25× (farm, day 413) / 57× (farm, day 301); bank failures (round
 26) 3 / 13 → 0 / 0 → 1 / 1. Startups' realised ÷ expected 0.73 / 0.40 → 0.81 / 0.84. Owners 77.6% / 83.2% → 84.3% / 86.1%. Money
 bad days 0.
+
+## Thirtieth round (2026-12-05): the cheap seller that sells out, owner-operators' own day, unpaid wages in the owners' record, why startups close
+Traced with Node (one town, at most 10 years, seeds 1 and 5). Self-checks: only the ones testing this round's code, once.
+- **A seller that sells out and can't hire prices where what is wanted meets what it makes (kept, `priceWeek`: `noHands`,
+  `pPlan`, mode "clear").** Seed 5 (round 29, days 280-315): farm 43 at $33-37 sold out every day (17-27 wanted, 8 made), posted
+  1-2 openings nobody filled (nobody out of work; its raises are limited by `rateChoice`'s rMax), and priced on its markup
+  (e −1.75 over a marginal cost of $13-15), while the shoppers it turned away paid $190-240 at farms 0 and 48 (their demand
+  read inelastic, −0.3 to −0.9, since overflow shoppers come whatever they ask). Now, when it sold out on PX_OUT+ days with
+  shoppers turned away AND its openings went unfilled on PX_OUT+ days since its last review, it prices at least where its own
+  curve says the wanted units come down to what it makes (still within the weekly step); the output it plans (and hires toward)
+  stays what sells at its markup price, so it keeps trying to grow. Its higher price raises what a hire is worth to it
+  (`outVal`), so its raises go further. **Tried first and dropped:** the same without the "can't hire" condition: in the town's
+  first months nearly every business sells out while it can still hire, so prices rose instead of output (seed 5's CPI year 1
+  415-738) and seed 5 spent 274 days over 20% out of work. Highest markups 25× / 57× → 22.5× (farm, day 329) / 35× (machine
+  maker, day 2842); the seed-5 farm shape did not recur.
+- **Seed 1's real GDP: one-person businesses priced on their own draw (kept, `costHr`, `f.alt`).** Year 10, round 22 vs round 29
+  (60-day averages): CPI 169 → 529 while nominal GDP per person rose 27k → 62k; workers 66 → 58 (retired 15 → 22); farms 16 → 24
+  workers for 130 → 121 units (machines per farm $4-10k → $1-2k; the machine maker one firm at $190 vs two at $40); and services
+  sold far less: transit 26 → 15 a day, restaurants 25 → 12, repairs 3.4 → 1.6. Their posted rates: farms $10-11 an hour, but
+  one-person restaurants $61, transit $51, textiles $44-48, utilities $33-37 (round 22: all $6-12). Traced (seed 1, round 29,
+  years 1-2): a founder alone in their business posts an opening nobody fills, so `rateChoice` raises its rate ("short"),
+  which is also the founder's own draw; the price is a markup on that rate, the higher price raises what a worker is worth,
+  and the next raise follows (transit firm 44, days 336-364: $6.5 → $16.6 an hour at a $144 fare). To its owner the founder's
+  day costs what they could earn working for someone else, not the draw they pay themselves. **Changed:** an owner-operator
+  alone in its business (the founder, holding shares) counts its labour at the lesser of its rate and the town's going rate
+  (`avgHr` excluding itself), refreshed at each price review. Its rate and draw are unchanged. Seed 1 real GDP/person yr10
+  $11,548 → $16,382.
+  Not changed: the machine maker's markup and retirements (both owners' and households' own choices, not traced further).
+- **Unpaid wages count against what a business earns (kept, `flowSeen`'s `owedShort`).** Seed 5 (this round's code before the
+  change, 10 years): 1,265 of 1,329 short paydays were at one-worker businesses (not owner-operators) whose sales were a median
+  0.35 of their payroll. The part of the payroll left unpaid is forgiven (`c.acc` to 0), so it never touched the free cash the
+  owners' record reads: their record read about even and they kept carrying on (the round-17 choice compares that record at
+  the required yield with the capital sold). Carrying on means paying the crew in full, so the unpaid part now counts against
+  that payday's earnings. Seed 5 missed payrolls 116 → 87 a year. Left: 791 of the remaining 872 are still one-worker
+  businesses (sales a median 0.6 of payroll); the most are the only business in their trade (a school with 78, a clinic with
+  45), which never closes by the round-18 rule, and young businesses whose founder's forecast still carries their record.
+- **Why startups close (traced; not changed).** Seed 5, this round's code, 173 startups closed within 3 years (median 165 days
+  open): the last person out was the founder leaving for a job in 131 (farms 29, builders 23, the machine maker 19, repairers
+  16), layoffs in 22, a hired worker quitting in 19, no premises in 1. A founder leaves when a job pays more than their own pay
+  plus their stake (`mineOf`: in the first year the founder's forecast as the town's record scales it); that is their own
+  choice on what they see, and founders' forecasts (realised ÷ expected 0.60 / 0.47 this round) are still high, so the stake
+  overstates and leaving is, if anything, late. Not changed. On round-29 code it was the same shape (116 of 213; builders 43).
+- **Seed 5's bank failures (open).** 6 on this round's code (round 29: 1): all from company-loan defaults: four banks 210-354
+  days old with $1-5k of equity each lost $9-16k on one company loan; two old banks lost $206k and $1.17M. A capital rule of 8%
+  lets a young bank make one loan many times its equity. Open, first: whether a bank's owners, pricing its own ruin, would
+  lend that much to one borrower.
+- **Seed 5's prices drift down (open).** Round 29 and this round alike: money moves into bank vaults (61% → 75-95% of the
+  town's money over 10 years) while pockets fall (35% → 4-28%); spending and prices fall with it (CPI ~640 → 94-179 on
+  round 29, → 38-346 on this round's variants), and the years-7-9 spells out of work sit in that slide.
+- **payrollShort's fixture (rewritten, named here).** Its farm (farm 0) reviews its price every 7 days on the same day as its
+  14-day payday; on this round's path the review let 2 of 10 go earlier that day, paid in full when let go, which lifted the
+  measured paidShare to 0.60 while the payroll paid 0.44. The fixture now holds off review layoffs that day; the check is
+  unchanged; it passes.
+- **Self-checks (Node, selftest.js sections through a small runner; no browser run).** payrollShort / payrollShortLaysOff:
+  pass (after the fixture change above; it failed before it at 0.60). priceRun section (priceRun, priceStepLimitInRun,
+  priceOnDecisionDayOnly, rateChangesWeekly, hourlyCounts, accrualAtRate, hourlyMoneyConserved, bigMacFromRate): pass.
+
+### Thirtieth round: results (seeds 1 and 5, 10 years each; round 22 → 28 → 29 → 30)
+Out of work 3.35% / 0.41% → 1.43% / 3.49% → 0.14% / 1.95% → 1.21% / 1.31%; longest run over 20% 2 / 0 → 0 / 63 → 0 / 29 → 0 / 21
+days; missed payrolls a year 52 / 103 → 83 / 127 → 46 / 116 → 83 / 87; real GDP/person yr10 $16,194 / $17,639 → $13,283 / $18,006
+→ $11,548 / $18,498 → $16,382 / $14,024; startups closed within 3 years 68% / 74% → 81% / 78% → 84% / 83% → 86% (155 of 181) /
+89% (173 of 194); highest markup 35× / 28× → 33× / 43× → 25× / 57× → 22.5× (farm, day 329) / 35× (machine maker, day 2842); bank
+failures (round 26) 3 / 13 → 1 / 1 → 0 / 6. Startups' realised ÷ expected 0.81 / 0.84 → 0.60 / 0.47. Money bad days 0.
