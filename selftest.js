@@ -851,7 +851,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // on this code's path the business, empty before the fixture, raised to fill its crew and sits above a hire's worth on
     // day 77, so it turns applicants away and would cut. Its weekly review is held until the payday: the rate stays put
     // by construction, and what is checked is that the posting is what gets paid.)
-    while (S.day < day0 + params.payday) { f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0; f.hrDay = S.day; for (const c of S.cit) if (c.job < 0) c.idleDays = 0; tick(); if (money() !== S.total) ok = false; }
+    // (Sixteenth round: and so are its layoffs of output it doesn't need, f.px.ex: eight hires a clinic doesn't need are let go
+    // within two weekly decisions now that services keep only the capacity their margin pays for; 5 of 8 were gone by payday.)
+    while (S.day < day0 + params.payday) { f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0; f.hrDay = S.day; if (f.px) f.px.ex = 0; for (const c of S.cit) if (c.job < 0) c.idleDays = 0; tick(); if (money() !== S.total) ok = false; }
     const paid = hires.filter(c => c.job === f.id && c.lastPayDay === S.day && !f.payShort), ratios = paid.map(c => { const e = c.pays.at(-1); return e[1] / e[2] * HOURS_WEEK / c.postAt; }).sort((a, b) => a - b);
     out.postedPay = { firm: f.name, hired: hires.length, paid: paid.length, rateMoved: f.hr !== hr0, ratios: ratios.map(r => +r.toFixed(4)) };
     out.postedPayIsPaid = hires.length === 8 && paid.length >= 6 && f.hr === hr0 && ratios.every(r => r >= 0.999 && r < 1.3) && Math.abs(ratios[ratios.length >> 1] - 1) < 0.02 && ok; });
@@ -1038,7 +1040,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // and its chosen price ends no higher than it started.
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     const r = S.firms[addFirm(newFirm(0, "Rival farm", f.price, null, S.day))];
-    r.hr = Math.max(f.hr, avgHr()); r.kb = f.kb;   // (twelfth round: at least the town's average rate; at the farm's own, $2.62 an hour on this path against the town's ~$8, its founder and crew left for other jobs on the first day and it closed) r.km = f.km; r.tech = f.tech;
+    r.hr = Math.max(f.hr, avgHr(), ...openFirms().filter(x => x !== r && x.g !== BANK).map(x => x.hr)); r.kb = f.kb;   // (sixteenth round: and at least the best rate any business posts: at the town's average its founder left on day 54 for a better-paid job and it closed)   // (twelfth round: at least the town's average rate; at the farm's own, $2.62 an hour on this path against the town's ~$8, its founder and crew left for other jobs on the first day and it closed) r.km = f.km; r.tech = f.tech;
     const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
     settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);   // its one worker founded and owns it (so stays)
     // (Money just moves, from the richest's cash and savings: by now most people's money sits in their bank, so their pocket
@@ -1051,7 +1053,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     fromRich(f, Math.round(f.hr * HOURS_WEEK * 12 * crewOf(f).length));
     f.price = 1.2 * margCost(f) / 100; f.px = null; const pcB = f.price; let okB = true, soldB = 0, madeB = 0;
     for (let d = 0; d < 70; d++) { r.price = 0.85 * f.price; r.stock = 1e5; tick(); if (money() !== S.total) okB = false; soldB += f.sold; madeB += f.made; }
-    out.rivalUndercuts = { chosen: +(f.px.pc / pcB).toFixed(3), e: +f.px.e.toFixed(2), sold: soldB, rivalOpen: !r.closed };
+    out.rivalUndercuts = { chosen: +(f.px.pc / pcB).toFixed(3), e: +f.px.e.toFixed(2), sold: soldB, rivalOpen: !r.closed, rivalClosedDay: r.closedDay ?? null, d0: S.day - 70, ownerCloses: S.ownerCloses || 0, rivalMiss: r.missRun || 0, founderJob: w.job, rivalCash: r.cash, rivalHr: r.hr };
     out.rivalStopsRaise = !r.closed && f.px.pc <= pcB * (1 + 1e-9) && soldB < 0.1 * 70 * f.made;
     out.rivalMoneyConserved = okB; });
   // (A2-A4) Barriers and easy entry, with startups on. The farm with the most staff is the one that sells: its rivals (if
@@ -1156,7 +1158,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     for (let d = 0; d < 140; d++) { topUp(); const pc0 = f.px.pc; rivalsAbove(f); tick(); if (d < 10) if (money() !== S.total) ok = false;
       const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; log.push(L.mode[0] + (L.threat == null ? "" : L.threat) + "/" + (L.pc / entryView(gR).pLim).toFixed(2) + "/" + openFirms(gR).length); if (L.mode === "limit") { limits++; if (L.pc > L.lim * (1 + 1e-9) && L.pc < pc0 / (1 + params.priceWeek / 100) * (1 - 1e-9)) over++; } } }
     out.easyEntry = { funded, limits, over, chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), newcomers: openFirms(gR).length - n0, log: log.join(" ") };
-    out.easyEntryLimitPrices = funded >= 3 && limits >= 3 && over === 0 && log.every((m, i) => m[0] !== "f" || !log[i].endsWith("1"));
+    out.easyEntryLimitPrices = funded >= 3 && limits >= 3 && over === 0 && log.every(m => m[0] !== "f" || m.split("/").at(-1) !== "1");   // (sixteenth round: was endsWith("1"), which also matched 11 sellers)
     out.easyEntryMoneyConserved = ok && m0 === S.total; params.startCostX = cx0; });
   // (C) A shop making goods that keep (clothing: not manufacturing, which also sells machines to businesses), with a crew
   // (workers it can lay off) and 40 days' sales of extra stock. It counts that stock as cheap (its marginal cost is
@@ -1194,7 +1196,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   sec(["profitLayoffs","profitLaysOffQuarter","profitKeepsNeeded","profitLayoffMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick(); params.startupDays = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
-    const f = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil >= 1 && x.made > 0 && crewOf(x).length >= 4).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    const f = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil >= 1 && x.made > 0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
+    // (Sixteenth round: services now keep the capacity their margins pay for, and on this path none has 4 workers at day 200;
+    // the fixture staffs the biggest up to 4 and scales today's output with its crew's productivity.)
+    { const u0 = crewOf(f).reduce((a, c) => a + prodRel(c, f.g), 0); staffUp(f, 4); const u1 = crewOf(f).reduce((a, c) => a + prodRel(c, f.g), 0); if (u0 > 0) f.made *= u1 / u0; }
     const staff = crewOf(f), n0 = staff.length, q = 0.2 * f.made, m0 = money();
     if (!S.cit[f.founder - 1] || S.cit[f.founder - 1].job !== f.id) f.founder = staff.slice().sort((a, b) => prodRel(a, f.g) - prodRel(b, f.g) || a.id - b.id)[0].id;   // fixture: its least productive worker founded it
     f.pw = { q: 7 * q, d: 7, out: 0, s: 0 }; f.qv = 0;

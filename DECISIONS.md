@@ -1818,3 +1818,71 @@ unemployment 3.85% → 4.58%; missed payrolls a year 150 → 194; homeless 0.1 �
 GDP/person yr10 (30-day window) $8,971 → $8,181; startups a year 10.6 → 10.2, closed within 3 years 88% → 85%; homes at
 year 10 65.5 → 68.5; highest markup 78× → 25× (utilities, year 1); at year end 24× → 6.5×. CPI (mean of seeds, yr1 / yr2 /
 yr5 / yr10) 628 / 850 / 802 / 386 → 1,040 / 880 / 804 / 450.
+
+## Sixteenth round (2026-12-05): what businesses make and don't sell, extras, missed payrolls
+Measured with Node traces (one town, at most 10 years), quick.sh once, and targeted self-checks in the browser at 1280×800.
+- **Unsold output: where it came from (traced, seed 1, years 2-3, day-0 dollars a person a day: made 28.8, sold 19.9).**
+  Services planned 1.7-2.9× what they then sold (health 2.9×, repair 2.6×, education 2.7×) while their forecast of units
+  wanted was only 7-20% high: the gap was the capacity rule (average plus one standard deviation of daily demand, whatever
+  the margin). Doctors and repairers also counted a turned-away customer who came back as a lost sale and a sale. Later
+  (years 6-7) farms' forecasts were 2.85× what was wanted: a seller's own-price elasticity read −16 to −20 from weeks when a
+  rival moved its price too, and a 9% cut then forecast 885 a day against a town buying ~150.
+- **Services keep the capacity their margin pays for (kept).** `priceWeek`'s `busy`: capacity where the chance of a day
+  that busy equals marginal cost ÷ price (newsvendor, on its own sales record): below the average when the margin is thin,
+  above it when wide. Planned ÷ sold for services: 1.7-2.9 → 0.3-1.6.
+- **A returning shopper is one sale (kept).** When a turned-away shopper later buys, each business that counted them as
+  lost takes its share back (`f.back`); units wanted = sold + lost − back.
+- **No forecast above the whole town's demand (kept).** `q1` ≤ the town's demand curve (`townDemand`) through its sellers'
+  units wanted at their average price, and never less than that whole market when pricing at or under its average. Not round
+  13's tried rule (output never above the town's demand at its own price): this bounds the forecast, through today's whole
+  market. Farms' forecast ÷ wanted: 2.85 → 1.14.
+- What is still unsold (years 7-8, ~21%): one-person businesses that can't make less than one worker makes (repair: 7
+  sellers, 97% one-person, 3.5 of 5.6 made unsold), and farms' spoilage (stock ~1 day against a norm of half). Open; the
+  minimum-output rule (task 5) not touched.
+- **Extras falling after year 1 (traced, not changed).** Seed 1 real spending a person a day: essentials 11.0 / 12.2 / 11.8
+  / 12.3 in years 1-4, extras 14.7 / 9.0 / 9.0 / 8.3. Real income a person a day fell 43.6 → 21.2 from year 1 to year 2 (the
+  first-year price surge, CPI 269 → 690, while pay lagged), and from year 2 on households spent about what they earned
+  (21.2 / 21.2). In year 1 they spent only 52% of their own spending plans (their wants for extras, not their budgets,
+  held them back); from year 2, 115-134% (essentials beyond the day's budget come out of savings). The retirement and
+  rainy-day limits cut plans by under 4%. No household mis-measure found: extras are what is left of a smaller real income
+  after essentials. The cause is the price surge and the output side (above), not saving.
+- **Missed payrolls (traced).** Seed 1, first four years: 372 short paydays, all but a handful at businesses run by one
+  person. Three causes, fixed:
+  - *Wages paid in cash out of the bank's vault (kept: paid by transfer).* A business's savings paid wages only as far as
+    its bank's vault could pay; businesses paying earlier on a payday emptied the vaults (the wages sat in workers' pockets
+    until the next day), so later ones missed with their own money in the bank (day 336: a farm short with $48,920 saved).
+    Now the till pays first and the rest moves by transfer into the worker's account (deposits move, banks settle with
+    `ibPay`; money is unchanged). Everything else a business pays is unchanged.
+  - *Co-owners' counter-offers stacked (kept: counted whole).* Round 15's raise to keep a departing founder compared each
+    raise alone with earnings measured at the last payday, so raises stacked unseen: one restaurant's founder reached 12×
+    its posted rate with sales a tenth of the payroll. Now the test counts all the founder's pay above the posted rate,
+    earnings are gross of the raise they were measured after (`f.fdisc`), and no raise follows a short payday.
+  - *Businesses that can't pay their crew never closed (kept: owners close them).* Years 8-9: 467 short paydays, every one
+    one-person, most priced under cost (utilities at $14-17 on $18-39), the worker paid 3-50% for years. Now a second short
+    payday in a row, with a payday of sales (less loan payments and rent) under the kept crew's pay and a rival open in the
+    trade, and its owners close it (`S.ownerCloses`). Not a pay cut.
+  Missed payrolls a year (seeds 1 and 5): 194 → 145.
+- **Open:** the worst day is now 56-59% out of work, days 14-31 (both seeds): the day-0 town employs everyone, and its
+  services were staffed above what their first weeks' demand needs; they let go at their first two weekly reviews instead
+  of keeping a buffer (it recovers within ~18 days; was 43% at worst). The highest markup is a 137× week (manufacturing, two
+  sellers, day 406); at year end 2.3× / 7.1×. Startups: realised ÷ forecast while open 0.32 → 0.36.
+- **Self-checks.** easyEntryLimitPrices: the check's "not alone" test was `endsWith("1")`, which also matched 11 sellers;
+  now it reads the seller count (its stated meaning; passes). rateRaisedWhenShort passes on this path: the raise is
+  (worth + n × rate) ÷ (n + 1), which from a quarter of the worth is exactly 1.5× with 5 workers and more with fewer, so it
+  passed or failed with the fixture firm's crew size, not a rule. Fixtures rewritten (paths, not checks): profitLayoffs (no
+  service had 4 workers at day 200: the biggest is staffed up to 4, output scaled with its crew); rivalStopsRaise (the rival
+  pays at least the best posted rate: at the town's average its founder left on day 54 and it closed); postedPayIsPaid (its
+  output layoffs are held through the payday like its rate review: 5 of 8 unneeded hires were let go first).
+- Browser 1280×800, targeted: pass moneyConserved's section (day1500 included), sickStaffsDoctors, handoffKeepsBusiness,
+  retireeBuysGroceries, employedSwitchAnyDay, postedPayIsPaid, payrollShortLaysOff, undercut, loneRaisesWhenInelastic,
+  rivalStopsRaise, easyEntryLimitPrices, stockSoldDownByPrice, stockPriceRecovers, profitLayoffs, monopolyEntry, loneMarkup,
+  rateRaisedWhenShort, startupGetsLoan, priceRun. Fail: noEntryBelowEntryPrice and highProfitDrawsEntry (pass with the old
+  service capacity rule, fail with the newsvendor one: newcomers open in the fixture's farm trade the day it prices 10% under
+  the entry price; not traced): open, not loosened.
+
+### Sixteenth round: results (seeds 1 and 5, 10 years each, round 15 → round 16)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 4.58% → 1.79% (seed 1 2.32%, seed 5 1.26%); longest run over 20%:
+seed 1 61 → 41 days, seed 5 81 → 18; worst day 43% → 59% (days 14-31, above); missed payrolls a year 194 → 145; real
+GDP/person yr10 (30-day window) $8,181 → $13,137; startups a year 10.2 → 14.3, closed within 3 years 85% → 84%; owners at the
+end 81.8% → 91.3%; homes at year 10 68.5 → 96.5; highest markup 25× → 137×, at year end 6.5× → 4.7×. CPI (mean of seeds,
+yr1 / yr2 / yr5 / yr10) 1,040 / 880 / 804 / 450 → 519 / 674 / 372 / 276. quick.sh (4 seeds × 5 years): unemployment 2.12%.
