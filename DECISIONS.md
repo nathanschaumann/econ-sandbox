@@ -2383,3 +2383,66 @@ closures and no startups for the whole spell (every trade's entry gain below zer
 not the labour limit); employment fell by attrition, farms 12 → 7.
 Seed 1's 115-day spell on the final code is not traced (budget); open, trace it first next round. Also open: seed 5's
 missed payrolls (115 a year), prepaid rebuilds served after business building orders, land worth twice a home in year one.
+
+## Twenty-fifth round (2026-12-05): services' capacity at its own cost, land by when it would be built on, prepaid work by pay
+Measured with Node traces (one town, at most 10 years, seeds 1 and 5), self-checks run through selftest.js in Node and a
+targeted browser run at 1280×800.
+- **easyEntryLimitPrices: round 24's loosening reverted exactly** (the original condition: no full-price decision while the
+  farm sells alone). It now fails, and is left failing (not rewritten). Traced: on the full-price days the farm's own best
+  price is under the limit price (0.80-0.94 of the entry price), so it has nothing to limit. The entry price is high (13.8×
+  the farm's cost) because a newcomer could staff only its founder (`Lmax` 1 every day: nobody out of work, nobody would
+  leave their job at the farms' going rate, $3.66 an hour on this path, and others' unfilled openings claim anyone free).
+  So the fixture no longer builds easy entry. Neither (a) nor (b) is done: no removed rule explains it (round 24's labour
+  limit is a rule added, not one Nathan removed), and keeping 6 people out of work in the fixture did not help (their old
+  employers' openings claimed them: still `Lmax` 1). The real gap: a founder can't offer more than the trade's going rate
+  to draw a crew, which a profit-seeking founder would (round 23's attempt at this failed other entry checks). Open.
+- **rivalStopsRaise fixture: round 24's rewrite had put `r.kb = f.kb; r.km = f.km; r.tech = f.tech` inside its comment**, so
+  the rival copied none of the farm's kit. Moved back out of the comment (the check passes either way).
+- **Seed 1's 115-day spell (round-24 code, days 1855-1969), traced.** The town's main utility (90% of its power and
+  water) let 2-3 go every week, 11 → 1 workers in four weeks (days 1805-1833), while it expected to sell 82-96 units a
+  day; nobody entered (every trade's entry gain below zero at any price but farms'), and it ended when builders hired 7.
+  Cause: a service keeps capacity where the chance of a day that busy equals marginal cost ÷ price (round 16), but it
+  costed every capacity level at the marginal cost of today's output. Its price was 1.12× that cost, so it kept 37 units
+  under its expected sales; each week's lower output was costed the same way again. On its buildings and machines output
+  is aQ × L^aL, so the marginal cost at a smaller capacity is lower (× (capacity ÷ today's output)^((1 − aL) ÷ aL)).
+  **Kept (`busy` in the pricing step): it picks the capacity where that chance equals the marginal cost at that capacity
+  ÷ price.** With it, the same decision on day 1805 keeps ~75 units of 96 rather than 59.
+- **Land, traced (seed 1, year one, round-24 code).** The empty-lot value is recent lot sales blended with the builders'
+  bid (the best design's profit at the cheapest crew's marginal cost). The bid's best design was a 9-16 apartment building
+  (25-51 units of builders' work) valued as finished in BUILD_T (180 days), while all builders together make 0.007-0.02
+  units a day (3-7 a year) and 74-87 lots stood free: that building is 7-14 years of their work, and most free lots would
+  wait decades. **Kept (`lotDiscount`, `S.lotWait` in `lotValues`): whoever holds or buys a lot for building counts when it
+  would be built on**: the work already queued, then the best design on every free lot that earns more, then its own, at
+  what the builders' crews can make (~30-day average); the bid is discounted at the builders' rate for the days beyond
+  BUILD_T. Seed 1, day 300: front lots $19-56k, the median free lot $3-5k (round 24: $600k median), the home price index
+  $287k. Lot sales rose (14 → 74 in 300 days: businesses buy cheap lots rather than lease).
+  **This breaks monopolyDrawsFundedEntrant** (passes with this change off): the funded farm newcomer no longer opens
+  within the fixture's two weeks. Not traced (budget). Open: trace it first.
+- **Prepaid work (kept, `deliverOrders`, `workBefore`).** A builder serves businesses' building orders and owners' rebuilds
+  in the order that pays it best a unit of its output, then the oldest; a rebuild ranked ahead of a business order keeps
+  that much of its stock back (a rebuild is a whole home). Round 24 served business orders from every day's output first.
+  richOwnerRebuilds: 947 → 246 days. Business orders now carry their day.
+- **Real GDP per person below round 22 (traced, seed 1, year 10, round 22 vs round 24).** Nominal $27.5k → $47.1k a person,
+  but the price level 169 → 324, so real $16.3k → $13.6k. Output a day: utilities 103 → 77, transit 28 → 17, machines 36 →
+  23, repairs 3.2 → 1.0 (repair spending $1,631 → $600 a person); workers moved to schools (2.3 → 6.2, the price of a
+  school place $226 → $1,010) and banks (1.4 → 2.9); farms unchanged. Lone and few sellers' prices climb on inelastic
+  demand while entry stays shut (founders limited to the crew they can draw at the going rate, above). No fix this round.
+- **Self-checks.** Node (selftest.js, targeted): pass richOwnerRebuilds (and its land section: lotBidBreaksEven,
+  lotValueFromSalesAndBids, poorOwnerSellsLot, valuesLongRun), payrollShortLaysOff, rivalStopsRaise, loneMarkupDrawsEntry,
+  rateFillsCrew, undercut, undercutNoFloor, barrierFull, stockSellDown, profitLayoffs, noEntryBelowEntryPrice,
+  emptyTradeView, hourlyCounts, rateRules. Fail: easyEntryLimitPrices (above), monopolyDrawsFundedEntrant (land, above),
+  barrierUnfundedAbove15x (the `busy` change, through the town's path: the farm limit-priced on 7 of 14 threat days
+  (threats 0.2-0.8) against at most a quarter allowed; the farm itself is a goods seller and doesn't use `busy`; not
+  rewritten). Browser: see the results below.
+
+### Twenty-fifth round: results (seeds 1 and 5, 10 years each, round 22 → round 24 → round 25)
+Money bad days 0 → 0 → 0; out of work 3.35% / 0.41% → 2.89% / 0.73% → 2.37% / 0.69%; longest run over 20% out of work
+2 / 0 → 115 / 0 → 132 / 0 days; missed payrolls a year 52 / 103 → 42 / 115 → 141 / 108; real GDP/person yr10 $16,194 /
+$17,639 → $12,684 / $13,696 → $11,059 / $13,527; startups closed within 3 years 68% / 74% → 63% / 76% → 80% (113 of 141) /
+80% (102 of 127); highest markup 35× / 28× → 50× / 28× → 167× / 114× (textiles, both).
+Seed 1's new 132-day spell (days 1507-1638), traced: the machine maker held 282 machines in stock against 2 sold a day,
+ran out of cash and let 5 of 6 go on a short payday (day 1484); farms cut 13 → 7 on falling sales; it ended when the
+maker hired 11 in a day (day 1640). Without the land change (the other two kept) the same seeds read 269 / 114 days
+over 20%, GDP $20,191 / $11,297: single towns swing widely with each change. Open, in order: the founder's pay offer
+(easyEntry, entry shut, markups, GDP), monopolyDrawsFundedEntrant under the land change, the maker's overproduction, seed
+5's missed payrolls (not traced this round).

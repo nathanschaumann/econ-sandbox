@@ -1006,7 +1006,20 @@ function priceWeek(f, staff) {
   // one sd: seed 1, years 2-3, services planned 1.7-2.9× what they sold and paid for it, while their forecast of units
   // wanted was only 7-20% high.)
   const sd = Math.sqrt(f.qv), mcS = margCost(f);
-  const busy = (q, pr) => { const k = mcS / Math.max(1e-9, pr * 100); return k >= 1 ? 0 : Math.max(0, q + normInv(1 - k) * sd * (qc > 0 ? q / qc : 1)); };
+  //    (Twenty-fifth round) The cost of a unit of capacity is its marginal cost AT that capacity, not at today's output: on
+  //    the buildings and machines it has, output is aQ × L^aL, so the marginal cost scales as output^((1 − aL) ÷ aL) from
+  //    what it costs at today's output (mcS). Costing every level at today's marginal cost, seed 1's utility (round 24,
+  //    days 1805-1833, 90% of the town's power) with its price 1.12× its marginal cost kept capacity 37 units under the
+  //    96 it expected to sell, laid off 2-3 a week down to 1 of 11 workers while its sales stayed ~85 a day, and the town
+  //    went to 22% out of work for 115 days. It now picks the capacity where the chance of a day that busy equals the
+  //    marginal cost there ÷ price.
+  const aLf = 1 - IND[f.g].aB - IND[f.g].aM, gam = aLf > 0 && aLf < 1 ? (1 - aLf) / aLf : 0, y0 = f.made > 0 ? f.made : qc;
+  const busy = (q, pr) => { const k = mcS / Math.max(1e-9, pr * 100), s = sd * (qc > 0 ? q / qc : 1);
+    if (!(gam > 0) || !(y0 > 0)) return k >= 1 ? 0 : Math.max(0, q + normInv(1 - k) * s);
+    const kAt = x => k * Math.pow(x / y0, gam);
+    if (!(s > 0)) return Math.max(0, Math.min(q, y0 * Math.pow(k, -1 / gam)));
+    let lo = 0, hi = q + 8 * s; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (1 - normCdf((m - q) / s) > kAt(m)) lo = m; else hi = m; }
+    return (lo + hi) / 2; };
   const target = (q, pr, ex = extra) => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock + ex(pr)) / RD_DAYS : busy(q, pr));
   // 2. Marginal cost, with stock on hand counted as cheap. A service down to its last worker who makes more than it sells
   //    can't shed that capacity: it counts only the share it sells.
@@ -1364,7 +1377,16 @@ const buildRate = () => (S.rate != null ? bizRate(B, "k") : params.mortRate) / 1
 const buildK = (ahead = unsoldNew() + 1) => buildRate() * (BUILD_T + Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate()) / 365;
 const buildMargin = (i, u, lotCost, cu = S.bcu, K = buildK()) => newHomePrice(i, u) * (1 - S.mkt.risk) - (cu * u + lotCost) * (1 + K);
 // The lot price at which building just pays: for a house of u units, or (u null) for the most profitable building there.
-const lotBid = (i, u = null, cu = S.bcu, K = buildK()) => u != null ? newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u : bestDesign(i, cu)?.p ?? -Infinity;
+const lotBid = (i, u = null, cu = S.bcu, K = buildK()) => u != null ? newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u : lotDiscount(i, bestDesign(i, cu)?.p ?? -Infinity);
+// (Twenty-fifth round) When the builders would get to a lot. A design's sums assume building starts now and takes BUILD_T;
+// but the builders make what their crews make (seed 1, year one: 0.01-0.02 units a day in all, ~5 a year), the work
+// already queued comes first, and there are 74+ free lots. Whoever holds or buys an empty lot for building counts when it
+// would be built on: the queue, then the best design on every free lot that earns more than this one (they would be built
+// first), then its own, at what the builders' crews can make (~30-day average). Its bid is discounted at the builders' rate for the days
+// beyond BUILD_T. Round 24: a 16-apartment design (51 units, 7-14 years of the builders' work) was valued as finished in
+// 180 days, so the median empty lot went $27k → $770k in a year while homes sold for $382k. (S.lotWait: lotValues.)
+const lotDiscount = (i, p) => { if (!(p > 0)) return p; const w = S.lotWait ? S.lotWait[i] : null; if (w == null) return p;
+  return isFinite(w) ? p / Math.pow(1 + buildRate(), Math.max(0, w - BUILD_T) / 365) : 0; };
 /* What to build (Nathan, 2026-12-03: builders maximize profit; no rule matching the town's bedroom shortage or incomes).
    On a lot, a builder weighs every design: a house of 1-4 bedrooms or a building of 2..APT_MAX apartments of 0-4 bedrooms
    (0: a studio), each in any of the four qualities. Its profit today: every home's expected price (what comparable sales
@@ -1415,7 +1437,16 @@ function lotValues() {
   const m = S.mkt, LC = S.lotComps, A = isFinite(S.bcu) ? designSums(unsoldNew()) : null;
   while (LC.length && LC[0].day < S.day - COMP_DAYS) LC.shift();
   let W = 0, Y = 0; for (const s of LC) { const w = Math.exp(-(S.day - s.day) / COMP_TAU); W += w; Y += w * s.p / Math.pow(s.w, m.th[2]); }
-  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, A ? bestDesign(i, S.bcu, 0, 0, A)?.p ?? 0 : 0); return W > 0 ? (W * yrRent() * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
+  const bs = openFirms(B); let made = 0;                               // what the builders' crews can make a day (busy or not), ~30-day average
+  for (const c of S.live) if (c.job >= 0 && S.firms[c.job].g === B) made += eff(c, B) * outPer(S.firms[c.job]);
+  S.bRateE = S.bRateE == null ? made : S.bRateE + (made - S.bRateE) / 30;
+  const D = S.lots.map((L, i) => A ? bestDesign(i, S.bcu, 0, 0, A) : null), q0 = bs.reduce((a, f) => a + backlog(f), 0) + S.hq.reduce((a, o) => a + o.u, 0);
+  const free = freeLots().filter(i => D[i] && D[i].p > 0).sort((a, b) => D[b].p - D[a].p || a - b), cum = []; let u = q0;
+  for (const i of free) { u += D[i].U; cum.push([D[i].p, u]); }
+  S.lotWait = S.lots.map((L, i) => { const d = D[i]; if (!d || !(S.bRateE > 0)) return Infinity;
+    let k = 0; while (k < cum.length && cum[k][0] > d.p) k++;                          // free lots that earn more go first
+    return ((k ? cum[k - 1][1] : q0) + d.U) / S.bRateE; });
+  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, D[i] ? lotDiscount(i, D[i].p) : 0); return W > 0 ? (W * yrRent() * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
 }
 const lotValue = i => S.lotV[i];
 function lotSale(i, price) { S.lotComps.push({ day: S.day, p: Math.max(0, price) / yrRent(), w: S.lots[i].w }); S.lotSales++; }
@@ -2335,7 +2366,7 @@ function capMult(f, units, floor = true) {
 function orderBuildings(buyer, amt, seller) {
   if (!(amt > 0)) return;
   const s = seller || buildingSeller(), u = amt / bQuote(s);
-  s.cash += amt; s.totalSales += amt; s.pre += amt; s.bo.push({ f: buyer.id, u, c: amt }); orderSeen(s, u);
+  s.cash += amt; s.totalSales += amt; s.pre += amt; s.bo.push({ f: buyer.id, u, c: amt, day: S.day }); orderSeen(s, u);
   buyer.onB += u; S.invDay += amt; buyer.invTot += amt;
 }
 // Machines: amt cents of the buyer's cash are set aside and spent over the next payday period (buyMachines).
@@ -2398,11 +2429,20 @@ function machDemand(f = null, lr = false) {
 // A builder builds what it owes from today's output, oldest order first; while it builds homes for sale too, only the
 // orders' share of its planned work (f.ordFrac, see buildPlans) goes to orders. Orders from a
 // business that has since closed are dropped (the builder keeps the money).
+// (Twenty-fifth round) Its prepaid work, businesses' orders and owners' rebuilds (S.hq) alike, in the order that pays it
+// best: the most paid a unit of its output first, then the oldest. A rebuild is a whole home, built once its stock covers
+// it (see housingDay), so a rebuild ranked ahead of a business order keeps that much stock back from it. Round 24 served
+// businesses' orders from every day's output first: an owner's prepaid rebuild waited 947 days (richOwnerRebuilds).
+const payU = o => o.u > 0 ? o.c / o.u : 0, workBefore = (a, b) => payU(b) - payU(a) || (a.day ?? 0) - (b.day ?? 0);
 function deliverOrders(f) {
   let avail = Math.min(f.stock, f.made * (f.ordFrac ?? 1));             // from today's output only: a part-built home stays a home
+  for (let k = f.bo.length - 1; k >= 0; k--) { const o = f.bo[k]; if (S.firms[o.f].closed) { f.pre -= o.c; f.bo.splice(k, 1); } }
+  f.bo.sort(workBefore);
+  const rb = S.hq.filter(o => o.f === f.id).sort(workBefore); let kept = 0, ri = 0;
   for (let k = 0; k < f.bo.length;) {
     const o = f.bo[k], b = S.firms[o.f];
-    if (b.closed) { f.pre -= o.c; f.bo.splice(k, 1); continue; }
+    while (ri < rb.length && workBefore(rb[ri], o) < 0) kept += rb[ri++].u;   // rebuilds that pay more go first
+    avail = Math.min(avail, f.stock - kept);
     if (avail <= 1e-9) break;
     const lot = placeLot(b); if (lot < 0) { k++; continue; }            // the buyer has nowhere to put it yet: it waits
     const x = Math.min(o.u, avail), c = x >= o.u ? o.c : Math.round(o.c * x / o.u);
