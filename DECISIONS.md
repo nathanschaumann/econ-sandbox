@@ -2433,7 +2433,11 @@ targeted browser run at 1280×800.
   emptyTradeView, hourlyCounts, rateRules. Fail: easyEntryLimitPrices (above), monopolyDrawsFundedEntrant (land, above),
   barrierUnfundedAbove15x (the `busy` change, through the town's path: the farm limit-priced on 7 of 14 threat days
   (threats 0.2-0.8) against at most a quarter allowed; the farm itself is a goods seller and doesn't use `busy`; not
-  rewritten). Browser: see the results below.
+  rewritten). Browser 1280×800, targeted (richOwnerRebuilds, payrollShortLaysOff, rivalStopsRaise, loneMarkupDrawsEntry,
+  rateFillsCrew, easyEntryLimitPrices, barrierUnfundedAbove15x, monopolyDrawsFundedEntrant, buildingsDelivered,
+  deterministic, noEntryBelowEntryPrice, undercut and their sections): pass except easyEntryLimitPrices,
+  barrierUnfundedAbove15x, monopolyDrawsFundedEntrant (above) and buildingsDelivered, which fails on the round-24 code in
+  the browser too (checked on a copy of the page with round 24's sim.js): it was not in round 24's browser run. Open.
 
 ### Twenty-fifth round: results (seeds 1 and 5, 10 years each, round 22 → round 24 → round 25)
 Money bad days 0 → 0 → 0; out of work 3.35% / 0.41% → 2.89% / 0.73% → 2.37% / 0.69%; longest run over 20% out of work
