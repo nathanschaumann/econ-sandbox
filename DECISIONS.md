@@ -2317,3 +2317,57 @@ missed payrolls a year 52 / 103 → 174 / 212 (seed 1, five years: one-worker bu
 3 years 68% / 74% → 65% (56 of 86) / 68% (72 of 106); highest markup 35× / 28× → 38× / 24× (farm, both). Intermediate
 versions of this round on the same two seeds read 3-11% out of work with 42-800-day spells; the round does not yet show that
 it helps the town as a whole, and the lower GDP and the doubled missed payrolls are open.
+
+## Twenty-fourth round (2026-12-05): which round-23 change did what; builders' rate, landlords' renewals, founders' crews
+Measured with Node traces (one town, at most 10 years per run, seeds 1 and 5; one 7-year look at seed 5's spell) and
+targeted self-checks. Each round-23 change was switched off alone on a copy of the round-23 file (5 years, seed 1; the
+four failing self-checks run in Node through selftest.js with `reset` = `newSim`), then the mechanism traced.
+- **(a) the builders' crew plan caused the missed payrolls and most of the GDP drop.** Its marginal-worker test leaves the
+  last planned worker's worth (`f.mv`) well above the crew's pay, and a builder short of hands raises toward that worth
+  (`rateChoice`). Seed 1: builders' rates went $13 → $44-46 an hour between days 364 and 546 (town average $15) and, since
+  rates aren't cut for losses, stayed at $33-36 to year 5; every new builder starts at its trade's average (`avgHr`), so by
+  year 5 six one-worker builders paid $33/hour on $400-4,300 of sales a fortnight. Seed 1 year 5: 188 short paydays
+  (builders 181 of the firm-paydays short, transit 121, schools 119) against 50 with (c) off. **Fix (kept): a builder raises
+  no further than the rate its plan priced its crew at** (`f.crewHr` = `rateAt(n)` when it plans hires beyond its staff;
+  none when it plans none, so it may still raise to keep its own). Its plan already chose the crew knowing each extra hire's
+  cost across the whole crew. rateFillsCrew still passes (wanted 17, filled day 65, rate 3.5×).
+- **(a) also starved partial jobs (kept fix).** The (n+1)th hire was charged a whole span's pay even when less than a span
+  of work was left: a builder 0.23 units short of finishing a 1.3-unit rebuild hired nobody for 300+ days
+  (richOwnerRebuilds). Now a hire for the last of the work counts only the units it would do (`un`).
+- **payrollShortLaysOff** failed with (a) and (b) both on (either off passed): the fixture's farm closed outright (7 staff,
+  5 laid off, 0 left). With the rate fix it passes (10 staff, 7 laid off, 3 kept).
+- **rivalStopsRaise** failed with (b) and (c) both on: on that path a farm startup opened on day 30, the fixture priced it at
+  100× (as all the lone farm's rivals) and it raised its one worker to $122 an hour toward that price's worth; the fixture's
+  rival copies "the best rate any business posts", paid its founder and worker $122 and ran dry. **Fixture rewritten**: the
+  rival's rate ignores the farms the fixture itself priced at 100×.
+- **loneMarkupDrawsEntry** failed with (c) on (passes with (c) off or moves made the same day): twelve utilities opened on
+  day 61 and the first (the one the check reads) leased a building a tenant had just left, which its founder's own money
+  covered, so it took no loan. With founders counting the workers they can hire (below) one opens with a bank loan; passes.
+- **richOwnerRebuilds** failed with (b) (passes with (b) off in 122 days, with (a) off in 388). Traced: the order's builder
+  sat at 0-3 workers, its output went first to businesses' building orders (`deliverOrders`, 3 → 16 queued), and the rebuild
+  waited. With the partial-job fix it passes, but slowly (947 days). Open: prepaid rebuilds and business building orders
+  should be served in the order they were paid, not businesses first.
+- **(b) itself is kept** (a builder with no fundable best design builds the best one its money covers): traced it does what
+  it says; its harm on the checks above came through (a)'s crews.
+- **Landlords' renewals (traced, seed 1, round-23 code).** The renewal rent is the investors' yield on the property's value,
+  building plus land at the going empty-lot price; the empty-lot price rose ~25× in the first year (median $27k on day 60,
+  $770k on day 300, when homes sold for $382k; prices 5×, wages 3×), and business buildings are 0-2 units, so the land is
+  most of the value: a repairer leasing a bare lot went $132 → $19,713 a month in a year, a clinic $2,795 → $21,458. It was
+  the landlord's own valuation, not vacancy elsewhere. Asking a sitting tenant more than its next-best space costs only
+  empties the building. **Kept (`renewRent`)**: the landlord renews at the tenant's next-best cost (`tenantAlt`, the same
+  comparison the tenant makes on rent day), never above its ask to a newcomer, never below what the space earns it empty
+  (that ask × λ ÷ (λ + μ), as `askFor` weighs). Seed 1, three years: renewals ≥ 3× the old rent 13 → 6, moves 49 → 12.
+  Open (not this round's): land worth twice the home on it in the first year.
+- **Founders count the workers they can hire (kept, `Lmax` in `entryViewNow`, `f.planL`).** Its plan makes no more than
+  the crew it can hire at the trade's going rate: itself, the people out of work, and the employed whose pay there beats what
+  they earn now with what staying is worth to them (`loyaltyOf`), less the places others are already trying to fill
+  (yesterday's unfilled openings) and the crews planned by businesses opened in the last month. No rate is paid to draw
+  them (round 23's attempt, which kept founders out where entry paid). Seed 1, first two years: entry forecasts against
+  the first 60 days' sales: utilities 7 vs 3-9 a day, 8.5 vs 10.9; transit 3.5 vs 2.7; farm 2.9 vs 4.6 (round 23: 3-5×).
+- **easyEntryLimitPrices: check corrected (named here).** It failed on one full-price decision while the farm sold alone,
+  at 0.80 of the entry price: founders who count only the workers they can hire need a higher price (17.6× cost on this
+  path), and the farm's own best price was under it, so it risked no newcomer. The check now allows a full-price decision at
+  or under the entry price. Nathan: this is the one check whose condition changed; revert if you read it otherwise.
+- **Self-checks (Node, through selftest.js, targeted):** pass payrollShortLaysOff, rivalStopsRaise, loneMarkupDrawsEntry,
+  richOwnerRebuilds, rateFillsCrew, emptyTradeDrawsFounder, highProfitDrawsEntry, noEntryBelowEntryPrice, monopolyEntry,
+  easyEntryLimitPrices. BROWSER_LINE
