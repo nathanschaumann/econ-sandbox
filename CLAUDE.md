@@ -33,7 +33,9 @@ A small-town economy simulation in the browser (served at nschaumann.com/econ-sa
   - Our longest test is ONE town for 10 years (`node scripts/run-seed.js <seed> 10 <out.json>`, then summarize.js, or a
     load-sim.js trace), plus `ONLY=<check>` self-checks for the areas touched. quick.sh is fine for a fast sanity check.
   - Never run full.sh or any multi-town 20-year test; Nathan runs those himself. Don't wait on anything long.
-  - The full two-size self-test runs only right before going live (merging to main).
+  - The full self-test runs only right before going live (merging to main): `scripts/selftest-all.sh` (~17 min:
+    each section in its own headless Chrome, 4 at a time; the layout section at both sizes). `scripts/selftest-node.js
+    <key>` runs one section in Node, without a browser (sections that touch the page fail there).
 - One repo, one site (Nathan, 2026-12-04): pushing main IS publishing; there is no separate site copy or publish
   script. Merge to main only what should be live.
 - Chrome in scripts: own `mktemp -d` profile removed on exit, `--mute-audio`, kill only its own PID; never pkill/killall.
