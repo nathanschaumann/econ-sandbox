@@ -1146,3 +1146,14 @@ Measured with Node probes (seeds 1-4, 3-5 years; probes in the session, not kept
   closure rate (`entryYears`, ~1 year while startups churn) and loan losses run 20-35% of the book a year, so an equal
   share of the banks' net income never covers a worker's pay plus the equity; the fix is fewer failed startups (above),
   not the test. Builders still deliver on ~180-day plans (their crew plan looks BUILD_T ahead; real buildings take months).
+
+### Fourth round: results (2026-12-04)
+full.sh, 16 seeds × 20 years (round 3 → round 4): collapses 2 → 3; unemployment 9.73% → 8.91%; homeless avg (yr20)
+41.2 (52.1) → 42.3 (49.9); owners (yr20) 26.6% (17.9%) → 27.6% (15.1%); homes yr20 42.8 → 62.4; real GDP/person yr20
+$5,909 → $3,435; company-loan defaults/loan-yr 0.461 → 0.453; bank failures/seed 3.0 → 2.9 (banks open 1.65 → 1.39);
+highest markup 463× → 1,676× (yr-end 247× → 439×); one-seller industries yr20 7.81 → 8.94; missed payrolls/yr 133.
+Startup forecasts are wildly off: founders expected $4.67M a month on average (scaled by the record, $743k), realised
+$983. Founder loans with a bank PD above 0.4 were still made, at an average 100.6%.
+Self-test, both sizes (selftest.sh watchdog raised to 2 hours; a size took 1,952 s): FAIL handoffKeepsBusiness,
+saleMovesOwnershipPaysLoan, handoffSaleMoneyConserved, barrierUnfundedAbove15x, stockSoldDownByPrice,
+stockPriceRecovers, highProfitDrawsEntry, rentFallsUntilLet, and an error in rateFillsCrew's fixture ("loan left").
