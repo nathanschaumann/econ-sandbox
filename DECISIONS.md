@@ -2705,8 +2705,8 @@ Traced with Node (one town, at most 10 years, seeds 1 and 5). Self-checks: only 
   curve says the wanted units come down to what it makes (still within the weekly step); the output it plans (and hires toward)
   stays what sells at its markup price, so it keeps trying to grow. Its higher price raises what a hire is worth to it
   (`outVal`), so its raises go further. **Tried first and dropped:** the same without the "can't hire" condition: in the town's
-  first months nearly every business sells out while it can still hire, so prices rose instead of output (seed 5's CPI year 1
-  415-738) and seed 5 spent 274 days over 20% out of work. Highest markups 25× / 57× → 22.5× (farm, day 329) / 35× (machine
+  first months nearly every business sells out while it can still hire, so it raised prices where it could have made more;
+  seed 5 spent 274 days over 20% out of work (with the condition: 79, before the two changes below). Highest markups 25× / 57× → 22.5× (farm, day 329) / 35× (machine
   maker, day 2842); the seed-5 farm shape did not recur.
 - **Seed 1's real GDP: one-person businesses priced on their own draw (kept, `costHr`, `f.alt`).** Year 10, round 22 vs round 29
   (60-day averages): CPI 169 → 529 while nominal GDP per person rose 27k → 62k; workers 66 → 58 (retired 15 → 22); farms 16 → 24
@@ -2734,7 +2734,7 @@ Traced with Node (one town, at most 10 years, seeds 1 and 5). Self-checks: only 
   16), layoffs in 22, a hired worker quitting in 19, no premises in 1. A founder leaves when a job pays more than their own pay
   plus their stake (`mineOf`: in the first year the founder's forecast as the town's record scales it); that is their own
   choice on what they see, and founders' forecasts (realised ÷ expected 0.60 / 0.47 this round) are still high, so the stake
-  overstates and leaving is, if anything, late. Not changed. On round-29 code it was the same shape (116 of 213; builders 43).
+  overstates and leaving is, if anything, late. Not changed. On the first variant of this round (pricing change only, without its can't-hire condition) it was the same shape (116 of 213; builders 43).
 - **Seed 5's bank failures (open).** 6 on this round's code (round 29: 1): all from company-loan defaults: four banks 210-354
   days old with $1-5k of equity each lost $9-16k on one company loan; two old banks lost $206k and $1.17M. A capital rule of 8%
   lets a young bank make one loan many times its equity. Open, first: whether a bank's owners, pricing its own ruin, would
