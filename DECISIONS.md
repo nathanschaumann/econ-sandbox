@@ -1886,3 +1886,68 @@ seed 1 61 → 41 days, seed 5 81 → 18; worst day 43% → 59% (days 14-31, abov
 GDP/person yr10 (30-day window) $8,181 → $13,137; startups a year 10.2 → 14.3, closed within 3 years 85% → 84%; owners at the
 end 81.8% → 91.3%; homes at year 10 68.5 → 96.5; highest markup 25× → 137×, at year end 6.5× → 4.7×. CPI (mean of seeds,
 yr1 / yr2 / yr5 / yr10) 1,040 / 880 / 804 / 450 → 519 / 674 / 372 / 276. quick.sh (4 seeds × 5 years): unemployment 2.12%.
+
+## Seventeenth round (2026-12-05): the starting town's first weeks, owners' choice to stop, entry checks, machine buyers, extras' worth
+Measured with Node traces (one town, at most 10 years per run, seeds 1 and 5), quick.sh once, and targeted self-checks in the
+browser at 1280×800.
+- **Days 14-31 layoffs (59% out of work): two causes, both fixed.**
+  - *Units wanted started from nothing (kept: averaged over the days it has).* `f.qd`/`f.qv` began at 0 and moved 1/30 a
+    day, so on its first review (day 14) seed 1's farm, selling ~103 a day, read 38 wanted, and the climb read as huge daily
+    swings; the town-demand bound (round 16) and the newsvendor capacity both used them (utilities: 84 sold a day, planned
+    output 0.9). Until it has 30 days of record each new day weighs 1/n. Seed 1's worst day in the first 45: 32 → 20 of 57.
+  - *Day-0 pay put marginal cost at or above price (kept: day-0 rate from the businesses' own markup).* `initRates` paid
+    workers 70% of sales, so every day-0 business's marginal cost was at or above its price (transit $15.30 on $10,
+    manufacturing $30.80 on $25, utilities $5.79 on $5): no unit of capacity earned its cost at the first reviews, and every
+    seller raised its price for months. Now each pays the rate at which the crew it has is the crew it would choose at its
+    price: marginal cost = price ÷ the markup on the elasticity it starts out assuming (PX_E0: 1.5). Banks unchanged. Seed 1's
+    first 45 days: worst 12 of 57 (day 29), was 32.
+  - *A new business's sales average (kept).* `revEma` began at 0 for businesses opened after day 0, at 3% a day: two weeks in
+    it read a third of their sales, and the short-payday layoff test (and the owners' choice below) read startups as failing.
+    It now averages the days it has, as `qd` does. (Day-0 businesses start with theirs set.)
+- **Owners' choice replaces round 16's "two short paydays in a row" (kept).** On a short payday, after the layoffs to what its
+  sales carry, its owners compare carrying on with that crew (their own record of what it earns a payday, `flowM`; for a
+  business opened after day 0, weighed with its founder's forecast scaled by the town's startup record as if a year of
+  record; a year of that at their required yield) with what its capital would fetch secondhand; at or below, with a rival
+  open, they let the crew go. Empty, it then makes the choice any empty business makes (keep looking while its earnings beat
+  its capital sold, else sell or close). Zombies paying 3-50% of pay have a record of ~0, so they still stop. Tried and
+  dropped: (a) a payday of sales less the kept crew's full pay and wear (about 0 after any layoff: closed nearly every
+  business that had a short payday, seed 5 14% out of work); (b) closing outright that day (seed 5: 413-504 days over 20%).
+- **Entry self-checks (noEntryBelowEntryPrice, highProfitDrawsEntry): real cause fixed.** The town's demand curve
+  (`demandTable`) was built on each household's plan for today. With the fixture's sellers wanting 10× what they make (above
+  everything households want), the curve is anchored on its lowest node, an extrapolation from the two poorest budgets, which
+  went 52/14 → 17/1 between day 75 and 76: the curve's scale ×14 overnight, a farm newcomer's profit 0.69 → 3.5 of its cost,
+  and four opened the next day. Now the curve uses each household's usual budget (`planE`, the ~3-month average the worth of
+  essentials already uses). Both pass (also on round 16's code with only this change).
+- **Highest markup 137× (kept: machine buyers weigh waiting).** Seed 1, day 406: a one-worker maker beside a sold-out
+  incumbent at $247 sold machines at $4,143. `buyMachines` bought from whoever had stock at any price, and a machine budget is
+  fixed money (fewer machines at a higher price), so the dear seller read demand that never falls and raised a step a week.
+  Now a buyer pays a dearer maker at most the cheapest price plus a machine's keep (required yield + wear) for the days the
+  budgets ahead of it take the cheapest maker's output; the rest waits (counted as turned away at the cheapest). Highest
+  markup, seeds 1 and 5: 137× / 60× → 40× / 43×.
+- **First-year price surge (kept: extras bought at their worth too).** Extras were bought whenever the price fit the day's
+  budget, so how many sold didn't depend on the price until it passed whole budgets: in seed 1's first year entertainment read
+  inelastic at 72% of its reviews (mean e −0.75), transit 56% (transit at 20-38× its day-0 price by day 420). Now every good
+  but repairs is bought only up to its worth (round 14-15's essentials rule: its fair share of the household's usual budget,
+  more the longer they've gone without); a later pass (want under BUY_AT) buys only when cheap. Inelastic reviews: 16% / 24%.
+  Seed 1, year 1 → year 2: CPI (yearly mean) 329 → 673 became 259 → 387; real income a person a day $38.61 → $18.16 became
+  $29.69 → $18.77; real wages now rise (10.86 → 11.57, were 12.42 → 11.03); what still falls is dividends (year-1 profits).
+- **Tried and dropped: a sold-out cheap seller counts shoppers who then bought from a dearer one as lost sales.** Aimed at
+  seed 5's 80× utility (day 413: 21.5 made a day at $2.30, 3.5 sold at $129 to the overflow of three one-worker rivals at
+  $25-33, sold out daily). Both seeds collapsed (13-22% out of work, 400-1,000-day spells). Open.
+- **Not done:** the minimum-output rule (`K_FLOOR`): removing it needs a forecast for a trade with no seller and the last
+  business closing without premises (sixth round); not attempted.
+- **Self-checks, browser 1280×800, targeted:** pass closedLoanBecomesDebt, payrollShortLaysOff, buildingsDelivered,
+  machinesFromManufacturers, day0MoneyConserved's section, retireeBuysGroceries, employedSwitchAnyDay, postedPayIsPaid,
+  rateRules, rateFillsCrew, undercut, undercutNoFloor, loneRaisesWhenInelastic, easyEntryLimitPrices, stockSellDown's,
+  profitLayoffs, noEntryBelowEntryPrice, highProfitDrawsEntry, monopolyEntry, loneMarkup, sickStaffsDoctors, deterministic,
+  handoffKeepsBusiness. Fail: rivalStopsRaise (the fixture's rival closes on day 251 when its founder leaves for another
+  job; passed on an earlier variant of this round) and rateRaisedWhenShort (crew-size dependent, see round 16): paths, open,
+  not loosened. newColumnsClipped fails on round 16's code too (a table cell's width). No fixture rewritten.
+
+### Seventeenth round: results (seeds 1 and 5, 10 years each, round 16 → round 17)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 1.79% → 1.02% (seed 1 2.32 → 0.48, seed 5 1.26 → 1.55); worst day
+59% → 23%; longest run over 20%: 41 / 18 → 3 / 3 days; missed payrolls a year 145 → 137 (seed 1 133 → 74, seed 5 157 →
+200); real GDP/person yr10 $13,137 → $13,279; startups a year 14.3 → 10.2, closed within 3 years 84% → 76%; owners at the
+end 91.3% → 86.1%; homes at year 10 96.5 → 106; highest markup 137× → 43× (utilities, two sellers, seed 5 day 1624), at
+year end 4.7× → 8.5× (seed 1) / 2.0×. CPI (mean of seeds, yr1 / yr2 / yr5 / yr10) 519 / 674 / 372 / 276 → 359 / 362 / 333
+/ 213. quick.sh (4 seeds × 5 years): unemployment 2.12% → 1.74%, worst day 26.8%.
