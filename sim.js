@@ -3645,7 +3645,7 @@ function financeTerms(c, cost, g, earnMonth, essDay, profitMonth, coll, books) {
   // pay covers the cost and the interest.
   // The term: the one whose payments are worth least to them, their money earning the business's expected return or their
   // savings rate, whichever is more (see BL_TERMS).
-  const EY = entryYears(), H = EY * 365, pays = (o, n) => profitMonth / 30 * H >= cost + loanInterest(loan, o.r, H, n);
+  const EY = entryYears(), H = EY * 365, pays = (o, n) => profitMonth / 30 * H >= cost + loanInterest(loan, o.r, H, n) + risk(o, n);   // (and the chance the payments sink it: what they'd lose, see defaultCost)
   const rho = Math.max(S.firms[c.bk].sav / 100, profitMonth * 12 / Math.max(1, cost));
   // ... and the chance they can't keep paying (see ruinP): their spare money is the cushion; what they clear a month is
   // their pay there and the business's expected profit less their basics and other loan payments; a default loses
