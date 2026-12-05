@@ -1393,6 +1393,13 @@ function mortQ(c, amt, value, own) {                                   // a mort
 // What one repair adds to a home's value (cents): REPAIR_PTS of condition, at the gap between good-repair and run-down
 // comparable homes (the comparables' κ).
 const repairValue = h => valueAt(h, h.cond + REPAIR_PTS) - houseValue(h);
+// What one repair is worth to its owner (fifth round, 2026-12-04): what it adds to the home's value, or, if more, the extra
+// time it keeps the home standing. A home that wears down to 0 is torn down, and the comparables never show that (no sale
+// is of a home at 0), so near the end their value gap said repairs didn't pay and owners let homes fall (seeds 1 and 3:
+// 72 homes → 6-12 in ten years). REPAIR_PTS of condition is REPAIR_PTS ÷ DECAY days more of the home: that much more of
+// its rent (or the rent its owner-occupier saves), received when the home would otherwise have come down, discounted at
+// the owners' required yield.
+const repairWorth = h => Math.max(repairValue(h), rentRef(h) / 30 * REPAIR_PTS / DECAY * Math.pow(1 + reqYield(), -h.cond / (DECAY * 365)));
 // A repair loan (home equity): the repairs home h needs, up to a year of upkeep (REPAIR_YEAR repairs at price p), borrowed
 // against it, priced per borrower like a mortgage (mortQ, backed by the home less what's already owed on it). A home with a
 // mortgage adds it to that mortgage, from the same bank (payment recomputed over a fresh term at the blended rate); one
@@ -1414,7 +1421,7 @@ function repairLoan(c, h, p) {
   const n = Math.max(1, Math.min(REPAIR_YEAR, Math.ceil((100 - h.cond) / REPAIR_PTS)));
   const amt = Math.round(n * p), owed = h.loan != null && !S.loans[h.loan].closed ? S.loans[h.loan] : null;
   const value = houseValue(h) - (owed ? owed.bal : 0); if (value < amt) return false;
-  const q = mortQ(c, amt, value, 0), books = bookMap(), inc = incMonth(c), worth = repairValue(h);
+  const q = mortQ(c, amt, value, 0), books = bookMap(), inc = incMonth(c), worth = repairWorth(h);
   const fits = o => mortgagePay((owed ? owed.bal : 0) + amt, o.r) - (owed ? owed.pay : 0) + q.O <= HOME_SHARE * inc;
   const pays = o => repairCostAt(p, o) <= worth;
   let o = null;
@@ -4582,7 +4589,7 @@ function tick() {
     if (c !== pc || c.want[REP] < BUY_AT) return;
     const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (!h || h.cond >= 100) return;
     let f = null; for (const x of byInd[REP]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
-    const p = f ? cents(f.price) : cents(indPrice(REP)); if (p > repairValue(h)) return;
+    const p = f ? cents(f.price) : cents(indPrice(REP)); if (p > repairWorth(h)) return;
     const cushion = 30 * essDay * (1 + depsOf(c)), fund = () => Math.min(c.repFund || 0, cashAvail(c)), own = () => cashAvail(c) - (c.repFund || 0) - p >= cushion;
     if (f && fund() < p && !own() && !c.repTry) { c.repTry = S.day; repairLoan(c, h, p); }
     for (let n = 0; n < PASS_AT.length && c.want[REP] >= BUY_AT && (fund() >= p || own()); n++) { const borrowed = fund() >= p; if (!buy(c, c, REP, true, n === 0)) break; if (borrowed) c.repFund -= p; }
