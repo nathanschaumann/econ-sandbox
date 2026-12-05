@@ -862,6 +862,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const h0 = [fl.hr, fp.hr, fs.hr], w0 = S.cit.find(c => c.job === fl.id), pay0 = hourly(w0, fl), prodRel0 = prodRel(w0, fl.g);
     fl.revEma = 0; fl.payShort = true; fl.payK = 0.5; fl.unf = 0; fl.quits = 0; fl.tdw = 0; fl.bids = 0; fp.tdw = 5; fp.unf = 0; fp.quits = 0; fp.payShort = false; fp.revEma *= 3; fs.unf = 7; fs.payShort = false; fs.revEma *= 3; fs.hrDay = -1e9; fp.hrDay = -1e9; fl.hrDay = -1e9;
     for (const c of S.cit) if (c.job < 0) c.idleDays = 0;           // no offers from people asking less today (a job-market reason to cut)
+    // (Twelfth round: a raise must still sell the hire's output at the price it brings. Fixture: the short one reads elastic
+    // demand, e = −2, and its customers want four times what it makes at its price, so a hire's output sells.)
+    { const y4 = 4 * Math.max(fs.made, 1); if (fs.px) { fs.px.e = -2; fs.px.sxy = -2e6; fs.px.sxx = 1e6; fs.px.hist = fs.px.hist.map(([p]) => [p, y4]); } fs.yT = y4; }
     const crewL = S.cit.filter(c => c.job === fl.id);
     tick();
     // (One of its workers leaving that day for a better job is a job-market reason to raise, never to cut: then it may raise.)
@@ -870,7 +873,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // (A worker's pay per unit of their productivity can't fall: their output falls with age past 50, so their pay may too.)
     out.rateNotCutWhenLosing = fl.losing === true && (quitL ? fl.hr >= h0[0] : fl.hr === h0[0] && fl.hrDay < S.day) && (w0.job !== fl.id || hourly(w0, fl) / prodRel(w0, fl.g) >= pay0 / prodRel0 * (1 - 1e-12));
     // (A worker's value to it is what one more adds: labour's share of the average output's value, labShare; eighth round.)
-    out.rateCutOnPlenty = fp.hr < h0[1] && Math.abs(fp.hr / (outVal(fp) * labShare(fp) / 2) - 1) < 0.05;
+    // (Twelfth round: the job-seeker's side of the bargain is what they would take while looking on, their asking share of
+    // the going rate, not nothing: (worth + ask × going rate) ÷ 2, the going rate being the best rate hiring in its trade,
+    // else its trade's or the town's average.)
+    { const v = outVal(fp) * labShare(fp), a = askShare(null, S.spell ?? SPELL0), Rs = [...openFirms(fp.g).filter(o => o !== fp).map(o => o.hr), avgHr(fp.g, fp), avgHr(null, fp)].filter(r => r > 0);
+      out.rateCutOnPlenty = fp.hr < h0[1] && Rs.some(R => Math.abs(fp.hr / ((v + a * R) / 2) - 1) < 0.05); }
     out.rateRaisedWhenShort = fs.hr > h0[2] * 1.5 && fs.hr <= outVal(fs) * labShare(fs) * 1.05; });
   // Payroll it can't make: a business with no spare cash and no wage loan (too young to borrow) pays what it has pro
   // rata, lets its least productive workers go until the payroll fits (never its last), and money adds up.
@@ -906,7 +913,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     for (const l of conLoans(bf).filter(l => !l.seized)) { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0], x = l.bal + Math.ceil(l.acc) + Math.max(0, bf.pre - bf.cash);   // (conRepay pays only from money beyond its customers' prepayments, f.pre; counted against its till alone: gathering the money can empty the vault its savings are in)
       gather(r, x); if (!payOut(r, x)) throw new Error("fixture"); bf.cash += x; if (conRepay(l, bf, false) > 0) throw new Error("fixture: loan left"); }
     if (conLoans(bf).some(l => !l.closed && !l.seized)) throw new Error("fixture: construction loans left");
-    { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a))[0], x = Math.round(Math.min(12 * bQuote(bf), 0.5 * S.live.reduce((a, c) => a + cashAvail(c), 0)));   // (at most half the town's spendable money; the others' goes to them first: money just moves)
+    { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a))[0], x = Math.round(Math.min(12 * bQuote(bf), 0.5 * (S.live.reduce((a, c) => a + c.cash, 0) + vaultTotal())));   // (at most half the town's spendable money: pocket cash and what the vaults can pay out, each vault counted once; the others' goes to them first: money just moves)
       for (const o of S.live.filter(o => o !== r).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { const need = x - cashAvail(r); if (need <= 0) break; const y = Math.min(need, cashAvail(o)); if (y > 0 && payOut(o, y)) r.cash += y; }
       if (!payOut(r, x)) throw new Error("fixture"); orderBuildings(buyer, x, bf);   // (from cash and savings: people bank most of their money)
       bf.hr = avgHr() / 3; }
