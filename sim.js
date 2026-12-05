@@ -851,6 +851,17 @@ function priceWeek(f, staff) {
   const pLR = el > PX_ELASTIC ? Math.min(pc, lr / 100 * el / (el - 1)) : pc;
   f.yK = isFinite(lr) && pLR * 100 > lr ? Math.max(0, Math.min(goods ? qAt(pLR) : busy(qAt(pLR)), ev && ev.D ? ev.D(pLR) : Infinity)) : 0;   // (its sales rate: not the stock it would make up)
   f.yT = cut && p * 100 > mc ? target(q1 + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0)) : target(q1);
+  //    And no more than pays at that price: with the capital it has today, each more unit takes more labour (output on
+  //    fixed capital rises as labour^aL), so its marginal cost rises with output as (output)^(aK/aL); it plans to make only
+  //    up to where that cost reaches its price (2026-12-04, seventh round: startups priced a cent under the cheapest
+  //    seller hired toward everything wanted at that price, 11-32 workers before their machines came, each more worker
+  //    making less than their pay; seed 1, 4 years: all 8 startups that closed had missed payrolls). Today's capital
+  //    per worker (f.kx), not the month's average: a crew growing fast spreads its capital thinner each day.
+  const aKf = IND[f.g].aB + IND[f.g].aM;
+  if (f.made > 0 && aKf > 0 && f.kx > 0) {
+    const mcNow = mc0 * (f.kxs || f.kx) / f.kx, yMax = f.made * Math.pow(pc * 100 / mcNow, (1 - aKf) / aKf);
+    if (yMax < f.yT) { f.yT = Math.max(0, yMax); S.yCapped = (S.yCapped || 0) + 1; }
+  }
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
   //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.
