@@ -2515,3 +2515,61 @@ real GDP/person yr10 $16,194 / $17,639 → $12,684 / $13,696 → $11,059 / $13,5
 167× / 114× → 17× (farm) / 25× (textiles). Bank failures in the run 3 / 13 (seed 5's 13 not traced). Startups' realised ÷
 expected fell to 0.24 / 0.34 (founders expect $1,900-2,000 a month, more than before: the full-day change raises their
 forecasts); open: why most startups still close within 3 years, and seed 5's bank failures.
+
+## Twenty-seventh round (2026-12-05): what broke the land checks, the buildingsDelivered farm, founders' forecasts, seed 5's banks
+Traced with Node (one town, at most 6 years, seeds 1, 5 and the fixtures' seed 7) and targeted self-checks through
+selftest.js in Node. No change to sim.js was kept this round, so the town runs are round 26's.
+- **poorOwnerSellsLot / richOwnerRebuilds: the founder's full day (round 26, `ownQ`).** Reverting each round-26 change on its
+  own (a fresh town, 60 days): only without the full-day change is the poorest owner-occupier the same as round 25's (a
+  72-year-old with no job, $774 a month of income, no bank would lend a rebuild). With it, a 23-year-old founds an
+  entertainment business on day 1 with his savings and is the poorest owner on day 60; his pay record ($1,824 a month)
+  carries a rebuild loan ($393 + $20 a month against a limit of $638), and the rebuilt home is worth $239k against $64.8k
+  of building and interest and a lot bid of $11.4k, so he rebuilds on credit rather than sell the lot. That is his best
+  choice, not a bug. richOwnerRebuilds failed only as a knock-on: two rebuilds finished (his too), where it expects one.
+  **Fixture rewritten (named here): poorOwnerSellsLot takes the poorest owner-occupier with no pay coming in** (the case
+  the check describes: can neither pay for a rebuild nor borrow for one). Both checks pass; the check itself is unchanged.
+- **buildingsDelivered: the farm's choice to shrink is profit-maximising on its own numbers (not changed; still fails).**
+  Node trace of the fixture: the farm's buildings are zeroed and its new ones (0.27 units) arrive slowly, so a worker makes
+  3.3 units a day; its cost of a unit rose $10 → $21 at the same pay as its month-averaged capital multiplier caught up with
+  the zeroed kit (0.41), and its price followed at its markup on demand reading −1.5 to −3.6. Days 69-125 a worker was worth
+  $4.84-7.32 an hour against $5.69-5.71 of pay, so letting attrition take the crew (8 → 5) paid. Eight farm newcomers
+  opened (days 90-202) beside a lone farm making 26 of the 78 units wanted, and its sales fell to 7-16 a day. When its last
+  worker left (day 260 on this Node path) a worker was worth $15.52 an hour where nobody stays for less than $24.36 (the
+  essentials floor; groceries had risen as the newcomers priced at $30-117), so closing was right too.
+- **Founders' forecasts (task: realised 0.24 / 0.34 of expected).** Two findings, no change kept.
+  (1) That figure divides a startup's earnings by its full three years: one that closed in month 7 counts 7/36 of the
+  expectation, so it mostly measures early closures. Per month actually run (seed 1, six years, 92 startups finished):
+  0.55. (2) The full-day rule is not where the forecast runs high: the 59 startups whose output it set did best (0.75; they
+  sold 1.27× the planned units at 1.38× their opening price). Those whose plan was capped by their share (12) earned 0.21 and
+  those planning more than one worker (11) 0.23, at prices 13-23% under their opening price. Repairs were 26 of the 92 at
+  0.16: on day 204 ten opened the same day, each expecting the lone repairer's $1,091 to hold. Repairs have no households'
+  curve (`demandTable` is for goods people want daily), so the curve is the sellers' own slope, which read 0: on a flat
+  curve no Cournot price exists and the newcomer's price is a cent under the cheapest. They sold at $590-830, 0.10-0.27 a day
+  against 0.18-0.96 planned. **Tried and dropped:** repairs' curve from the owners themselves (each owner's `repairWorth` for
+  their most worn home, at the rate homes wear). It is flat below ~$1,100 anyway (a repair is worth $2.4-2.9k to most owners),
+  so the expected price stayed the incumbents', and 33 repairers had opened by day 203 against 11. Open: what a newcomer
+  should expect the price to be where demand doesn't respond to it.
+- **Seed 5's 13 bank failures, traced (round-26 code).** 8 for cash (a vault that couldn't pay withdrawals 30 days running),
+  5 for losses or a failed bank's overnight debts (13 company defaults on day 1932, 17 on day 3486). The cluster (days
+  2550-2661, 4 banks in 70 days): essentials a day went $53 → $309 between days 2400 and 2595 (groceries $31 → $82,
+  utilities $11 → $44, the going rent $332 → $5,504 a month). Each saver's pocket money is ~30 days × √(2 ÷ savings rate) of
+  their daily costs (`cashKeep`), so what everyone wanted in pocket went $285k → $1.55M, more than all the money in town
+  ($1.0M). Pocket cash went 31% → 94% of the money, vaults $595k → $4k, and each failed bank's savers moved to the next one
+  with the same empty vault. The failures follow the rent surge; the rent surge itself is not traced. Open, first.
+- **Speed (not changed).** Profile of seed 1's first year (10.1 s): working out every trade's view (`entryView`) 3.8 s, of
+  which the entry-price search (`gainAt`) 2.6 s; trying every trade in `startupsDay` 1.0 s. The cost is mostly recomputing
+  each trade's view after every opening. Computing the entry price only when someone asks for it would not give the same
+  choices (it reads the machine and builder waits at the time it runs), so it was left.
+- **Missed payrolls (traced, not changed).** The yearly count (`S.payShorts`) leaves out owner-operators working alone. In
+  seed 1's first three years most short paydays at one-worker businesses were founders who had hired a second worker they
+  couldn't pay and let go. A young business's owners judge it on its founder's forecast weighted as a full year of record
+  (`ownersEarnY`): the day-184 repair cohort sold $54-157 a day against $94-159 of pay, had lost $17-256 a payday on
+  1-3 paydays of record, and its owners still judged it worth keeping ($1.5-9k a month expected). Open: whether that weight
+  is what a profit-seeking owner would give its own forecast.
+- **Self-checks (Node, through selftest.js).** Pass: poorOwnerSellsLot, richOwnerRebuilds (and the rest of the land section;
+  its late UI step still throws in this harness, as on round 25). Fail: buildingsDelivered (above). No browser run.
+
+### Twenty-seventh round: results (seeds 1 and 5, 10 years each)
+sim.js is round 26's, so the town runs are round 26's: out of work 1.43% / 1.45%; longest run over 20% 0 / 9 days; missed
+payrolls a year 90 / 87; real GDP/person yr10 $12,678 / $14,377; startups closed within 3 years 84% / 84%; highest markup
+17× / 25×; bank failures 3 / 13.
