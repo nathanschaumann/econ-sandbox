@@ -255,6 +255,12 @@ function initRates() {
     if (f.closed) continue;
     const units = crew[f.id].reduce((a, c) => a + prodRel(c, f.g), 0), rev = f.g === BANK ? bankNet(f) : f.revEma;
     if (units > 0 && rev > 0) f.hr = (1 - OWNER_SHARE) * rev * 7 / (units * HOURS_WEEK);
+    // (Seventeenth round) A seller then pays the rate at which the crew it has is the crew it would choose at its price: its
+    // marginal cost at the price ÷ its markup on the elasticity it starts out assuming (PX_E0, as its first review would).
+    // Paying workers 70% of sales put every day-0 business's marginal cost at or above its price (seed 1: transit $15.30 on
+    // $10, manufacturing $30.80 on $25, utilities $5.79 on $5): each then raised its price for months (part of the
+    // first-year surge) and its first reviews found no unit of capacity worth its cost (days 14-21: 59% out of work).
+    if (units > 0 && rev > 0 && f.g !== BANK) { const mc = margCost(f), el = -PX_E0; if (mc > 0 && isFinite(mc)) f.hr *= f.price * 100 * (el - 1) / el / mc; }
   }
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
   for (const f of S.firms) if (!f.closed && !(f.hr > 0)) f.hr = avgHr(f.g) || avgHr() || minHr(essDay);
@@ -677,7 +683,7 @@ const PRICE_SEG = 16, PRICE_LADDER = 1000;   // search steps; PRICE_LADDER: doub
    an industry at prices far from today's, a deep cut included. A seller's own weekly tests only show the slope of demand
    near its own (often very high) price, a poor guide to what people buy when the good is cheap. So the estimate is built
    from the households themselves: each payer's want of the good a day (their household's want growth ÷ RELIEF: what
-   they buy when price is no object) and their daily spending budget (their spending plan, c.planD). People buy a good
+   they buy when price is no object) and their usual daily spending budget (their spending plan's average, c.planE). People buy a good
    only when its price fits their budget; a higher price leaves out the households with smaller budgets first. So the
    town buys, at price p, the wants of the households whose budget × θ is at least p, where θ (how much of a budget one
    purchase may take) is read off today's sales: at today's price p0 the town buys Q0. The step from one household to the
@@ -689,7 +695,11 @@ function demandTable(g) {
   if (!TD_CACHE || TD_CACHE.S !== S || TD_CACHE.day !== S.day) TD_CACHE = { S, day: S.day, v: {} };
   if (TD_CACHE.v[g] !== undefined) return TD_CACHE.v[g];
   const hs = [];
-  if (IND[g].rate) for (const c of S.live) if (c.wgDay === S.day && c.wg[g] > 0 && c.planD > 0) hs.push([c.planD, c.wg[g] / RELIEF]);
+  // (Seventeenth round) Each household's usual budget: its spending plan's ~3-month average (planE, as the worth of its
+  // essentials uses), not today's plan. A day's plans swing with every payday, job change and rainy-day top-up, and the curve
+  // is anchored on them: seed 7, day 75 → 76, the two poorest budgets went 52 / 14 → 17 / 1 (its lowest node), the curve's
+  // scale ×14 overnight, and a farm newcomer's expected profit 0.69 → 3.5 of its cost (the entry self-checks' failures).
+  if (IND[g].rate) for (const c of S.live) if (c.wgDay === S.day && c.wg[g] > 0 && c.planD > 0) hs.push([c.planE > 0 ? c.planE : c.planD, c.wg[g] / RELIEF]);
   hs.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
   if (hs.length < 2) return (TD_CACHE.v[g] = null);
   const xs = [hs[0][0] * hs[0][0] / hs[1][0]], cs = [0]; let C = 0;
@@ -4922,7 +4932,14 @@ function tick() {
       continue;
     }
     f.pw.q += Math.max(0, f.sold + f.lost - f.back); f.pw.d++; f.pw.s += f.lost; if (f.stock < 1) f.pw.out++;
-    { const x = Math.max(0, f.sold + f.lost - f.back); f.qv += ((x - f.qd) ** 2 - f.qv) / 30; f.qd += (x - f.qd) / 30; }   // units wanted a day: ~30-day average and variance
+    // Units wanted a day: its ~30-day average and variance. Until it has 30 days of record it averages the days it has
+    // (each new day weighs 1/n): its record starts at 0 and a plain 1/30 step read the day-0 town's farm, selling ~103 a
+    // day, as wanting 38 on its first review (day 14), and the variance of that climb as its daily swings; with the
+    // planning cap on the town's demand (Q0) and the newsvendor capacity both reading it, the starting businesses let
+    // 59% of the town go on days 14-21 (Seventeenth round).
+    { const x = Math.max(0, f.sold + f.lost - f.back), n = f.qn = (f.qn || 0) + 1;
+      if (n < 30) { const a = 1 / n, d = x - f.qd; f.qd += a * d; f.qv = (1 - a) * (f.qv + a * d * d); }
+      else { f.qv += ((x - f.qd) ** 2 - f.qv) / 30; f.qd += (x - f.qd) / 30; } }
     if ((S.day + f.id) % 7 === 0) priceWeek(f, S.cit.filter(c => c.job === f.id));
   }
   // 5. Payday: each business pays its workers for the hours they put in since the last payday (accrued daily at its
@@ -4984,14 +5001,17 @@ function tick() {
         const carry = f.g === B ? avail : Math.max(avail, Math.round(f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30));
         let cost = due;
         for (const c of keep) { if (cost <= carry || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
-        // (Sixteenth round) Its owners close it when it can't pay even the crew it keeps from what it sells: a second short
-        // payday in a row, its sales over a payday (less loan payments and rent) under that crew's pay, and a rival open in
-        // its trade to serve its customers. Kept open, it ran on pay it never paid: seed 1, years 8-9, 467 short paydays,
-        // every one at a business run by one person, most priced under their cost (utilities at $14-17 on $18-39), the
-        // worker paid 3-50% of their rate each payday for years, while their rivals had output to spare.
+        // Its owners then choose between carrying on and closing (Seventeenth round; replaces round 16's fixed rule: closed on a
+        // second short payday in a row with a payday of sales under the kept crew's pay). Carrying on is worth what it is
+        // expected to bring them: a payday of its sales (~30-day average) less loan payments and rent, the kept crew's full
+        // pay and its capital's wear, a year of that at their required yield; closing brings what its capital would fetch
+        // secondhand (RESALE). They close it when carrying on is worth less, and a rival is open to serve its customers (the
+        // last business in a trade keeps looking, as an empty one does). Kept open regardless, it ran on pay it never paid:
+        // seed 1, years 8-9, 467 short paydays, every one at a business run by one person, most priced under their cost
+        // (utilities at $14-17 on $18-39), the worker paid 3-50% of their rate each payday for years.
         f.missRun = (f.missRun || 0) + 1;
-        const sells = f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30;
-        if (f.missRun >= 2 && f.g !== B && f.g !== BANK && !(f.pre > 0) && openFirms(f.g).length >= 2 && sells < cost) {
+        const flowY = (f.revEma * P.payday - (coPayOf(f) + bizRentOf(f)) * P.payday / 30 - cost - (capValB(f) * DEP_B + capValM(f) * DEP_M) * P.payday / 365) * 365 / P.payday;
+        if (f.g !== B && f.g !== BANK && !(f.pre > 0) && openFirms(f.g).length >= 2 && flowY / reqYield() < RESALE * capVal(f)) {
           for (const c of S.cit) if (c.job === f.id) layOff(c, f);
           S.ownerCloses = (S.ownerCloses || 0) + 1;
         }
