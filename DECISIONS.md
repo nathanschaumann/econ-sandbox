@@ -1754,3 +1754,67 @@ yr10 $12,840 → $8,971; startups a year 9.55 → 10.6, closed within 3 years 85
 → 1.15; homes at year 10 63 → 65.5; highest markup 40× → 78× (manufacturing, two sellers, year 9); at year end 5.9× →
 24×; missed payrolls a year 158 → 150; bank failures 3/4 → 3/1. CPI (mean of seeds, yr1 / yr2 / yr5 / yr10) ~781 / 1,524
 / 1,004 / 736 → 628 / 850 / 802 / 386. Construction quote (mean) $233k / $337k / $466k / $309k → $170k / $190k / $227k / $104k.
+
+## Fifteenth round (2026-12-05): retirement needs at today's prices, essentials' worth from the household's own budget, limit pricing on what it can make, co-owners keeping a founder
+Measured with Node traces (one town, at most 10 years), 4 seeds × 5 years per variant (`run-seed.js`; single runs swing
+too much to judge a change by), and targeted self-checks in the browser at 1280×800.
+- **Real GDP per person (traced).** The year-10 figure is one 30-day window ÷ that window's CPI, so it swings with the run's
+  path. Yearly averages (seed 1 / seed 5): round 13 $9,245 / $14,852 at year 10, round 14 $10,069 / $9,336: seed 1 did not
+  fall; seed 5's did, from its long spell out of work (years 7-8: 47-50 of ~57 working). Two things hold it down in every
+  run: about 30% of what businesses make goes unsold (seed 1, year 10, at day-0 prices: $35 made a person a day, $25 sold;
+  utilities make 1.0 units a person a day and sell 0.64; one-worker sellers can't make less than one worker makes), and
+  extras' sales fall by half to three-quarters after year 1 while essentials take more of budgets. Open.
+- **Retirement needs valued at today's prices (kept).** The cause of seed 5's spell. The plan's retirement test used a
+  ~1-year average of dollars spent on essentials (`essY`); when prices fell, a year of record from dearer days told
+  households they needed several times what living would cost. Seed 5, day 2700: households holding $50k-85k in savings
+  planned to spend $0 a day, with wants for groceries and power at the most (200), each counting ~$60k a year of
+  retirement need (CPI ~1,000 a year earlier) when a year's essentials cost ~$10k (CPI 176). Spending fell from ~$30k to
+  $4-5k a day, the money sat in bank vaults ($812k of the town's $1M on day 2760), sales fell, and short paydays laid off
+  16 workers on day 2380 alone (20-34% out of work, days 2380-2620). Now `essY` is what they bought as a share of what
+  their wants for essentials cost on the day (a quantity), valued at today's prices (`essCostY`). Seed 5's longest spell
+  over 20%: 140 → 81 days.
+- **Essentials worth what the household set aside for them (kept; replaces × want ÷ BUY_AT, up to a fixed 5×).** Its
+  budget puts the fair share (round 14's money-for-living rule, unchanged) aside for each unit's worth of want (RELIEF) as
+  it builds; since it last bought (want BUY_AT − RELIEF) it has put aside fair × (want − BUY_AT + RELIEF) ÷ RELIEF, and a
+  unit is worth up to all of that: exactly the fair share when first wanted, more the longer it goes without, bounded by
+  its own budget (and what it can pay). Tried first and dropped: each want weighed against the household's other wants
+  (its money shared in proportion to how far each has built up). A household short of everything paid only the fair
+  share for food; seeds 1 and 5 slid into falling prices (unemployment 11.2% against 4.4%, CPI at year 10 228 against 861).
+- **Limit pricing counts only what it can make (kept).** Seed 5, days 2900-3320: a manufacturer making 7-10 units a day
+  limit-priced at $70-160 with 30-60 customers a day; those it turned away bought from its one-worker rival (shoppers buy
+  from the cheapest with stock), which read inelastic demand on that left-over and raised a step a week, $53 → $1,442 a
+  unit (the 78× markup). No third seller came until day 3319. Now `priceWeek` counts at most today's output (goods: plus
+  stock above its norm) when comparing the limit price with the full price, so a seller turning customers away prices up
+  toward what clears its output. Highest markup (seeds 1 and 5): 78× → 25×; at year end 24× → 6.5×.
+  - Tried and dropped: letting the limit-pricing, sold-out seller raise its pay whatever its demand's elasticity (its price
+    doesn't follow its pay). 4 seeds × 5 years: unemployment 6.0% (overhiring, then layoffs: 201 a year).
+- **A departing founder's co-owners counter-offer (kept).** A founder about to leave the business they run alone is first
+  offered more by its other owners: their own pay (`c.disc`, above 1) rises to what keeps them (the offer less their
+  loyalty), if that costs less a year than the business earns over what its capital would earn sold. Startups closed
+  within 3 years: 88% → 85%.
+- **Startup forecasts (traced, not fixed).** Months after closing count as zero in the record, so `run-seed.js` now also
+  reports profit per month while open: median 0.32 of forecast (all months: 0.11). So the forecast is too high even while
+  open; the likeliest part is the unsold capacity above (wages for output that isn't sold; the forecast pays only for what
+  it sells). Open.
+- **Not done:** the minimum-output rule (task 7).
+- **Fixtures:** saversMoveToBetterRate — banks' monthly equity raising (round 14) sells shares out of savings, which changed
+  deposits in the fixture's first month and tripped its "a move keeps every deposit whole" test (first: −2 savers, meaning
+  the test's −1 flag). `bankRaise` is held off for the fixture's 20 months; the check is unchanged and passes (it failed
+  only for that).
+- **Self-checks, browser 1280×800, targeted:** pass retireeBuysGroceries, sickStaffsDoctors, loneRaisesWhenInelastic,
+  rivalStopsRaise, payrollShortLaysOff, handoffKeepsBusiness, employedSwitchAnyDay, unemployedFindWork, moneyConserved (its
+  section), startupGetsLoan, saversMoveToBetterRate, interbankBorrows, bankRaisesEquity, loneMarkup, monopolyEntry,
+  profitEntry, noEntryBelowEntryPrice, profitLayoffs. Fail: easyEntryLimitPrices (fails on round 14's code too: a week
+  priced "full" while alone, when the entry price is infinite); rateRaisedWhenShort (the short one raises exactly 1.5×, the
+  check wants more; it passed with the changes before the essentials and retirement ones, so it is this path; holding its
+  hiring that day did not change it): open, not loosened.
+- **4 seeds × 5 years** (unemployment): round 14 1.7%; retirement fix alone 3.1%; co-owners alone 2.9%; limit pricing alone
+  3.7%; all of this round 6.3% (one seed's 144-day spell); without the limit-pricing change 4.3%. Runs this short swing by
+  several points with the path; the longer seeds below are the comparison asked for.
+
+### Fifteenth round: results (seeds 1 and 5, 10 years each, round 14 → round 15)
+Money bad days 0 → 0; collapses 0 → 0 (worst day 46% → 43%; longest run over 20%: seed 1 34 → 61 days, seed 5 140 → 81);
+unemployment 3.85% → 4.58%; missed payrolls a year 150 → 194; homeless 0.1 → 0.15; owners at the end 80.2% → 81.8%; real
+GDP/person yr10 (30-day window) $8,971 → $8,181; startups a year 10.6 → 10.2, closed within 3 years 88% → 85%; homes at
+year 10 65.5 → 68.5; highest markup 78× → 25× (utilities, year 1); at year end 24× → 6.5×. CPI (mean of seeds, yr1 / yr2 /
+yr5 / yr10) 628 / 850 / 802 / 386 → 1,040 / 880 / 804 / 450.

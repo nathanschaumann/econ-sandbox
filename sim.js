@@ -940,7 +940,14 @@ function priceWeek(f, staff) {
     lim = PX_LIMIT * ev.pLim / (1 + PX_TEST);
     if (full > lim && rivals.every(x => x.price > ev.pLim)) {         // its own price decides whether a newcomer comes
       threat = entryThreat(ev);
-      const Hd = ev.EY * 365, T = Math.min(Hd, params.startupDays), pi = p => qAt(p) * (p * 100 - mc);   // a newcomer could open once would-be founders have watched ("Start a business after")
+      // (Fifteenth round) It sells no more than it makes (today's output; goods: plus the stock above its norm, spread over
+      // the horizon): customers it turns away at the limit price are no sales of its own, they buy from a dearer rival or
+      // draw the newcomer anyway, so holding its price down for them earns it nothing. It counted every unit wanted at
+      // the limit price: seed 5, days 2900-3320, a manufacturer making 7-10 units a day limit-priced at -160 with 30-60
+      // customers a day; those it turned away bought from its one-worker rival, which raised a step a week on that
+      // left-over demand ( → ,442 a unit, the run's 78× markup). Now it prices up toward what clears its output.
+      const Hd = ev.EY * 365, T = Math.min(Hd, params.startupDays), capQ = f.made + (goods ? Math.max(0, f.stock - STOCK_NORM * qc) / Hd : 0);
+      const pi = p => Math.min(qAt(p), capQ) * (p * 100 - mc);   // a newcomer could open once would-be founders have watched ("Start a business after")
       const eFull = pi(full) * ((1 - threat) * Hd + threat * T) + threat * pi(lim) * ev.n / (ev.n + 1) * (Hd - T), eLim = pi(lim) * Hd;
       if (eLim >= eFull) { want = lim; mode = "limit"; }
     }
@@ -4157,11 +4164,20 @@ function techNow() {
   if (!TECH_NOW || TECH_NOW.S !== S || TECH_NOW.day !== S.day) TECH_NOW = { S, day: S.day, w: IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; }) };
   return TECH_NOW.w;
 }
-// A year of the household's essentials and housing, cents: essentials at what they've spent on them over about the
-// last year (c.essY; until a year of record, what their wants for them cost at today's prices), housing at today's cost.
+// A year of the household's essentials and housing, cents: essentials at what they've bought of them over about the
+// last year (c.essY; until a year of record, what their wants for them cost), housing at today's cost, all at today's prices.
+// (Fifteenth round) c.essY is what they bought as a share of what their wants for essentials cost on the day they bought
+// (a quantity, not dollars), so a year of record is valued at today's prices. It was a ~1-year average of dollars spent:
+// when prices fell, a year of record from dearer days told households they needed far more for retirement than living
+// would cost, and the plan's retirement test cut their spending to nothing. Seed 5, day 2700: households holding
+// $50k-85k in savings had a spending plan of $0 a day and wants for groceries and power at the most (200), each needing
+// ~$60k a year in retirement (a year's essentials at last year's prices, CPI ~1,000) when that year's cost ~$10k
+// (CPI 176): spending fell from ~$30k to $4-5k a day, sales with it, and short paydays laid off 20-34% of the town
+// (days 2380-2620, the run's 140 days over 20%).
+const essCostY = c => 365 * tasteCost(c, techNow())[0] * (1 + depsOf(c));   // their wants for essentials, a year at today's prices
 const retireNeed = c => {
-  const d = c.essY == null ? 0 : S.day - c.essFrom + 1, w = Math.min(1, d / 365);
-  const t = w < 1 ? 365 * tasteCost(c, techNow())[0] * (1 + depsOf(c)) : 0, rec = d > 0 ? c.essY / (1 - Math.pow(1 - 1 / 365, d)) : 0;
+  const d = c.essY == null ? 0 : S.day - c.essFrom + 1, w = Math.min(1, d / 365), t = essCostY(c);
+  const rec = d > 0 ? c.essY / (1 - Math.pow(1 - 1 / 365, d)) * t : 0;
   return w * rec + (1 - w) * t + 12 * housingCost(c);
 };
 function retPlanAge(c) {
@@ -4781,16 +4797,24 @@ function tick() {
   // while they rebuild their rainy-day fund, live on that fund) is shared over everything it
   // wants today, each want weighted by how much it matters (IND w: essentials 3, extras 1-2) and by what a unit of it is
   // worth beside the others (IND price: the town's starting relative values; only a ratio, so it moves with the
-  // household's money, not a price cap). That gives the price at which this good takes its fair share of their money;
-  // the longer they've gone without (want past BUY_AT), the more they'd pay, up to 5× it at the most-wanted (200). Above
-  // that they go without and spend or keep the money instead: the poorer households drop out first, so the seller sees
-  // its sales fall (the curve townDemand already assumes). Paid from cash, then savings, as before.
+  // household's money, not a price cap). That gives the price at which this good takes its fair share of their money.
+  // How much more they'd pay the longer they've gone without (fifteenth round; was × want ÷ BUY_AT, up to a fixed 5× at the
+  // most-wanted): the money they set aside for it while they went without. Their budget puts that fair share aside for
+  // each unit's worth of want (RELIEF) as it builds up; a unit bought takes their want down by RELIEF, so since they last
+  // bought (want then BUY_AT − RELIEF) they have put aside fair share × (want − BUY_AT + RELIEF) ÷ RELIEF, and a unit is
+  // worth up to all of it: exactly its fair share when they first want it (want BUY_AT), more the longer they go without,
+  // never a fixed multiple. Their money is the ceiling: what they set aside for this good from their own budget (and only
+  // what they can pay: canPay). Above it they go without and spend or keep the money instead: the poorer households drop
+  // out first, so the seller sees its sales fall (the curve townDemand already assumes). Paid from cash, then savings.
+  // (Tried first: each want weighed against the household's other wants (its money shared over every want in proportion
+  // to how far each has built up). A household short of everything then paid only the fair share for food, and seeds 1 and
+  // 5 slid into falling prices: unemployment 11.2% against 4.4%, CPI at year 10 228 against 861.)
   const vals = new Map();
   const essWorth = (c, hp, g) => {
     let v = vals.get(hp);
     if (v == null) { let V = 0; if (hp.wgDay === S.day) for (let k = 0; k < NG; k++) if (IND[k].rate && IND[k].shop !== false) V += IND[k].w * hp.wg[k] * IND[k].price;
       planOf(hp); v = V > 0 ? Math.max(hp.planE, hp.inc > 0 ? 0 : cashAvail(hp) / (S.spell ?? SPELL0)) * RELIEF / V : Infinity; vals.set(hp, v); }
-    return v * IND[g].w * IND[g].price * c.want[g] / BUY_AT;
+    return v * IND[g].w * IND[g].price * Math.max(0, c.want[g] - BUY_AT + RELIEF) / RELIEF;
   };
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
   // counts the turned-away if `count`.
@@ -4852,8 +4876,9 @@ function tick() {
       for (const g of order) if (IND[g].shop !== false && c.want[g] >= PASS_AT[pass] && !(isEss(g) && c.want[g] >= BUY_AT)) buy(c, pc, g, false, pass === 0);
     }
   }
-  // What each payer spends on essentials for their household, a year (~1-year average, restarted when they become a payer; see retireNeed).
-  for (const c of S.live) { if (payerOf(c) !== c) { c.essY = null; c.essToday = 0; continue; } if (c.essY == null) { c.essY = 0; c.essFrom = S.day; } c.essY += ((c.essToday || 0) * 365 - c.essY) / 365; c.essToday = 0; }
+  // What each payer buys of essentials for their household, a year (~1-year average, restarted when they become a payer; see retireNeed).
+  // (As a share of what their wants for essentials cost at today's prices, so retireNeed values it at the prices of its day.)
+  for (const c of S.live) { if (payerOf(c) !== c) { c.essY = null; c.essToday = 0; continue; } if (c.essY == null) { c.essY = 0; c.essFrom = S.day; } const t = essCostY(c); c.essY += ((t > 0 ? (c.essToday || 0) * 365 / t : 0) - c.essY) / 365; c.essToday = 0; }
   // 3b. Housing market, rent, mortgages, savings.
   housingDay(essDay);
   bizPropDay(essDay);                                                  // business rents, empty business buildings, conversions
@@ -4998,12 +5023,27 @@ function tick() {
   // applied to one a day, so on 90% of days a business with openings got no applicants at all while the town had people
   // out of work, and short-handed businesses bid pay up toward the whole value of a worker).
   const tried = new Map(), mineC = new Map();
+  // (Fifteenth round) A founder about to leave the business they run alone (nobody else working there, so it would stand
+  // empty and most likely close) is first offered more by its other owners, who lose their stake's worth too: they raise
+  // the founder's own pay (c.disc) to what keeps them (the offer less their loyalty: no raise left to tempt them), if that
+  // costs less a year than the business earns over what its capital would earn sold (what closing costs the owners). Seed
+  // 1, first two years: 26 founders left for other jobs and 14 of their businesses closed, while their co-owners (most
+  // founders held under a fifth of the shares by then) were never asked.
+  const keepRaise = (c, f, bestPay, mine) => {
+    if (f.founder !== c.id || counts[f.id] !== 1 || f.g === BANK || !(mine > 0)) return 0;
+    const h = holdOf(c, f); if (h && h.shares >= f.shares) return 0;   // no other owners to ask
+    const need = bestPay / (1 + loyaltyOf(c)) - mine; if (!(need > 0)) return 0;
+    const earnY = Math.max(divYear(f) * f.shares, (f.flowM || 0) * 365 / params.payday);
+    return need * 52 <= earnY - reqYield() * RESALE * capVal(f) ? need : 0;
+  };
   const applyNext = c => {
-    const t = tried.get(c), mine = mineC.get(c);
+    const t = tried.get(c); let mine = mineC.get(c);
     let best = null, bestPay = 0;   // (one with no openings still sees who would come: it turns them away)
     for (const f of hiring) { if (f.id === c.job || t.has(f.id) || (f.openings > 0 && f.hired >= f.openings)) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
     if (!best) return false;
     t.add(best.id);
+    if (c.job >= 0) { const o = S.firms[c.job], k = keepRaise(c, o, bestPay, mine), cur = hourly(c, o) * HOURS_WEEK;
+      if (k > 0 && cur > 0) { c.disc *= (cur + k) / cur; mine += k; mineC.set(c, mine); S.keepRaises = (S.keepRaises || 0) + 1; } }
     if (!takesJob(c, mine, bestPay, rng)) return false;
     apps[best.id].push(c); return true;
   };

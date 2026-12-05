@@ -43,6 +43,7 @@ if (R[0].CP) { console.log('CPI path (mean of seeds): '+[365,730,1825,3650,7300]
  console.log('founders refused: people/yr',(m('rejP')/YRS).toFixed(1),'| refusals/yr',(m('rej')/YRS).toFixed(0));
  const n=R.reduce((a,r)=>a+r.su.n,0), ex=R.reduce((a,r)=>a+r.su.exp,0), re=R.reduce((a,r)=>a+r.su.real,0), rat=R.flatMap(r=>r.su.ratios), cl=R.reduce((a,r)=>a+r.su.closed3,0);
  console.log('startups (3 yrs or closed): n',n,'closed within 3y',cl,'| expected $/month',(ex/n/100).toFixed(0),'realised',(re/n/100).toFixed(0),'| sum realised/expected',(re/ex).toFixed(2),'median ratio',(med(rat)||0).toFixed(2));
+ { const o=R.flatMap(r=>r.su.open||[]); if (o.length) console.log('   while open (a month of running, not counting months after closing): median realised/expected',(med(o)||0).toFixed(2),'n',o.length); }
  console.log('repairs: loans/seed',m('repL').toFixed(0),'lent $/seed',(m('repLent')/100).toFixed(0),'declined for cost/seed',m('repDecl').toFixed(0),'avg home condition yr'+YRS,m('cond').toFixed(1)); }
 
 console.log('homes built/yr',f2(m('builtYr')),'(rebuilds',f2(m('rebuiltYr'))+') | home sales/yr',f1(m('salesYr')),'| empty lots (avg)',f1(m('emptyLots')));

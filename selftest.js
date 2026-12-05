@@ -1749,7 +1749,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       // 4. Savers move toward a higher savings rate, a few at a time (each month a tenth look around).
       const sv = () => S.cit.filter(c => c.bk === f.id && c.dep > 0).length, n0 = sv(), d0 = S.day, others = S.cit.filter(c => c.bk !== f.id && c.dep > 0 && !(c.dead && !c.trust)).length;
       S.day = 30 * Math.ceil(d0 / 30) + 30; const top = () => Math.max(...bankList().filter(b => b !== f).map(b => b.sav)); let n1 = null;
-      for (let k = 0; k < 20; k++) { f.rate = Math.max(f.rate, top() + 4); f.sav = top() + 2; const dep0 = S.cit.map(c => c.dep); banksDay(); if (k === 0) n1 = sv(); if (S.cit.some((c, i) => c.dep !== dep0[i])) n1 = -1; }
+      // (Fifteenth round: since the fourteenth, a bank also raises equity monthly by selling new shares out of townspeople's
+      // savings (bankRaise, checked by bankRaisesEquity), which changed deposits on the first month here and tripped the
+      // "a move keeps every deposit whole" test below. Raising is held off for these 20 months so what is checked is the
+      // savers' moves alone; the test itself is unchanged.)
+      const raise0 = bankRaise; bankRaise = () => 0;
+      try { for (let k = 0; k < 20; k++) { f.rate = Math.max(f.rate, top() + 4); f.sav = top() + 2; const dep0 = S.cit.map(c => c.dep); banksDay(); if (k === 0) n1 = sv(); if (S.cit.some((c, i) => c.dep !== dep0[i])) n1 = -1; } }
+      finally { bankRaise = raise0; }
       S.day = d0;
       out.saversMoveToBetterRate = n1 > n0 && n1 - n0 < 0.25 * others && sv() - n0 > 0.6 * others && ok();
       out.saversMoved = { first: n1 - n0, after20: sv() - n0, of: others };
