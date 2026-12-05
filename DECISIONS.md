@@ -2016,3 +2016,70 @@ payrolls a year 137 → 178 (seed 1 74 → 179, seed 5 200 → 177); real GDP/pe
 10.2 → 14.1, closed within 3 years 76% → 79%; highest markup 43× → 42× (utilities, seed 1 day 224), at year end 8.5× / 2.0×
 → 13.5× / 1.8×. CPI (mean of seeds, yr1 / yr2 / yr5 / yr10) 359 / 362 / 333 / 213 → 327 / 429 / 304 / 199. Seed 1's spell
 and missed payrolls are open (not traced: one seed's path moves a lot with any change, see round 6).
+
+## Nineteenth round (2026-12-05): machine orders as manufacturing's demand, owners' earnings record, builders' choice
+Measured with Node traces (one town, at most 10 years per run, seeds 1 and 5), quick.sh (4 seeds × 5 years) and targeted
+self-checks in the browser at 1280×800.
+- **Seed 1's 120-day spell (round 18): traced to the machine maker, not the bank.** The banks' change only moved the path.
+  Days 1437-1458 the town's one maker let 7 of 9 go: its weekly sales counted machine deliveries, which come in payday
+  bursts (orders $1k-29k a fortnight), so priced a test step above its average it read 18-28 units a week, demand
+  "inelastic" (e −0.78 to 0), planned output 0 (stock 229 over its norm) and raised its price a step a week ($146 → $357
+  in ten weeks). Farms then couldn't afford machines (one farm's long-run cost over its price: no capital plan at all) and
+  couldn't hire without them; those that wanted to (10-23 hires) had missed a payroll and may not hire; everyone else
+  planned on demand that fell as people lost work. A third of the town was out of work for 120 days. Rehiring itself
+  was not the block: most businesses' next hire was worth 2-5× its pay, they just had no sales for it.
+- **Machine orders are manufacturing demand, counted once (kept: `machDemand`, `machDemandDay`, `mCancel`).** Orders are
+  counted when placed (`budgetMachines`; withdrawn orders subtracted), as a ~30-day average in money and units; each day's
+  unfilled instalment is no longer counted again as a lost sale, and deliveries no longer enter the maker's own weekly
+  sales (its elasticity is now learned from shoppers only). At a machine price p the town's businesses want
+  (p/p0)^−ε as many, ε = (1 − aM) + aM·η weighed by their machine spending (the derived demand of a Cobb-Douglas buyer
+  whose own sales fall at its elasticity η). A maker sees its share (its share of ~30 days' deliveries; with none, the
+  cheapest one all of it); prices on the elasticity of shoppers and machine buyers together; plans stock for buyers taking
+  at most ORDER_SHARE of it a day; and counts orders waiting beyond the usual payday pipeline as output owed, delivered
+  over a payday (the pace buyers spend their budgets at). `townDemand` for manufacturing is the households' curve plus
+  the machine curve, so the bound on a maker's plan and a newcomer's forecast both see machine orders.
+- **The long run for plans that last years (kept).** Orders rise and fall with investing (seed 1: 36 units a day on day 147,
+  6 by day 300). Read as lasting, five more makers opened and most closed within months. For a newcomer's forecast
+  (`entryView`) and a maker's capital plan (`yK`), the machines wanted are the wear on what the businesses hold and have on
+  order (DEP_M a year) plus the gap to what they plan to hold (`capWant`) spread over a newcomer's horizon.
+- **Machine supply (seed 1, round 18 → this round):** orders waiting, mean 186 → 9 days of the makers' sales (worst 2,616 →
+  232); business-days on the minimum-output rule 38.4% → 27.3%, of them with no machines at all 32% → 15%; machine price at
+  year 3-5 $154-276 (2-4× the maker's marginal cost) → $103-178 (~2×).
+- **Startups' costs (traced, not changed).** Seed 1 transit, day 1,500 (round 18): a newcomer's long-run cost $74 a ride vs
+  the incumbents' $42-55 and a going price $42. Two causes: the founder's loan rate (34-63% a year against owners' 7-13%;
+  the banks price the startup record, ~80% closed within three years) and machines at $344, 4× the maker's marginal cost.
+  This round brings machines down (day 2,500: newcomer $28 vs incumbents $22-27, price $32); the loan rate is open.
+- **Tried and dropped: a maker costs its own machines at its marginal cost and equips itself from its stock.** Costed at
+  the market price, a maker plans its own machines at 2-4× what they cost it, and seed 1's let them wear 9,354 → 4,878 over
+  nine years even on this round's code. With the change it kept them (9,369 → 12,181) and the floor share fell to 21%, but
+  its larger capacity made its crew swing harder with the order flow: seed 5 spent 246 days over 20% out of work, quick.sh
+  4.44% (worst day 68%). Open: a maker's crew still follows the ~30-day order flow (seed 5's spells start with it letting 9
+  of 11 go); planning that on the long-run rate was tried and collapsed seed 1 (314 days).
+- **Missed payrolls (traced, two decisions fixed).** Round 18 seed 5: 1,774 short paydays; the most were one-worker
+  businesses let go on a short payday and staffed again weeks later at their old rate (an entertainment business: 37 short
+  paydays in 500 days, $16.36 an hour vs the town's $11.72, sales a third of its payroll), solo founders pricing under
+  their own cost on an optimistic forecast, and (on this round's path) builder startups with no orders.
+  - *An empty business's owners judge it on the same record (kept: `ownersEarnY`).* They kept looking for staff while its
+    last year's dividends, capitalised, beat its capital sold, so a business paying out cash while losing kept hiring. Now
+    it is what they judged it on when its payroll came short: its earnings record (free cash growth a payday), weighed with
+    its founder's forecast for a young one. A buyer of a going business values the stake the same way.
+  - *Builders make the owners' choice too (kept)* once they hold no prepaid orders: kept out of it, one seed 5 builder
+    startup ran alone on no orders for seven years (130 short paydays, $25.73 an hour beside the town's $21).
+  - Not done: a solo founder's forecast still counts as a year of record (round 17), so an optimistic one carries on for a
+    year or more; and a lone worker's pay is still costed at the posted rate.
+- **Minimum-output rule: not retried.** Its prerequisite (machine supply) improved, but a maker's crew swings remain and
+  the startups' loan rates keep empty trades from refilling; removing the rule now would be measured on a path that still
+  has 85-day spells.
+- **Self-checks, browser 1280×800, targeted:** pass machinesFromManufacturers, investPaysBuilders, productionUsesCapital,
+  buildingsDelivered, startupBecomesCapital, closingSellsCapital, day0CapitalAtTarget, bizSale, handoffKeepsBusiness,
+  saleMovesOwnershipPaysLoan, payrollShortLaysOff, profitLayoffs, stockSellDown, loneMarkup, monopolyEntry,
+  easyEntryLimitPrices, noEntryBelowEntryPrice, highProfitDrawsEntry, emptyTradeView, rivalStopsRaise,
+  loneRaisesWhenInelastic, rateFillsCrew, deterministic, constructionCrew, priceRun, and every other check in those
+  sections. No fixture rewritten.
+
+### Nineteenth round: results (seeds 1 and 5, 10 years each, round 18 → round 19)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 2.27% → 2.95% (seed 1 2.93 → 2.98, seed 5 1.62 → 2.92); worst day
+36% → 33%; longest run over 20%: 120 / 13 → 85 / 37 days; missed payrolls a year 178 → 177 (seed 1 179 → 164, seed 5
+177 → 190); real GDP/person yr10 $14,759 → $14,045 (seed 1 $15,308 → $10,919, seed 5 $14,209 → $17,171); startups closed
+within 3 years 79% → 80%; highest markup 42× → 34× (transit, seed 1). quick.sh (4 seeds × 5 years): unemployment 3.85% →
+3.51%, collapses 1 → 0, worst day 47% → 37%, longest runs over 20% 120 / 4 / 266 / 7 → 14 / 62 / 69 / 121 days.
