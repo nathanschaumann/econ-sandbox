@@ -739,7 +739,13 @@ function tdAt(T, x) {
 }
 // The town's demand curve for g: { D(p) units a day at p dollars, nodes: prices where its slope changes (null: a
 // constant-elasticity curve, s its slope) }, through today's Q0 units wanted at p0; eLoc: the sellers' own slope.
-function townDemand(g, Q0, p0, eLoc) {
+function townDemand(g, Q0, p0, eLoc, lr = false) {
+  // (Nineteenth round) Manufacturing: the households' curve plus the businesses' machine orders (machDemand; lr: the long run).
+  const M = g === MFG ? machDemand(null, lr) : null, T0 = townDemandH(g, Q0, p0, eLoc);
+  if (!M) return T0;
+  return Object.assign({}, T0, { M: M.D, D: p => T0.D(p) + M.D(p), nodes: T0.nodes ? T0.nodes.concat(Array.from({ length: 12 }, (_, k) => M.p0 * Math.pow(2, k - 1))).sort((a, b) => b - a) : T0.nodes });   // (search points for the machine part: it never falls to 0)
+}
+function townDemandH(g, Q0, p0, eLoc) {
   if (p0 == null) {                                                    // nobody selling (Eighteenth round): the households' worths
     const W = worthTable(g); if (!W) return { s: 0, nodes: null, D: () => 0 };
     return { s: null, Qn: W.cs[W.cs.length - 1], nodes: W.xs.map(x => x / 100), D: p => tdAt(W, p * 100) };
@@ -822,7 +828,7 @@ function entryViewNow(g, all, fs) {
   const pRef = empty ? null : fs.reduce((a, f, i) => a + evP(f) * wq[i], 0) / wt, e = empty ? PX_E0 : fs.reduce((a, f, i) => a + evE(f) * wq[i], 0) / wt;
   // The cheapest price that is selling: a newcomer's first quote, before anyone has bought at it, says nothing yet.
   const fsP = fs.filter(f => evQ(f) > 0), pMin = Math.min(...(fsP.length ? fsP : fs).map(evP)), avgWage = avgWageNow();
-  const EY = entryYears(), H = EY * 365, TD = townDemand(g, Q, pRef, e), young = n - fs.length;
+  const EY = entryYears(), H = EY * 365, TD = townDemand(g, Q, pRef, e, true), young = n - fs.length;
   // Its equipment (2026-12-04, eighth round: the same rule businesses size their capital by, capWant; it was a fixed
   // IND[g].capWk weeks of the average wage × "Startup costs"). Output is Cobb-Douglas, Y = A·L^aL·kb^aB·km^aM (capMult), so
   // at the cheapest mix of inputs a unit costs lrE whatever the scale, and each input's spending is its exponent's share of
@@ -957,7 +963,17 @@ function priceWeek(f, staff) {
   //    No limit on how far a price change moves it (was at most ×1.5 either way).
   const rivals = openFirms(f.g).filter(x => x !== f && !x.vacant && x.made > 0);
   const qAt = pc => h.hist.reduce((a, [pi, qi]) => a + qi * Math.pow(pc / pi, h.e), 0) / h.hist.length;
-  const goods = IND[f.g].spoil < 1, qc = qAt(h.pc);
+  // (Nineteenth round) A maker's own weeks count its shoppers only; the machines the town's businesses order come on top, at
+  // their own response to its price (machDemand): its share of them, and the orders still waiting as output it owes.
+  // Orders beyond the usual pipeline it delivers over a payday, the pace its buyers spend their budgets at (buyMachines).
+  const Mf = f.g === MFG ? machDemand(f) : null, qM = p => Mf ? Mf.share * Mf.D(p) : 0, qAll = p => qAt(p) + qM(p);
+  const elAt = p => { const a = qAt(p), b = qM(p); return a + b > 0 ? (a * -h.e + b * (Mf ? Mf.eps : 0)) / (a + b) : -h.e; };
+  // Its stock norm and its orders: buyers take at most ORDER_SHARE of its stock a day, so delivering qM a day needs
+  // qM × (1/ORDER_SHARE − 1) carried over besides its shoppers' norm; and orders placed on a payday are spent over the
+  // payday, so about qM × payday ÷ 2 of them are always waiting (the pipeline, not a backlog). Only orders beyond that are
+  // output it owes. (Counting every waiting order as owed, seed 1's maker hired 4 → 27 in a month and let 23 go the next.)
+  const extra = pr => Mf ? qM(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qM(pr) * params.payday / 2) * RD_DAYS / params.payday : 0;
+  const goods = IND[f.g].spoil < 1, qc = qAll(h.pc);
   // Output it wants (units a day) when it expects to sell q a day at price p. Goods that keep: q plus the gap to STOCK_NORM
   // of a day's sales in stock, closed over RD_DAYS (less than q while it has too much stock). A service can't stock up: its
   // capacity is what earns the most when each day's demand swings around q (sd, its own record, scaled to q). One more
@@ -968,7 +984,7 @@ function priceWeek(f, staff) {
   // wanted was only 7-20% high.)
   const sd = Math.sqrt(f.qv), mcS = margCost(f);
   const busy = (q, pr) => { const k = mcS / Math.max(1e-9, pr * 100); return k >= 1 ? 0 : Math.max(0, q + normInv(1 - k) * sd * (qc > 0 ? q / qc : 1)); };
-  const target = (q, pr) => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock) / RD_DAYS : busy(q, pr));
+  const target = (q, pr) => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock + extra(pr)) / RD_DAYS : busy(q, pr));
   // 2. Marginal cost, with stock on hand counted as cheap. A service down to its last worker who makes more than it sells
   //    can't shed that capacity: it counts only the share it sells.
   const mc0 = margCost(f); let mc = mc0;
@@ -979,7 +995,7 @@ function priceWeek(f, staff) {
   //    building, see capMult) has no cost to price from and nothing to sell: it holds its price, as one looking for staff
   //    does, and the units wanted at it show what equipping would earn (see invest).
   const idle = !(f.made > 0) && !(f.stock >= 1);
-  const step = 1 + P.priceWeek / 100, el = -h.e, full = idle ? h.pc : Q <= 0 ? Math.max(mc / 100, h.pc / step) : el > PX_ELASTIC ? mc / 100 * el / (el - 1) : h.pc * step;
+  const step = 1 + P.priceWeek / 100, el = Mf ? elAt(h.pc) : -h.e, full = idle ? h.pc : Q <= 0 && !(qM(h.pc) > 0) ? Math.max(mc / 100, h.pc / step) : el > PX_ELASTIC ? mc / 100 * el / (el - 1) : h.pc * step;
   //    Unless that would draw a newcomer in (see "Pricing": the entry price, the threat of entry, its horizon (entryYears)): then it
   //    compares limit pricing (just under the entry price) with the full price and the chance of a rival, and takes
   //    whichever earns more over the horizon.
@@ -996,7 +1012,7 @@ function priceWeek(f, staff) {
       // customers a day; those it turned away bought from its one-worker rival, which raised a step a week on that
       // left-over demand ( → ,442 a unit, the run's 78× markup). Now it prices up toward what clears its output.
       const Hd = ev.EY * 365, T = Math.min(Hd, params.startupDays), capQ = f.made + (goods ? Math.max(0, f.stock - STOCK_NORM * qc) / Hd : 0);
-      const pi = p => Math.min(qAt(p), capQ) * (p * 100 - mc);   // a newcomer could open once would-be founders have watched ("Start a business after")
+      const pi = p => Math.min(qAll(p), capQ) * (p * 100 - mc);   // a newcomer could open once would-be founders have watched ("Start a business after")
       const eFull = pi(full) * ((1 - threat) * Hd + threat * T) + threat * pi(lim) * ev.n / (ev.n + 1) * (Hd - T), eLim = pi(lim) * Hd;
       if (eLim >= eFull) { want = lim; mode = "limit"; }
     }
@@ -1015,20 +1031,21 @@ function priceWeek(f, staff) {
   //    a day at a 9% cut while the town bought ~150, and planned output (and kept a crew) for it; farms' forecasts over
   //    years 6-7 were 2.85× what was then wanted.
   const all = openFirms(f.g).filter(x => !x.vacant), Q0 = all.reduce((a, x) => a + Math.max(0, x.qd), 0), p0 = Q0 > 0 ? all.reduce((a, x) => a + Math.max(0, x.qd) * x.price, 0) / Q0 : p;
-  const mkt = Q0 > 0 ? townDemand(f.g, Q0, p0, h.e) : null, qMax = mkt ? Math.max(mkt.D(pc), pc <= p0 ? Q0 : 0) : Infinity;
-  const q1 = Math.min(qAt(pc), qMax);
+  const mkt = Q0 > 0 ? townDemand(f.g, Q0, p0, h.e) : null, qMax = mkt ? Math.max(mkt.D(pc), pc <= p0 ? Q0 + (mkt.M ? mkt.M(pc) : 0) : 0) : Infinity;
+  const q1 = Math.min(qAll(pc), qMax);
   //    Output it plans its capital on (f.yK, see capWant): what it would sell at the price it would charge with its inputs
   //    at their cheapest mix (its long-run cost, unitCostLR, at the owners' required yield): its markup on that cost at its
   //    elasticity, never above today's choice; no more than the whole town buys at that price; nothing if that price
   //    doesn't cover that cost (no amount of capital pays then).
   const lr = unitCostLR(f, reqYield(), buildWait());
   const pLR = el > PX_ELASTIC ? Math.min(pc, lr / 100 * el / (el - 1)) : pc;
-  f.yK = isFinite(lr) && pLR * 100 > lr ? Math.max(0, Math.min(goods ? qAt(pLR) : busy(qAt(pLR), pLR), ev && ev.D ? ev.D(pLR) : Infinity)) : 0;   // (its sales rate: not the stock it would make up)
+    const MfL = f.g === MFG ? machDemand(f, true) : null, qLR = p => qAt(p) + (MfL ? MfL.share * MfL.D(p) : 0);   // (capital lasts years: the machines' long-run demand, machDemand)
+  f.yK = isFinite(lr) && pLR * 100 > lr ? Math.max(0, Math.min(goods ? qLR(pLR) : busy(qAt(pLR), pLR), ev && ev.D ? ev.D(pLR) : Infinity)) : 0;   // (its sales rate: not the stock it would make up)
   f.yT = cut && p * 100 > mc ? target(q1 + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0), pc) : target(q1, pc);
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
   //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.
-  const need = (goods ? q1 : busy(q1, pc)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
+  const need = (goods ? q1 + Math.max(0, extra(pc)) / RD_DAYS : busy(q1, pc)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
   h.ex = staff.length > 1 && f.made > need ? (h.ex || 0) + 1 : 0;
   const out = h.ex >= PX_EXCESS ? profitLayoffs(f, need, f.made) : [];
   //    Workers to hire this week (filled day by day, see "6. Job market"): enough, at its output per worker, to make f.yT.
@@ -2261,7 +2278,57 @@ function orderBuildings(buyer, amt, seller) {
   buyer.onB += u; S.invDay += amt; buyer.invTot += amt;
 }
 // Machines: amt cents of the buyer's cash are set aside and spent over the next payday period (buyMachines).
-function budgetMachines(f, amt) { if (amt > 0) { f.mBud += amt; f.mDaily = Math.ceil(f.mBud / params.payday); } }
+function budgetMachines(f, amt) {
+  if (!(amt > 0)) return;
+  f.mBud += amt; f.mDaily = Math.ceil(f.mBud / params.payday);
+  // (Nineteenth round) The town's machine orders: money and units at the cheapest maker's price that day (see machDemand).
+  const ms = openFirms(MFG), p = ms.length ? Math.min(...ms.map(m => cents(m.price))) : kPrices().m;
+  S.mOrdC = (S.mOrdC || 0) + amt; S.mOrdN = (S.mOrdN || 0) + amt / Math.max(1, p);
+}
+// (Nineteenth round) What the town's businesses order in machines, as their makers see it. Machine orders are part of
+// manufacturing's demand, but they are not households' purchases: shoppers' budgets (demandTable) knew nothing of them,
+// and counting each day's unfilled instalment of the same budget again as a lost sale (as buyMachines did) read one order
+// many times over. Seed 1, days 1437-1458: the town's one maker priced a test step above its average, read only the
+// households' few units a day as what the town would buy, planned output 0 and let its crew go 9 → 1, and with machines
+// counted inside its own weekly sales (lumpy: budgets arrive on paydays) it read demand as inelastic and raised its price
+// a step a week ($146 → $357 in ten weeks); farms then couldn't pay for machines at that price, couldn't hire without
+// them, and a third of the town was out of work for 120 days.
+// Now orders are counted once, when they are placed: S.mOrd, the town's orders a day (cents, ~30-day average) and S.mOrdU
+// (units at the cheapest maker's price then). Each buyer spends on machines its exponent's share (aM) of its long-run cost
+// (capWant), so at a machine price p instead of p0 its cost of a unit of output is (p/p0)^aM as high, its own price that
+// much higher and its sales lower at its own elasticity η, and it wants (p/p0)^-((1 - aM) + aM·η) as many machines (the
+// derived demand of a Cobb-Douglas buyer, its machine spending weighed). A maker sees its share of that (its share of the
+// machines sold over ~30 days; with no record, the cheapest one all of it), and the orders still waiting (Σ mBud) as
+// output owed, like stock short of its norm.
+function machDemandDay() {
+  const n = S.mOrdK = (S.mOrdK || 0) + 1, a = n < 30 ? 1 / n : 1 / 30;
+  S.mOrd = (S.mOrd || 0) + ((S.mOrdC || 0) - (S.mOrd || 0)) * a; S.mOrdU = (S.mOrdU || 0) + ((S.mOrdN || 0) - (S.mOrdU || 0)) * a; S.mOrdC = 0; S.mOrdN = 0;
+  for (const f of openFirms(MFG)) { const k = f.mqn = (f.mqn || 0) + 1; f.mq = (f.mq || 0) + ((f.mSold || 0) - (f.mq || 0)) / Math.min(30, k); f.mSold = 0; }
+}
+// An order withdrawn (wages took it, or the business closed): no longer wanted.
+function mCancel(f, x) { x = Math.min(f.mBud, Math.max(0, x)); if (!(x > 0)) return; const ms = openFirms(MFG), p = ms.length ? Math.min(...ms.map(m => cents(m.price))) : kPrices().m; S.mOrdC = (S.mOrdC || 0) - x; S.mOrdN = (S.mOrdN || 0) - x / Math.max(1, p); f.mBud -= x; }
+// lr: the long run, for plans that last years (a newcomer's, a maker's capital): orders come and go with businesses'
+// investing (seed 1's first year: 36 units a day on day 147, 6 by day 300, once the businesses had the machines they
+// wanted; read as lasting, five more makers opened and most closed within months). What lasts is the wear on the machines
+// the businesses hold and have on order (DEP_M a year), plus the gap to the machines they plan to hold (capWant) spread
+// over a newcomer's horizon (entryYears), at the half-year price they plan on (S.pmY).
+function machDemand(f = null, lr = false) {
+  let U0 = S.mOrdU, M0 = S.mOrd;
+  if (lr) {
+    const pm = S.pmY || kPrices().m, Hd = entryYears() * 365, r = reqYield(), bw = buildWait(); let u = 0;
+    for (const b of S.firms) { if (b.closed || b.g === BANK || !(IND[b.g].aM > 0)) continue; u += (b.km + b.mBud / pm) * DEP_M / 365 + capWant(b, r, (b.revY || 0) * 365, bw)[1] / pm / Hd; }
+    U0 = u; M0 = u * pm;
+  }
+  if (!(U0 > 0) || !(M0 > 0)) return null;
+  let w = 0, el = 0;
+  for (const b of S.firms) { if (b.closed || b.g === BANK) continue; const aM = IND[b.g].aM, x = aM * Math.max(0, b.revY || 0); if (!(x > 0)) continue; const eta = Math.max(0, -evE(b)); w += x; el += x * ((1 - aM) + aM * eta); }
+  const eps = w > 0 ? el / w : 1, p0 = M0 / U0 / 100;
+  let share = 1;
+  if (f) { const ms = openFirms(MFG), tot = ms.reduce((a, m) => a + (m.mq || 0), 0);
+    share = tot > 0 ? (f.mq || 0) / tot : (ms.slice().sort((a, b) => a.price - b.price || a.id - b.id)[0] === f ? 1 : 0); }
+  const back = S.firms.reduce((a, b) => a + (b.closed ? 0 : b.mBud), 0) / 100 / Math.max(0.01, f ? f.price : p0);
+  return { eps, p0, U0, share, back: share * back, D: p => U0 * Math.pow(Math.max(1e-9, p) / p0, -eps) };
+}
 // A builder builds what it owes from today's output, oldest order first; while it builds homes for sale too, only the
 // orders' share of its planned work (f.ordFrac, see buildPlans) goes to orders. Orders from a
 // business that has since closed are dropped (the builder keeps the money).
@@ -2335,11 +2402,11 @@ function buyMachines() {
       const p = cents(s.price); if (p > pTop) break;
       const u = Math.min(room.get(s), want / p); if (u <= 0) continue;
       const amt = Math.min(want, Math.round(u * p)); if (amt <= 0) continue;
-      room.set(s, room.get(s) - u); s.stock -= u; s.sold += u;           // (machines sold are sales like any other: the maker plans its output on them too)
+      room.set(s, room.get(s) - u); s.stock -= u; s.mSold = (s.mSold || 0) + u;   // (machines: the maker plans on the orders placed, machDemand, not on each day's deliveries)
       if (s !== f) { fPay(f, amt); s.cash += amt; } s.totalSales += amt;
       f.mBud -= amt; f.km += u; want -= amt; S.invDay += amt; f.invTot += amt; S.gdpD.mach += amt;
     }
-    if (want >= 1 && sellers.length) { sellers[0].short += want / cents(sellers[0].price); sellers[0].lost += want / cents(sellers[0].price); }   // couldn't get them: turned away
+    if (want >= 1 && sellers.length) sellers[0].short += want / cents(sellers[0].price);   // couldn't get them today (the order itself was counted when placed: machDemand)
   }
 }
 // Day-0 capital: what pays at the owners' yield on the business's sales (the steady state of the investing rule), and
@@ -2564,7 +2631,7 @@ function coDefault(f, closing) {
   for (const l of conLoans(f)) if (!l.seized && conHomes(l).length) conSeize(l);   // its homes on credit go to the bank
   let owed = coLoanOf(f);
   if (owed <= 0) return;
-  f.mBud = 0; fDrawAll(f);
+  mCancel(f, f.mBud); fDrawAll(f);
   if (!closing && owed > f.cash) { const v = capValM(f) * RESALE; if (v > 0) f.cash += sellCapital(f, Math.min(1, (owed - f.cash) / v)); }
   for (const id of f.cls.slice()) {
     const l = S.cl[id], bank = S.firms[l.bk], x = Math.max(0, Math.min(l.bal, f.cash - f.pre));
@@ -2592,7 +2659,7 @@ function sellCapital(f, share) {                                       // machin
 const bizHeir = f => { const o = f.owners.find(o => !S.cit[o.ci].dead); return o ? o.ci : S.live.filter(c => !isMinor(c)).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id)[0].id - 1; };   // its biggest living owner (not the retirement funds' pool)
 function closeCapital(f, heir = bizHeir(f)) {
   for (const o of f.bo) S.firms[o.f].onB = Math.max(0, S.firms[o.f].onB - o.u);
-  f.bo = []; f.pre = 0; f.mBud = 0;                                    // a builder that closes never builds what it was paid for
+  f.bo = []; f.pre = 0; mCancel(f, f.mBud);                                    // a builder that closes never builds what it was paid for
   f.cash += sellCapital(f, 1);
   S.kScrap += capValM(f); f.km = 0; f.onB = 0;
   closeProps(f, heir);                                                 // its buildings and land: see closeProps
@@ -2800,7 +2867,7 @@ function bizPropDay(essDay) {
     const P = S.lots[i].biz; if (P.occ < 0 || P.of === P.occ || P.due !== S.day) continue;
     // Rent comes before machines it has budgeted for (that purchase is put off), not out of money customers prepaid.
     const f = S.firms[P.occ], behind = P.owed > 0, bill = P.owed + P.rent, pay = Math.min(bill, Math.max(0, fLiq(f) - f.pre - (f.fund || 0)));
-    if (pay > freeCash(f)) f.mBud = Math.max(0, f.mBud - (pay - freeCash(f)));
+    if (pay > freeCash(f)) mCancel(f, pay - freeCash(f));
     payRent(f, P, pay); P.owed = bill - pay;
     if (behind && P.owed >= 2 * P.rent) { vacate(i); S.bizEvictions++; continue; }
     P.rent = bizRentTarget(i); P.due = S.day + LEASE_DAYS;   // renews at what the owner would ask (no longer at most a weekly price step away: 2026-12-04)
@@ -3625,6 +3692,14 @@ function zUpper(q) {
   return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
 }
 // Payday: what its free cash did since the last payout (free now, after wages and loan payments, less free then).
+// What a business earns its owners a year, as they judge it when choosing whether to carry on (Seventeenth round): their own
+// record of what it earns a payday (the change in its free cash, flowSeen); for a business opened after day 0, weighed
+// with the profit its founder opened it on (scaled by how the town's startups have done against their forecasts, suTrack)
+// as if that were a year of record.
+function ownersEarnY(f) {
+  const nR = f.flowN || 0, kP = 365 / params.payday, ev = f.ev0 != null ? f.ev0 * suTrack(f.g) * params.payday / 30 : null;
+  return (ev != null ? (nR * (f.flowM || 0) + kP * ev) / (nR + kP) : f.flowM || 0) * kP;
+}
 function flowSeen(f, free, wages) {
   if (f.freeAfter == null) { f.flowN = 0; f.flowM = 0; f.flowV = (wages / 2) ** 2; f.freeAfter = free; return; }   // before any record: a guess of half a payroll either way
   const x = free - f.freeAfter, w = Math.max(FLOW_W, 1 / (++f.flowN + 1));
@@ -4065,7 +4140,7 @@ function sellBusiness(f, essDay) {
   const floor = Math.max(1, Math.ceil((cashPS(f) + RESALE * capVal(f) / f.shares) * h.shares)), ask = Math.max(floor, Math.round(fundPS(f) * h.shares)), earnMonth = f.lastWk * 30 / 7, low = params.startupDays || 30;
   const pays = c => c.job < 0 ? 0 : S.firms[c.job].weeklyWage || 0;
   let c = null, price = 0;
-  const books = bookMap(), pm = divYear(f) * h.shares / 12;             // what the stake has paid its owner a month (besides their pay)
+  const books = bookMap(), pm = Math.max(0, ownersEarnY(f)) * h.shares / f.shares / 12;   // what the stake earns its owner a month besides their pay (Nineteenth round: its owners' record, ownersEarnY, not the dividends it paid)
   for (const b of S.cit) {
     if (b === seller || !inWorkforce(b) || b.lowDays < low || (b.job >= 0 && S.firms[b.job].founder === b.id) || !(f.lastWk > pays(b))) continue;
     const p = maxOffer(b, ask, f, earnMonth, essDay, books, pm);
@@ -4838,6 +4913,7 @@ function tick() {
   }
   S.pmY += (cents(indPrice(MFG)) - S.pmY) / REV_Y_DAYS;
   buyMachines();                                                       // businesses buy the machines they budgeted for, before shoppers
+  machDemandDay();
   // 3. Shopping, in a random order each day, in two rounds. First everyone buys the essentials they need (want at
   //    BUY_AT or more: up to one unit a pass) from the cash, then savings, of whoever pays for them,
   //    whatever the budget, so a household feeds everyone before anyone buys extras. Then everything else, in passes
@@ -5047,7 +5123,7 @@ function tick() {
       let wages = 0;
       staff.forEach((c, i) => { const amt = k < 1 ? Math.floor(owed[i] * k) : owed[i]; const t = payC(c, amt); payWorker(f, c, amt, c.accH, avgWk, essDay, t); c.acc = k < 1 ? 0 : c.acc - owed[i]; c.accH = 0; wages += amt; });
       if (f.ev0 != null && !f.suDone) f.suW = (f.suW || 0) + wages;     // for the startup track record
-      if (wages > freeB && f.mBud > 0) { f.mBud = Math.max(0, f.mBud - (wages - freeB)); f.mDaily = Math.ceil(f.mBud / params.payday); }   // (what wages took from the machine budget)
+      if (wages > freeB && f.mBud > 0) { mCancel(f, wages - freeB); f.mDaily = Math.ceil(f.mBud / params.payday); }   // (what wages took from the machine budget)
       f.payShort = k < 1; f.payK = k; if (k < 1) { f.losing = true; S.payShorts = (S.payShorts || 0) + 1; f.unpaid = (f.unpaid || 0) + due - wages; }
       if (k < 1) {                                                     // couldn't make payroll: let people go until it fits what it could pay
         const keep = staff.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
@@ -5075,9 +5151,10 @@ function tick() {
         // below (keeps looking for staff while its earnings are worth more than its capital sold, else sells or closes);
         // closed outright, seed 5 spent 413-504 days over 20% out of work.
         f.missRun = (f.missRun || 0) + 1;
-        const nR = f.flowN || 0, kP = 365 / P.payday, ev = f.ev0 != null ? f.ev0 * suTrack(f.g) * P.payday / 30 : null;   // (the founder's forecast as the track record of the town's startups scales it, worth a year of record)
-        const flowP = ev != null ? (nR * (f.flowM || 0) + kP * ev) / (nR + kP) : f.flowM || 0;
-        if (f.g !== B && f.g !== BANK && !(f.pre > 0) && openFirms(f.g).length >= 2 && flowP * 365 / P.payday / reqYield() <= RESALE * capVal(f)) {
+        // (Nineteenth round) Builders make the same choice once they hold no prepaid orders: kept out of it, seed 5's builder
+        // startups ran alone for years on no orders (one founder, 130 short paydays in seven years, paid $25.73 an hour beside
+        // the town's $21 with no homes to build); their record of what they earn is a year's average like anyone's.
+        if (f.g !== BANK && !(f.pre > 0) && openFirms(f.g).length >= 2 && ownersEarnY(f) / reqYield() <= RESALE * capVal(f)) {
           for (const c of S.cit) if (c.job === f.id) layOff(c, f);
           S.ownerCloses = (S.ownerCloses || 0) + 1;   // (then, empty, it closes or looks for a new crew by the same choice as any empty business, below)
         }
@@ -5311,7 +5388,12 @@ function tick() {
     // yield, against what its capital would fetch secondhand) by more than the waiting has cost so far (rent, company-loan
     // payments and the earnings forgone, a day). Replaces a fixed 30 days (VACANT_DAYS) for a business that paid at
     // least half the average wage (HANDOFF_PAY).
-    const earnY = Math.max(0, divYear(f) * f.shares), gain = earnY / reqYield() - RESALE * capVal(f), waitDay = (bizRentOf(f) + coPayOf(f)) / 30 + earnY / 365;
+    // (Nineteenth round) Its earnings are the same measure its owners used when its payroll came short (ownersEarnY), not
+    // the dividends it paid over the last year: a business paying out its cash while it lost money read as earning, kept
+    // looking, hired again at its old rate and came short again. Seed 5 (round 18): 1,774 short paydays in 10 years, the
+    // most at one-worker businesses let go on a short payday and staffed again weeks later (an entertainment business, 37
+    // short paydays in 500 days, paying $16.36 an hour against the town's $11.72 on sales a third of its payroll).
+    const earnY = Math.max(0, ownersEarnY(f)), gain = earnY / reqYield() - RESALE * capVal(f), waitDay = (bizRentOf(f) + coPayOf(f)) / 30 + earnY / 365;
     if (!noSpace && (f.pre > 0 || (f.hr >= minHr(essDay) && gain > ((f.vacant || 0) + 1) * waitDay))) { f.vacant = (f.vacant || 0) + 1; continue; }   // (only while its pay would keep a worker in essentials: nobody takes less for long)
     if (!noSpace && sellBusiness(f, essDay)) continue;
     f.left = false; f.vacant = 0;
