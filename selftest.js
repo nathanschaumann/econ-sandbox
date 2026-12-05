@@ -893,7 +893,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // (No construction loans: whatever it owes on homes for sale is paid off with money moved to it from the richest
     // citizens, so its payroll isn't fighting old debts the town's path happened to leave it.)
     const gather = (r, x) => { for (const o of S.live.filter(o => o !== r).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { const need = x - cashAvail(r); if (need <= 0) break; const y = Math.min(need, cashAvail(o)); if (y > 0 && payOut(o, y)) r.cash += y; } };
-    for (const l of conLoans(bf).filter(l => !l.seized)) { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0], x = l.bal + Math.ceil(l.acc) + Math.max(0, bf.pre - fLiq(bf));   // (conRepay pays only from money beyond its customers' prepayments, f.pre)
+    for (const l of conLoans(bf).filter(l => !l.seized)) { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0], x = l.bal + Math.ceil(l.acc) + Math.max(0, bf.pre - bf.cash);   // (conRepay pays only from money beyond its customers' prepayments, f.pre; counted against its till alone: gathering the money can empty the vault its savings are in)
       gather(r, x); if (!payOut(r, x)) throw new Error("fixture"); bf.cash += x; if (conRepay(l, bf, false) > 0) throw new Error("fixture: loan left"); }
     if (conLoans(bf).some(l => !l.closed && !l.seized)) throw new Error("fixture: construction loans left");
     { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a))[0], x = Math.round(Math.min(12 * bQuote(bf), 0.5 * S.live.reduce((a, c) => a + cashAvail(c), 0)));   // (at most half the town's spendable money; the others' goes to them first: money just moves)
@@ -1081,9 +1081,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // is moved, every day, to a retired townsperson (who never founds); no bank lends for a farm. The startup cost itself
     // is the normal one: since the fifth round a startup's cost is the capital it buys, so making it cost twice anyone's
     // wealth made a giant plant whose output nobody could buy, and no entry price existed to weigh a threat against.)
-    const cx0 = params.startCostX, holder = S.live.find(c => c.retired && !c.dead) || S.live.find(c => isMinor(c));
-    const drain = () => { const v = entryView(gR), cap = v ? Math.floor((v.cost - v.cb) / 2) : 0;   // (half its machines: the founders' kit, entryView)
-      for (const c of founderPool(Infinity)) { if (c === holder) continue;
+    const cx0 = params.startCostX, holder = S.live.filter(c => c.retired && !c.dead).sort((a, b) => b.born - a.born)[0] || S.live.find(c => isMinor(c));   // (the youngest retiree: the first one found was 97 and died during the run, and their heirs, two would-be founders, inherited the town's money and opened farms with it)
+    // (Tenth round: each keeps only a month of basics and their housing, what financeTerms leaves them anyway, so whatever kit
+    // a founder plans needs a loan. Since the ninth round a founder picks its kit's size, down to 1/128 of its share, and
+    // the cap of half the full kit's machines left a founder enough to pay cash for a small one: on day 86 one opened a
+    // $39.7k farm with no loan.)
+    const drain = () => { const essD = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+      for (const c of founderPool(Infinity)) { if (c === holder) continue; const cap = Math.floor(30 * essD + housingCost(c));
         const x = Math.max(0, c.cash - cap); c.cash -= x; holder.cash += x;
         const y = Math.max(0, Math.min(c.dep, c.dep + c.cash - cap)); if (y > 0) moveDep(c, holder, y); } };
     drain();
@@ -1093,9 +1097,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     { const x = Math.round(f.hr * HOURS_WEEK * 20 * crewOf(f).length), o = S.live.slice().sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; f.cash += y; }
     believe(f); startAtEntry(f);
     let ok = true, funded = 0, limited = 0; const threats = [], m0 = money(), ulog = [];
-    for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; S.bb.fdef[gR] = 1e6; drain();   // (kept out of everyone's reach every day)
+    // (Tenth round: drained again just before the day's startups, since a payday's dividends reach shareholders within the
+    // day, after the morning's drain: three founders opened farms with that day's dividends, no loan.)
+    const realSU = startupsDay; startupsDay = (...a) => { drain(); EV_FUND = null; return realSU(...a); };
+    try { for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; S.bb.fdef[gR] = 1e6; drain();   // (kept out of everyone's reach every day)
       rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
-      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } }
+      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } } }
+    finally { startupsDay = realSU; }
     out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length, log: ulog.join(" ") };
     // (A limit-price decision is allowed when its next step up would land just past the entry price, where limiting costs it
     // almost nothing against a 25% threat; most decisions are at the full price.)

@@ -750,7 +750,16 @@ function entryViewNow(g, all, fs) {
   const A0 = IND[g].per * tS.tech * (1 - tS.rs) / ((aB > 0 && R.b > 0 ? Math.pow(R.b, aB) : 1) * (aM > 0 && R.m > 0 ? Math.pow(R.m, aM) : 1));
   const cbD = (r0 + DEP_B) * waitPrice(kP.b, r0, bwE) / 365, cmD = (r0 + DEP_M) * kP.m / 365;   // a unit of buildings or machines a day: interest and wear
   const lrE = A0 > 0 && wE > 0 && aL > 0 ? Math.pow(wE / aL, aL) * (aB > 0 ? Math.pow(cbD / aB, aB) : 1) * (aM > 0 ? Math.pow(cmD / aM, aM) : 1) / A0 : Infinity;   // its cost of a unit at the cheapest mix (cents)
-  const shareAt = p => Math.max(0, TD.D(p)) / (fs.length + young + 1);
+  // (Tenth round) Its share of the town's sales at price p: sellers competing by how much they make (Cournot, see
+  // entrantPrice) each make in proportion to their margin over their own marginal cost, (p − c) ÷ the sum of everyone's
+  // margins, so a newcomer whose cost is above the incumbents' expects less than an equal share, and nothing where p is
+  // under its cost (the incumbents at their cost a unit at the going pay, mcE's; those just opened and itself at lrE). It
+  // counted an equal share: seed 1, day 308-310, four farm founders each planned a fifth of the town's groceries at $295
+  // a unit on a cost of $114, beside an incumbent whose cost was a fraction of that; the price fell to $32 within the year.
+  // (An incumbent's cost counts at most the newcomer's own: a going business could always make more the way a newcomer
+  // would, buying the same kit at the same prices, so it can't expect to be the cheaper one.)
+  const lrD = lrE / 100, cI = fs.map(f => Math.min(lrD, margCost(f, hr) / 100));
+  const shareAt = p => { if (!(p > lrD)) return 0; const m = cI.reduce((a, c) => a + Math.max(0, p - c), 0) + (young + 1) * (p - lrD); return Math.max(0, TD.D(p)) * (p - lrD) / m; };
   const X = params.startCostX;
   // (Ninth round) How big: its share of what the town buys is the most it plans for, but a bigger kit waits longer for its
   // machines (manufacturers sell a share of their stock a day, machWait) and its buildings (the builders' order book,
@@ -765,7 +774,8 @@ function entryViewNow(g, all, fs) {
   };
   // Its price: what earns it most on its own cost (the Cournot price beside the others at lrE), at most a cent under the
   // cheapest (or nobody buys from it). (It used to price from the incumbents' marginal cost and came in below its own.)
-  const pStar = Q > 0 && isFinite(lrE) ? entrantPrice(TD, lrE / 100, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
+  const mcAll = (cI.reduce((a, c) => a + c, 0) + (young + 1) * lrD) / (n + 1);   // (the Cournot price counts every seller's own cost: their average)
+  const pStar = Q > 0 && isFinite(lrE) ? entrantPrice(TD, mcAll, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
   const kitA = kitFor(entP(pMin)).map(k => X * k), sp = spaceOptions(g, Math.round(kitA[0] * kP.b) + Math.round(kitA[1] * kP.m), 0, Math.round(kitA[0] * kP.b))[0], spU = sp && sp.kind !== "land" ? S.lots[sp.lot].biz.u : null;
   // Its premises (see spaceOptions): the cheapest it could have for its full kit; a lot bought or a building bought is part of
   // what it pays up front, a lease's rent a running cost over the horizon, and so is its payroll while it waits for its
@@ -1118,11 +1128,14 @@ function compDay() {
   const th = [0, 0, 0, 0, 0]; for (let r = N - 1; r >= 0; r--) { let v = b[r]; for (let j = r + 1; j < N; j++) v -= A[r][j] * th[j]; th[r] = v / A[r][r]; }
   if (th.every(Number.isFinite)) for (let i = 1; i < N; i++) m.th[i] = th[i];
   m.price = yrRent() * Math.exp(m.th[0]);
-  // Price risk for builders: how far home prices have fallen over a building period (BUILD_T days) lately — the root mean
-  // square of the falls over every such span in the last COMP_DAYS (rises count as no fall). Too little history: COMP_SIG0.
+  // Price risk for builders: what home prices have done over a building period (BUILD_T days) lately — the average change
+  // (in logs) over every such span in the last COMP_DAYS, rises and falls alike, as a share off the price (below 0: prices
+  // have been rising). Too little history: COMP_SIG0. (Tenth round: it was the root mean square of the falls alone, with rises
+  // counted as none, taken off the price in full; in a town whose prices swing both ways it took 30-50% off every new
+  // home's price for a loss builders don't expect on average, seed 5: risk 0.3-0.5 while the price level went up and down.)
   { const p = S.hist.price[B], n = p.length; let e = 0, k = 0;
-    for (let t = Math.max(BUILD_T, n - COMP_DAYS); t < n; t++) if (p[t] > 0 && p[t - BUILD_T] > 0) { const d = Math.min(0, Math.log(p[t] / p[t - BUILD_T])); e += d * d; k++; }
-    m.risk = k >= 30 ? Math.min(0.95, Math.sqrt(e / k)) : COMP_SIG0; }
+    for (let t = Math.max(BUILD_T, n - COMP_DAYS); t < n; t++) if (p[t] > 0 && p[t - BUILD_T] > 0) { e += Math.log(p[t] / p[t - BUILD_T]); k++; }
+    m.risk = k >= 30 ? 1 - Math.exp(e / k) : COMP_SIG0; }
   { let W2 = 0, q = 0; const B2 = S.bizComps; while (B2.length && B2[0].day < S.day - COMP_DAYS) B2.shift();   // business property: sale price ÷ replacement cost
     for (const s of B2) { const w = Math.exp(-(S.day - s.day) / COMP_TAU); W2 += w; q += w * s.q; } m.bq = (q + BIZ_Q_W) / (W2 + BIZ_Q_W); }
 }
@@ -1139,7 +1152,7 @@ const NEW_SALE_DAYS = 730;
 const newSaleRate = () => { const a = S.newSales || (S.newSales = []); while (a.length && a[0] <= S.day - NEW_SALE_DAYS) a.shift(); return (a.length + 1) / NEW_SALE_DAYS; };   // new homes sold a day
 const unsoldNew = () => { let n = 0; for (const h of S.houses) if (!h.gone && h.ownerF >= 0 && h.sale) n++; return n; };
 const newHomePrice = (i, u, a = 0) => S.mkt.price * homeFactor(u, S.lots[i].w, 0, a);
-const buildRate = () => (S.rate != null ? bizRate(B) : params.mortRate) / 100 + REQ_PREMIUM;
+const buildRate = () => (S.rate != null ? bizRate(B, "k") : params.mortRate) / 100 + REQ_PREMIUM;   // (tenth round: what a builder pays to carry a home is its construction loan's rate)
 const buildK = (ahead = unsoldNew() + 1) => buildRate() * (BUILD_T + Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate()) / 365;
 const buildMargin = (i, u, lotCost, cu = S.bcu, K = buildK()) => newHomePrice(i, u) * (1 - S.mkt.risk) - (cu * u + lotCost) * (1 + K);
 // The lot price at which building just pays: for a house of u units, or (u null) for the most profitable building there.
@@ -2006,9 +2019,13 @@ const bizPayOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 
 // owing it). The exposure is weighted by each loan's multiplier at signing (l.m, see riskAt), so
 // a prior "worth" BL_PW loan-years is counted at the kind's own typical multiplier (exposure ÷ plain loan-years, S.bb.y /
 // fy): founders' multipliers run 0.1-0.4, and a prior counted at 1 outweighed 30 real founder loan-years 2 to 1.
+// (Tenth round) Construction loans (kind "k") keep a record of their own too: they are secured on the home being built and
+// go bad when that home doesn't sell in time, nothing like a startup's machine loan or an unsecured wage loan. Pooled with
+// those, a builder with a clean record was priced on other trades' startups closing (seed 5, year 3: 0.8-1.0 defaults a
+// loan-year, construction loans at 40-60%).
 function bizDefaultRate(g, kind) {
-  const x = S.bb, f = kind === "b", mk = k => x[k] || (x[k] = IND.map(() => 0));
-  const exp = mk(f ? "fexp" : "exp"), def = mk(f ? "fdef" : "def"), yr = mk(f ? "fy" : "y");
+  const x = S.bb, f = kind === "b", k = kind === "k", mk = n => x[n] || (x[n] = IND.map(() => 0));
+  const exp = mk(f ? "fexp" : k ? "kexp" : "exp"), def = mk(f ? "fdef" : k ? "kdef" : "def"), yr = mk(f ? "fy" : k ? "ky" : "y");
   const sum = a => a.reduce((s, v) => s + v, 0), E = sum(exp), D = sum(def), Y = sum(yr);
   const mb = (E + BL_PW) / (Y + BL_PW), mg = (exp[g] + BL_IW * mb) / (yr[g] + BL_IW);   // typical multiplier: the kind's, then the industry's (shrunk toward 1 and the kind's)
   const pooled = (D + (f ? closeRate() : BL_PRIOR_DR) * BL_PW) / (E + BL_PW * mb);
@@ -2035,10 +2052,10 @@ function callBizLoan(l, essDay) {                                      // the ba
 }
 function bizLoanDay() {
   const x = S.bb;
-  bizDefaultRate(0, "b"); bizDefaultRate(0);                           // (makes the records on an older save)
-  for (let g = 0; g < NG; g++) for (const k of ["exp", "def", "y", "fexp", "fdef", "fy"]) x[k][g] *= BL_KEEP;
+  bizDefaultRate(0, "b"); bizDefaultRate(0); bizDefaultRate(0, "k");   // (makes the records on an older save)
+  for (let g = 0; g < NG; g++) for (const k of ["exp", "def", "y", "fexp", "fdef", "fy", "kexp", "kdef", "ky"]) x[k][g] *= BL_KEEP;
   x.n *= BL_KEEP; x.wo *= BL_KEEP;
-  for (const l of S.cl) if (!l.closed) { x.exp[l.g] += (l.m || 1) / 365; x.y[l.g] += 1 / 365; }   // company loans share the industry's default record
+  for (const l of S.cl) if (!l.closed && !(l.con && !(l.bal > 0))) { const c = l.con ? "k" : ""; x[c + "exp"][l.g] += (l.m || 1) / 365; x[c ? "ky" : "y"][l.g] += 1 / 365; }   // company loans share the industry's default record; construction loans (once drawn) their own
   for (const l of S.bl) {
     if (l.closed) continue;
     x.fexp[l.g] += (l.m || 1) / 365; x.fy[l.g] += 1 / 365;                                    // weighted by the risk it was expected to carry (see riskAt)
@@ -2314,7 +2331,7 @@ const conUndrawn = f => f.cls.reduce((a, id) => { const l = S.cl[id]; return a +
 function conQ(f, amt, V) {
   const age = S.day - f.founded, rec = f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1;
   return { kind: "k", amt, n: CON_MONTHS, Y: V / CON_MONTHS, O: coPayOf(f) + (conOwed(f) + conUndrawn(f)) / CON_MONTHS, buf: Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)),
-    hist: rec * (1 + Math.max(0, 1 - age / 365)), base: bizDefaultRate(f.g), biz: true, lgd: Math.max(0, (amt - FORE_REC * V) / amt * bizLGD()) };
+    hist: rec * (1 + Math.max(0, 1 - age / 365)), base: bizDefaultRate(f.g, "k"), biz: true, lgd: Math.max(0, (amt - FORE_REC * V) / amt * bizLGD()) };
 }
 function conLoan(f, amt, V, accept) {
   if (!(amt > 0) || !(V > 0) || f.g === BANK) return null;
@@ -2345,7 +2362,7 @@ function conRepay(l, f, write) {
   fDraw(f, want + f.pre); const x = Math.max(0, Math.min(want, Math.floor(f.cash - f.pre)));
   const prin = Math.min(x, l.bal); f.cash -= x; bank.res += prin; bank.cash += x - prin; l.bal -= prin; l.acc = Math.max(0, l.acc - (x - prin));
   if (l.bal > 0 && !write) return l.bal;
-  if (l.bal > 0) { const lost = l.bal; S.bb.def[l.g]++; S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
+  if (l.bal > 0) { const lost = l.bal; coDefRec(l); S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
   coEnd(l); return 0;
 }
 // The bank takes the builder's unsold home (and its lot) and sells it like a foreclosure; the loan stays on its books until then.
@@ -2355,7 +2372,7 @@ function conSeize(l) {
   const bank = S.firms[l.bk];
   l.seized = true; l.seizedDay = S.day;                                // still the builder's debt until the home sells (so every claim nets out)
   for (const h of conHomes(l)) { h.ownerF = bank.id; h.conL = l.id; h.fore = true; h.sale = null; list(h); }
-  S.bb.def[l.g]++; S.bb.n++; S.coDefaults++; S.conSeized = (S.conSeized || 0) + 1;
+  coDefRec(l); S.bb.n++; S.coDefaults++; S.conSeized = (S.conSeized || 0) + 1;
 }
 // A seized home sold (or lost) for price: the balance first, the rest is the bank's income; short: the bank's loss.
 // (An apartment building's: each apartment's sale pays down the balance; what's short is lost once none is left to sell.)
@@ -2405,10 +2422,11 @@ function coDefault(f, closing) {
   for (const id of f.cls.slice()) {
     const l = S.cl[id], bank = S.firms[l.bk], x = Math.max(0, Math.min(l.bal, f.cash - f.pre));
     f.cash -= x; bank.res += x; l.bal -= x;
-    if (l.bal > 0) { const lost = l.bal; S.bb.def[l.g]++; S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
+    if (l.bal > 0) { const lost = l.bal; coDefRec(l); S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
     coEnd(l);
   }
 }
+function coDefRec(l) { bizDefaultRate(l.g, "k"); S.bb[l.con ? "kdef" : "def"][l.g]++; }   // a default goes on its kind's record
 // Sells `share` of f's buildings and machines secondhand, at RESALE of replacement cost, to the other businesses in its
 // industry (most cash first, each paying up to half its free cash). Returns the cents raised; what nobody buys stays with f.
 function sellCapital(f, share) {                                       // machines only: buildings stay on their lots (see closeProps)
@@ -2817,10 +2835,17 @@ function buildPlans() {
     const staff = S.cit.filter(c => c.job === f.id), cu = margCost(f);
     const x = outPer(f) * (staff.length ? staff.reduce((a, c) => a + eff(c, B), 0) / staff.length : SEASONED_EFF) * BUILD_T;   // a worker's units over BUILD_T
     const work = [];                                                   // [units, cents a unit]
-    for (const o of f.bo) if (!S.firms[o.f].closed && o.u > 1e-9) work.push([o.u, o.c / o.u]);
-    for (const o of S.hq) if (o.f === f.id) work.push([o.u, o.c > 0 ? o.c / o.u : f.bpc]);
+    for (const o of f.bo) if (!S.firms[o.f].closed && o.u > 1e-9) work.push([o.u, o.c / o.u, o.c / o.u]);
+    for (const o of S.hq) if (o.f === f.id) { const v = o.c > 0 ? o.c / o.u : f.bpc; work.push([o.u, v, v]); }
     const owedU = work.reduce((a, w) => a + w[0], 0), expU = (f.ordRate || 0) * BUILD_T;
-    if (expU > 0) work.push([expU, f.bpc]);
+    // (Tenth round) Orders it expects at its quote are worth what one more of them adds to its sales, its marginal revenue
+    // f.bpc × (1 + 1/e) on its learned response of orders to its quote (e), not the quote itself: to take more of them it
+    // must quote less on all of them. Valued at the quote, a builder whose quote is a markup on its own crew cost bid its
+    // pay up whenever short of hands, which raised its quote and so the worth of a hire again (seed 5: its crew cost a unit
+    // went $50k → $240k in three years in a fully employed town, while homes sold for $52k-104k and it built none). Its
+    // books still count those orders at the quote (the third entry).
+    const eQ = f.bpx ? f.bpx.e : PX_E0, mrQ = eQ < -1 ? f.bpc * (1 + 1 / eQ) : 0;
+    if (expU > 0) work.push([expU, mrQ, f.bpc]);
     // Homes for sale are paid for until they sell: it plans only those whose crew cost its own spare money covers (cash
     // and savings not owed to customers or set aside for machines; what it has built already counts as paid).
     // (The wage loan counts only if a bank would make it today: planning crews on a loan banks refuse left builders
@@ -2842,7 +2867,7 @@ function buildPlans() {
         fund += need;
       }
       if (!f.plan) f.plan = d;
-      taken.add(lot); work.push([d.U, v]); specV = v; specU += d.U; specN += d.n;
+      taken.add(lot); work.push([d.U, v, v]); specV = v; specU += d.U; specN += d.n;
     }
     ahead += specN; permLeft -= k;
     // Promised more than this plan needs (its own money grew, or the plan shrank): the rest of the promise is let go.
@@ -2856,7 +2881,7 @@ function buildPlans() {
       const val = valOf(n); if (!(val > cu * x)) break;
       mv = val / x; n++;
     }
-    const tot = work.reduce((a, w) => a + w[0], 0), totV = work.reduce((a, w) => a + w[0] * w[1], 0);
+    const tot = work.reduce((a, w) => a + w[0], 0), totV = work.reduce((a, w) => a + w[0] * w[2], 0);
     const ordU = owedU + expU;
     // What its work is worth a unit: on average (its sales, for its books and payouts) and for its last worker (what one
     // more worker's output is worth: how far its pay may go, see "Hourly rates"). No work planned: its crew cost.
@@ -4526,6 +4551,11 @@ function ownTake(c, g, take, tw) {
 // What this person earns now a month: their job's pay, or out of work, what their own trade pays them (its rate × their
 // productivity in it) times the chance of being in work (the town's employment rate).
 const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) : (c.lastG != null && c.lastG >= 0 && tw.hr[c.lastG] > 0 ? tw.hr[c.lastG] * prodRel(c, c.lastG) * HOURS_WEEK : avgWage) * Math.max(0, 1 - (S.uRate || 0)) * 30 / 7;
+// (Tenth round) The best job open to them today, a month (yesterday's openings, at what each would pay them: its rate × their
+// own productivity there, a pension counted as in the job market). A founder who could have had it took it within weeks of
+// opening and their business closed (seed 7, days 14-57: six of eight startups closed at 13-27 days old, each founder
+// gone to a job; founding had only been compared with their pay out of work).
+const bestOpening = c => { let b = 0; for (const f of S.firms) if (!f.closed && f.openings > (f.hired || 0) && f.id !== c.job && f.g !== BANK) { const v = offerValue(c, f, f.hr * prodRel(c, f.g) * HOURS_WEEK); if (v > b) b = v; } return b * 30 / 7; };
 function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   const P = params;
   // take[g]: what founding in g would pay a typical would-be founder a month (see founderTake, with entryView's typical
@@ -4579,7 +4609,7 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
     if (!t) break;                                                   // no builder to fit out the premises
     if (c.goal) c.goal.asked = S.day;
     if (!t.ok) { if (pool === candidates || i < ENTRY_POOL) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay), t.pm); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
-    if (founderTake(t) <= ownPayNow(c, avgWage, typWages(avgWage))) continue;   // founding wouldn't pay them more than they earn now (out of work: what their own trade would pay them, at the town's chance of a job)
+    if (founderTake(t) <= Math.max(ownPayNow(c, avgWage, typWages(avgWage)), bestOpening(c))) continue;   // founding wouldn't pay them more than they earn now (out of work: what their own trade would pay them, at the town's chance of a job), or than the best job open to them today
     if (waitBetter(c, t, essDay)) { S.waitSave = (S.waitSave || 0) + 1; startGoal(c, g, cashAvail(c) + saveMonth(c, goalShare(c, t.loan, t.pm)) * GOAL_WAIT, t.pm); continue; }
     c.goal = null; foundBusiness(c, g, t); opened = true; break;
   }
@@ -4844,8 +4874,13 @@ function tick() {
     if (f.founder !== c.id) return w;
     // Their stake: its dividends, or, in its first year (no year of dividends yet; was a fixed year, FOUNDER_DAYS, before
     // they'd look at all), what they expected it to earn a month (f.ev0) as the startup record now scales it.
+    // (Tenth round) After its first year: what it earns its owners, paid out or kept (its free cash's growth a payday after
+    // wages and loan payments, flowM, see flowSeen), not only the dividends: a startup keeping its profit for machines or a
+    // cushion paid none, so on its first birthday its founder's stake fell to nothing and they left for the first job paying
+    // a little more than their own pay, closing it (seed 1: three of four farm startups closed on exactly day 365).
     const h = holdOf(c, f), young = S.day - (f.opSince ?? f.founded) < 365 && f.ev0 > 0;
-    const stake = !h ? 0 : (young ? Math.max(divYear(f) * h.shares * 7 / 365, f.ev0 * 7 / 30 * h.shares / f.shares) : divYear(f) * h.shares * 7 / 365);
+    const earnWk = Math.max(divYear(f) * f.shares * 7 / 365, (f.flowM || 0) * 7 / params.payday);
+    const stake = !h ? 0 : (young ? Math.max(divYear(f) * h.shares * 7 / 365, f.ev0 * 7 / 30 * h.shares / f.shares) : earnWk * h.shares / f.shares);
     return w == null ? null : w + stake;
   };
   // Job seekers apply to the best-paying opening first; one turned down there (or that filled up) tries the next best
