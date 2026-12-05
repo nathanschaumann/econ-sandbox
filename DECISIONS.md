@@ -1415,7 +1415,7 @@ sections, then one browser run at 1280×800).
   hand-off set the founder's down payment before changing the market that sizes the kit; loneMarkupDrawsEntry gave the
   founder their money before groceries went to 50× cost (a month of basics then ate it).
 - Not done: the minimum-output rule (task 5).
-- Self-test, browser at 1280×800 (one run, before the pay-raise change was committed? no: after): pass startupPaysBuilders,
+- Self-test, browser at 1280×800 (one run on the final code): pass startupPaysBuilders,
   startupCostScales, handoffKeepsBusiness, saleMovesOwnershipPaysLoan, easyEntryLimitPrices, monopolyDrawsFundedEntrant,
   askFallsUntilDeal, rateRaisedWhenShort, rateCutOnPlenty, rateNotCutWhenLosing, rivalStopsRaise,
   barrierStartupsOffAbove15x, barrierFullAbove15x, highProfitDrawsEntry, tasteCloserToWork. Fail (open):
