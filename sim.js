@@ -534,7 +534,10 @@ const unitPay = (f, hr = f.hr) => { const x = IND[f.g].per * f.tech * (f.kxs || 
 const margCost = (f, hr = costHr(f)) => unitPay(f, hr) / (1 - IND[f.g].aB - IND[f.g].aM);
 // The hourly rate a business counts its labour at: its own (its real wages). Its rate answers only to the job market
 // (see "Hourly rates"), never to its losses, so a loss can't cut pay, then cost, then price, and spiral down.
-const costHr = f => f.hr;
+// (Thirtieth round) A founder working alone in their own business (its owner-operator) is paid a draw, not a wage: what
+// their day costs the owners is what they could earn working for someone else (the town's going rate, f.alt, set at each
+// price review), when that is less than the rate it posts. See DECISIONS, "Thirtieth round".
+const costHr = f => f.alt != null ? Math.min(f.hr, f.alt) : f.hr;
 // The average weekly wage today (cents), weighted by headcount.
 function avgWageNow() {
   const n = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0) n[c.job]++;
@@ -1082,6 +1085,11 @@ function priceWeek(f, staff) {
   //    rule, K_FLOOR) costs a unit on the kit it will have once they come, not on the few it has: priced on today's, seed 1's
   //    startups (round 19 code) raised their prices 1.3-2.8× in their first months, above the incumbents they opened under,
   //    and sold about half what they planned. What it makes meanwhile it sells at the price it means to keep.
+  //    (Thirtieth round) An owner-operator alone in it counts its own day at what it would earn elsewhere (costHr): seed 1
+  //    (round 29, days 336-364) a one-founder transit business posting openings nobody filled raised its rate (its founder's
+  //    draw too) $6.5 → $16.6 an hour on its own price ($144), priced on that rate, and so on: by year 10 one-person
+  //    restaurants, transit and textile shops posted $44-61 an hour against the town's $23 and charged 4-8× round 22's prices.
+  { const a = staff.length === 1 && staff[0].id === f.founder && f.g !== BANK && f.g !== B && holdOf(staff[0], f) ? avgHr(null, f) : null; f.alt = a > 0 ? a : null; }
   const kxN = f.kxs || f.kx || 1, kxP = f.mBud > 0 || f.onB > 0 ? capMult({ g: f.g, kb: f.kb + f.onB, km: f.km + f.mBud / Math.max(1, kPrices().m) }, staff.reduce((a, c) => a + eff(c, f.g), 0) || 1) : 0;
   const mc0 = kxP > kxN ? margCost(f) * kxN / kxP : margCost(f); let mc = mc0;
   if (goods) { const x = Math.max(0, f.stock - STOCK_NORM * qc) / Math.max(qc, 0.01); mc *= Math.pow(1 - IND[f.g].spoil, x); }
@@ -1113,7 +1121,25 @@ function priceWeek(f, staff) {
       if (eLim >= eFull) { want = lim; mode = "limit"; }
     }
   }
-  const pc = Math.max(0.01, Math.min(h.pc * step, Math.max(h.pc / step, want)));
+  //    (Thirtieth round) Selling out and turning shoppers away, it can't sell more than it makes this coming week (what it
+  //    makes now; goods: plus stock above its norm), so a price at which more is wanted than that earns it nothing on the
+  //    shoppers it turns away (they buy from a dearer rival) while it can't hire the hands to make more (openings left
+  //    unfilled on PX_OUT+ days since its last review; one that can hire makes more instead). It prices at least where what it expects to be wanted (its own
+  //    curve) comes down to what it makes; as it hires, output and that price move back toward the markup price. Pricing
+  //    only on its markup, seed 5 (round 29, days 280-315) a farm at $33-37 sold out every day (17-27 wanted, 8 made) and
+  //    couldn't hire, while the shoppers it turned away paid $190-240 at the dear farms.
+  //    The output it wants is still what sells at its markup price (pPlan): where one more unit's revenue meets its cost.
+  let pPlan = null;
+  const noHands = (f.unfP || 0) >= PX_OUT; f.unfP = 0;
+  if (!idle && noHands && w.out >= PX_OUT && w.s > 0 && f.made > 0) {
+    const capQ = f.made + (goods ? Math.max(0, f.stock - STOCK_NORM * qc) / RD_DAYS : 0);
+    if (qAll(want) > capQ) {
+      let lo = want, hi = want * 2; for (let i = 0; i < 40 && qAll(hi) > capQ; i++) { lo = hi; hi *= 2; }
+      for (let i = 0; i < 40; i++) { const m = Math.sqrt(lo * hi); if (qAll(m) > capQ) lo = m; else hi = m; }
+      if (hi > want) { pPlan = want; want = hi; mode = "clear"; }
+    }
+  }
+  const pc =Math.max(0.01, Math.min(h.pc * step, Math.max(h.pc / step, want)));
   // 4. Output to match: what it expects to sell at the new price (it hires toward it daily). Selling out to rivals'
   //    customers, while its price is over its cost, it could also sell to the customers of rivals who charge more, but
   //    only those it can expect to keep: a rival that would lose its customers cuts its price to keep them as long as
@@ -1128,7 +1154,7 @@ function priceWeek(f, staff) {
   //    years 6-7 were 2.85× what was then wanted.
   const all = openFirms(f.g).filter(x => !x.vacant), Q0 = all.reduce((a, x) => a + Math.max(0, x.qd), 0), p0 = Q0 > 0 ? all.reduce((a, x) => a + Math.max(0, x.qd) * x.price, 0) / Q0 : p;
   const mkt = Q0 > 0 ? townDemand(f.g, Q0, p0, h.e) : null, qMax = mkt ? Math.max(mkt.D(pc), pc <= p0 ? Q0 + (mkt.M ? mkt.M(pc) : 0) : 0) : Infinity;
-  const q1 = Math.min(qAll(pc), qMax);
+  const pq = pPlan != null ? Math.min(pc, pPlan) : pc, q1 = Math.min(qAll(pq), mkt ? Math.max(mkt.D(pq), pq <= p0 ? Q0 + (mkt.M ? mkt.M(pq) : 0) : 0) : Infinity);
   //    Output it plans its capital on (f.yK, see capWant): what it would sell at the price it would charge with its inputs
   //    at their cheapest mix (its long-run cost, unitCostLR, at the owners' required yield): its markup on that cost at its
   //    elasticity, never above today's choice; no more than the whole town buys at that price; nothing if that price
@@ -4069,9 +4095,14 @@ function ownersBridge(f, gap, essDay) {
   if (got > 0) { S.bridges = (S.bridges || 0) + 1; S.bridged = (S.bridged || 0) + got; }
   return got;
 }
-function flowSeen(f, free, wages) {
+// (Thirtieth round) owedShort: wages it owed this payday and didn't pay (a crew paid short; not an owner-operator's draw).
+// Carrying on means paying its crew in full (nobody keeps working for a third of their pay), so that pay counts against what
+// it earned. Read without it, seed 5 (round 30 before this, 10 years) had 1,265 of its 1,329 short paydays at one-worker
+// businesses whose sales were a median 0.35 of the payroll: the part never paid left their free cash untouched, the record
+// read about even, and the owners kept carrying on (a record of about 0 against little capital sold).
+function flowSeen(f, free, wages, owedShort = 0) {
   if (f.freeAfter == null) { f.flowN = 0; f.flowM = 0; f.flowV = (wages / 2) ** 2; f.freeAfter = free; return; }   // before any record: a guess of half a payroll either way
-  const x = free - f.freeAfter, w = Math.max(FLOW_W, 1 / (++f.flowN + 1));
+  const x = free - f.freeAfter - owedShort, w = Math.max(FLOW_W, 1 / (++f.flowN + 1));
   f.flowM += w * (x - f.flowM); f.flowV += w * ((x - f.flowM) ** 2 - f.flowV);
 }
 // Cents it keeps on payday: the payroll cushion plus a builder's crew money for its homes for sale.
@@ -5591,7 +5622,7 @@ function tick() {
       // required yield (prepayLoans), and pays out what's left.
       f.fund = Math.max(0, Math.min(f.fund - Math.ceil(f.fund / FUND_PAYDAYS), liq() - f.pre - f.mBud));
       const free = liq() - f.fund - f.pre - f.mBud;
-      flowSeen(f, free - bridge, wages);   // (the owners' money put in is not what it earned) { const fo = S.cit[f.founder - 1]; f.fdisc = fo && fo.job === f.id ? fo.disc : 1; }   // (the founder's pay it was earned after: keepRaise)
+      flowSeen(f, free - bridge, wages, k < 1 && !solo ? due - wages : 0);   // (the owners' money put in is not what it earned) { const fo = S.cit[f.founder - 1]; f.fdisc = fo && fo.job === f.id ? fo.disc : 1; }   // (the founder's pay it was earned after: keepRaise)
       const div = Math.floor(Math.max(0, free - keepCash(f, wages) - bizRentOf(f) - (f.g === B ? conOwed(f) : 0)));   // (a builder's construction loans: not paid out while owed)
       const bk = f.g === BANK ? bankKeep(f, div) : 0;                  // a bank keeps the equity it chooses (bankEqNeed)
       const inv = invest(f, div - bk) + bk;                            // capital comes out of profit (retained earnings)
@@ -5734,7 +5765,7 @@ function tick() {
   }
   for (const f of S.firms) {
     if (f.closed) continue;
-    if (hiring.includes(f) && f.hired < f.openings) f.unf++;           // still short-handed after today's hiring
+    if (hiring.includes(f) && f.hired < f.openings) { f.unf++; f.unfP = (f.unfP || 0) + 1; }   // still short-handed after today's hiring (unfP: since its last price review)
     if (f.hireN != null) f.hireN = Math.max(0, f.hireN - f.hired);
   }
   undercutDay();                                                      // people out of work offer to work for less
