@@ -151,7 +151,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // mix of buildings and machines that makes its expected sales cheapest (entryView), not weeks of the average wage.
     // Measured before it opens: once open it is one more seller, and the next founder's share is smaller.)
     { const x0 = params.startCostX, v1 = entryView(G1); params.startCostX = 2 * x0; const v2 = entryView(G1); params.startCostX = x0;
-      out.startupCostScales = !!v1 && !!v2 && t1.base === v1.cost && v1.cost > 0 && v1.kit[0] > 0 && v1.kit[1] > 0 && v2.kit[0] === 2 * v1.kit[0] && v2.kit[1] === 2 * v1.kit[1] && v2.cost === Math.round(v2.kit[0] * kPrices().b) + Math.round(v2.kit[1] * kPrices().m) && v1.cost === Math.round(v1.kit[0] * kPrices().b) + Math.round(v1.kit[1] * kPrices().m); }
+      out.startupCostScales = !!v1 && !!v2 && t1.base === v1.cost && v1.cost > 0 && v1.kit[0] > 0 && v1.kit[1] > 0 && v2.kit[0] === 2 * v1.kit[0] && v2.kit[1] === 2 * v1.kit[1] && v2.cost === Math.ceil(v2.kit[0] * kPrices().b) + Math.ceil(v2.kit[1] * kPrices().m) && v1.cost === Math.ceil(v1.kit[0] * kPrices().b) + Math.ceil(v1.kit[1] * kPrices().m); }   // (eleventh round: each part to the cent, as entryView prices it; the ratio was held to 1e-6, and a $900 kit's two rounded parts missed it by a cent)
     const f1 = foundBusiness(rich, G1, t1);
     // Its cost: its machines (budgeted), plus its premises: a lease's first month, a building bought, or a lot (its land
     // value) and its first buildings, ordered from the builder (paid now).

@@ -805,7 +805,7 @@ function entryViewNow(g, all, fs) {
   const planAt = p => {
     const pe = entP(p); let o = atP.get(pe); if (o) return o;
     const plan = (s, x) => {
-      const [kb, km] = kitFor(pe, s).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.round(kb * kP.b), cmE = Math.round(km * kP.m);
+      const [kb, km] = kitFor(pe, s).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.ceil(kb * kP.b), cmE = Math.ceil(km * kP.m);   // (eleventh round: up to the cent: a kit of a fraction of a cent rounded to nothing, and a newcomer with a nothing kit counted as one nothing pays for; seed 1, year 9: entertainment at 69× its labour cost, a newcomer's plan earning $370k over its horizon on one worker and $0.004 of machines, and nobody could open)
       const wait = !sp ? Infinity : Math.max(machWait(cmE), sp.kind === "land" ? (bsel ? buildWait(cbE / bQuote(bsel)) : Infinity) : 0), wc = Math.round(payDay * (Math.min(wait, H) + params.payday));
       const full = !sp ? Infinity : cmE + sp.up + wc + (sp.kind === "land" ? cbE : 0);
       // Its output from L labour units on that capital: aQ × L^aL (capMult). At price p it makes what pays: up to where one

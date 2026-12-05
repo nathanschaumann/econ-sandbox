@@ -1493,3 +1493,65 @@ Money bad days 0 → 0; collapses 0 → 0; unemployment 2.00% → 1.16%; homeles
 3 years 93% → 82%, 89 of 108); highest markup 44× → 104× (seed 5, restaurants, the last days); homes built a year
 0.65 → 0.70; homes at year 10 48.5 → 46.5. Builders' lowest crew cost a unit at year 10 (mean of the two) $174k, quote
 $249k: their cost still follows the town's pay, which swings ×3-6 within a year; home prices don't follow it (open).
+
+## Eleventh round (2026-12-04): the entrant's price, premises for a smaller kit, kits under a cent, fixtures
+Measured with Node traces (seeds 1 and 5, one town, at most 10 years) and targeted self-checks (Node copies of the
+sections, then one browser run at 1280×800).
+- **The newcomer's price is the Cournot equilibrium found over the whole demand curve (kept).** `entrantPrice` climbed from
+  the cost in 1% steps and took the first price where the local Cournot condition held. The households' curve is a
+  staircase of budgets, so one steep step just above the cost stopped the climb: seed 7's utilities (the loneMarkupDrawsEntry
+  fixture) — the newcomer expected $10.86 on its own cost of $9.71 beside a seller charging $336, where two sellers would
+  each earn most near $20, so entry never paid beside a seller at 50× its cost. Now each seller, given what the others make,
+  picks the price that earns it most on the rest of the town's purchases, searched over every segment of the curve, and the
+  others answer, until nobody changes (halfway steps after 30 rounds, should the staircase make it cycle). Builders'
+  constant-elasticity formula is unchanged.
+- **Premises for the biggest kit that has any (kept).** `entryViewNow` chose premises for a kit sized for the newcomer's
+  whole share; `spaceOptions` drops any premises it would wait its whole horizon for (machines on order), so a big kit meant
+  "no space, nobody can open", even when a half or a quarter of it could open. Seed 7's farm beside a lone seller: $262k of
+  equipment, 998 days of the manufacturers' sales. Now it takes the premises for the biggest of the whole, a half, a quarter…
+  (to 1/128) that has any; the size choice itself is unchanged.
+- **A kit is priced up to the cent (kept).** Its buildings and machines were rounded to the cent, so a tiny kit cost $0.00
+  and `startupTerms` read "cost 0" as "nothing pays for equipment". Seed 1, days 3344-3346: entertainment at 59-69× its
+  labour cost a unit ($3,858-4,506 a show) with one seller; the newcomer's plan (one worker and $0.004 of machines) would earn
+  $370k-610k over its horizon, but nobody could open (threat 0.36: the record of days someone could). Now each part rounds
+  up (`Math.ceil`).
+- **Highest markup (task 2).** Round 10's 104× was seed 5's restaurant on day 3640 (one seller). With the fixes above, seed 5's
+  highest is 3,065× on day 2156: a utility at $880 selling 0.7 a day beside a rival at $0.26 with 8 workers, while the town's
+  average pay had fallen to $1.38 an hour and the CPI was 57,900 (it was ~1,600 in year 1 and 101 at year 10). That is the town's
+  price level swinging (below), not a lone seller nobody enters against. Still open: founders' loan rates (seed 1's
+  entertainment newcomer would borrow at 82%) make a newcomer's cost (machines at that rate) well above an incumbent's
+  marginal cost, whose machines are already paid for; that difference is real (sunk capital), the rates are what to look at.
+- **Town pay (task 3, traced, not fixed).** Seed 1: the average posted rate went $4.74 an hour (day 15) → $19 (day 150) →
+  $41 (day 360) → $70 (day 420) → $48 (day 510), and the CPI 184 (day 60) → 2,500 (day 450): real pay (rate ÷ CPI) stayed
+  2.4-3.5, so it is the whole price level moving, not pay alone. The weekly pay decisions behind it, a quarter at a time: 40-130
+  raises by businesses short of hands, averaging +9-18% (each to halfway between the best rival rate and a hire's worth at its
+  price, and a price is a markup on pay, so the worth rises with every raise), and 10-17 cuts to half (`v/2`, turning
+  applicants away). Nothing ties the price level to the fixed money stock: spending plans (`spendPlan`) are built on current
+  pay, so they scale with it, and only the rainy-day fund is in dollars. Tried and dropped: valuing a hire at marginal revenue
+  (its learned elasticity), as builders do since round 10: pay rose 3× instead of 12× in 18 months, but the CPI still rose 5× and
+  real pay halved (and round 9 dropped the same rule for firms reading inelastic demand). Builders' crew cost follows this;
+  home prices (comparables) don't. Open: the price level's anchor.
+- Not done: founders leaving when pay elsewhere jumps (task 4; it rides on the same pay swings) and the minimum-output rule.
+- **Fixtures rebuilt (all as strict as before):**
+  - startupCostScales: compared `v2.cost / v1.cost` with 2 to 1e-6; a $900 kit's two parts rounded to the cent missed it by a cent.
+    Now each cost must equal its own kit priced to the cent and the kit exactly double.
+  - handoffKeepsBusiness / saleMovesOwnershipPaysLoan / handoffSaleMoneyConserved: always used the first trade open
+    (manufacturing), whose kit once raised to pay is $42k+, a loan beyond any bank's capital (`canLend`: equity × 12.5); now the
+    first of manufacturing, textiles, farming, restaurants where the opening pays and a bank lends the rest (a trade passed
+    over gets its prices back). The founder's cushion adds twice a home's price for a renter: with the cushion alone the
+    founder bought a $125k home for cash on day 7 (its own choice) and sold a fifth of the stake to spread its risk.
+  - monopolyDrawsFundedEntrant: the cost is read once the market is set (as loneMarkupDrawsEntry since round 9), the price
+    loop stops when there is no entry price (it set the price to Infinity), and the founder holds half the cost or all but
+    half of the most a bank could lend, whichever is more.
+  - loneMarkupDrawsEntry: unchanged; it passes with the entrant's price fix.
+  - day0CapitalAtTarget: wanted buildings at every business; builders and repairers use none since round 7 (aB 0). Now
+    buildings exactly where the trade uses them.
+  - investPaysBuilders: counted only the cash; what cash doesn't cover the business may borrow (`coLoan`), and the loan buys
+    buildings and machines too. Now cash plus the new company loans.
+  - startupBecomesCapital: the machines were the old fixed share of the kit (`capShare`); now the kit's own split, as
+    `foundBusiness` budgets it.
+- Self-test: in Node, pass startupCostScales, startupPaysBuilders, startupGetsLoan, handoffKeepsBusiness,
+  saleMovesOwnershipPaysLoan, handoffSaleMoneyConserved, monopolyDrawsFundedEntrant, loneMarkupDrawsEntry, deepCutUncapped,
+  easyEntryLimitPrices, highProfitDrawsEntry, barrierUnfundedAbove15x, barrierStartupsOffAbove15x, barrierFullAbove15x,
+  rateFillsCrew, rateRaisedWhenShort, day0CapitalAtTarget, investPaysBuilders, machinesFromManufacturers, buildingsDelivered,
+  startupBecomesCapital, capitalLongRun. (builderPicksBest throws in Node on round 10's code too; it passed in the browser.)
