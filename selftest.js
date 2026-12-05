@@ -834,15 +834,20 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   sec(["rateRules","rateNotCutWhenLosing","rateCutOnPlenty","rateRaisedWhenShort"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     while (S.day % 7 !== 6) tick();
     const staffed = openFirms().filter(f => f.g !== B && f.g !== BANK && S.cit.filter(c => c.job === f.id).length >= 2).sort((a, b) => a.id - b.id);
-    const [fl, fp, fs] = staffed; fs.hr = outVal(fs) / 4; fp.hr = outVal(fp);   // fixture: the short one pays a quarter of a worker's value, the one with plenty all of it
-    const h0 = [fl.hr, fp.hr, fs.hr], w0 = S.cit.find(c => c.job === fl.id), pay0 = hourly(w0, fl);
+    const [fl, fp, fs] = staffed; fs.hr = outVal(fs) * labShare(fs) / 4; fp.hr = outVal(fp) * labShare(fp);   // fixture: the short one pays a quarter of a worker's value, the one with plenty all of it
+    const h0 = [fl.hr, fp.hr, fs.hr], w0 = S.cit.find(c => c.job === fl.id), pay0 = hourly(w0, fl), prodRel0 = prodRel(w0, fl.g);
     fl.revEma = 0; fl.payShort = true; fl.payK = 0.5; fl.unf = 0; fl.quits = 0; fl.tdw = 0; fl.bids = 0; fp.tdw = 5; fp.unf = 0; fp.quits = 0; fp.payShort = false; fp.revEma *= 3; fs.unf = 7; fs.payShort = false; fs.revEma *= 3; fs.hrDay = -1e9; fp.hrDay = -1e9; fl.hrDay = -1e9;
     for (const c of S.cit) if (c.job < 0) c.idleDays = 0;           // no offers from people asking less today (a job-market reason to cut)
+    const crewL = S.cit.filter(c => c.job === fl.id);
     tick();
+    // (One of its workers leaving that day for a better job is a job-market reason to raise, never to cut: then it may raise.)
+    const quitL = crewL.some(c => c.job >= 0 && c.job !== fl.id);
     out.rateRules = { losing: +(fl.hr / h0[0]).toFixed(3), plenty: +(fp.hr / h0[1]).toFixed(3), short: +(fs.hr / h0[2]).toFixed(3) };
-    out.rateNotCutWhenLosing = fl.losing === true && fl.hr === h0[0] && fl.hrDay < S.day && (w0.job !== fl.id || hourly(w0, fl) >= pay0);   // (a worker's pay can only grow with their productivity)
-    out.rateCutOnPlenty = fp.hr < h0[1] && Math.abs(fp.hr / (outVal(fp) / 2) - 1) < 0.05;
-    out.rateRaisedWhenShort = fs.hr > h0[2] * 1.5 && fs.hr <= outVal(fs) * 1.05; });
+    // (A worker's pay per unit of their productivity can't fall: their output falls with age past 50, so their pay may too.)
+    out.rateNotCutWhenLosing = fl.losing === true && (quitL ? fl.hr >= h0[0] : fl.hr === h0[0] && fl.hrDay < S.day) && (w0.job !== fl.id || hourly(w0, fl) / prodRel(w0, fl.g) >= pay0 / prodRel0 * (1 - 1e-12));
+    // (A worker's value to it is what one more adds: labour's share of the average output's value, labShare; eighth round.)
+    out.rateCutOnPlenty = fp.hr < h0[1] && Math.abs(fp.hr / (outVal(fp) * labShare(fp) / 2) - 1) < 0.05;
+    out.rateRaisedWhenShort = fs.hr > h0[2] * 1.5 && fs.hr <= outVal(fs) * labShare(fs) * 1.05; });
   // Payroll it can't make: a business with no spare cash and no wage loan (too young to borrow) pays what it has pro
   // rata, lets its least productive workers go until the payroll fits (never its last), and money adds up.
   sec(["payrollShort","payrollShortLaysOff"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
@@ -996,10 +1001,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     r.hr = f.hr; r.kb = f.kb; r.km = f.km; r.tech = f.tech;
     const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
     settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);   // its one worker founded and owns it (so stays)
-    { const x = Math.round(r.hr * HOURS_WEEK * 12), o = S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; r.cash += y; }   // and enough cash for its payroll (money just moves)
+    // (Money just moves, from the richest's cash and savings: by now most people's money sits in their bank, so their pocket
+    // cash alone left the rival with nothing to lease premises with, and it closed after a month without any, eighth round.)
+    const fromRich = (to, x) => { const o = S.live.filter(c => c !== w).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id)[0]; if (o.cash < x) withdraw(o, x - o.cash); const y = Math.min(x, o.cash); o.cash -= y; to.cash += y; };
+    fromRich(r, Math.round(r.hr * HOURS_WEEK * 12));
+    { const lot = cheapLot(); S.lots[lot].biz = newProp(0, r.id, -1, r.id); S.lots[lot].had = true; r.bLot = lot; }   // and premises: a free lot of its own (no money moves; a business with none closes after a month, and a lot costs more than anyone here has)   // and enough cash for its payroll
     // (Fixture: the farm too has 12 weeks of payroll in its till, moved from the richest: selling nothing, it can't borrow
     // for wages (a business losing money doesn't, see wageLoan), and the test is about its price, not its payroll.)
-    { const x = Math.round(f.hr * HOURS_WEEK * 12 * crewOf(f).length), o = S.live.filter(c => c !== w).sort((a, b) => b.cash - a.cash || a.id - b.id)[0], y = Math.min(x, o.cash); o.cash -= y; f.cash += y; }
+    fromRich(f, Math.round(f.hr * HOURS_WEEK * 12 * crewOf(f).length));
     f.price = 1.2 * margCost(f) / 100; f.px = null; const pcB = f.price; let okB = true, soldB = 0, madeB = 0;
     for (let d = 0; d < 70; d++) { r.price = 0.85 * f.price; r.stock = 1e5; tick(); if (money() !== S.total) okB = false; soldB += f.sold; madeB += f.made; }
     out.rivalUndercuts = { chosen: +(f.px.pc / pcB).toFixed(3), e: +f.px.e.toFixed(2), sold: soldB, rivalOpen: !r.closed };

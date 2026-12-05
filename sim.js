@@ -340,9 +340,9 @@ const hourly = (c, f) => f.hr * prodRel(c, f.g) * (c.job === f.id ? c.disc : 1);
 // business when nobody in town has a rate yet. Not a floor on pay or on undercut offers.
 const minHr = essDay => essDay * 7 / HOURS_WEEK;
 // Average posted rate for a 1.0× worker, weighted by headcount: across industry g, or the whole town (g null).
-function avgHr(g) {
+function avgHr(g, skip = null) {   // skip: leave that business out (a worker's pay elsewhere)
   const n = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0) n[c.job]++;
-  let s = 0, k = 0; for (const f of S.firms) if (!f.closed && n[f.id] && f.hr > 0 && (g == null || f.g === g)) { s += f.hr * n[f.id]; k += n[f.id]; }
+  let s = 0, k = 0; for (const f of S.firms) if (f !== skip && !f.closed && n[f.id] && f.hr > 0 && (g == null || f.g === g)) { s += f.hr * n[f.id]; k += n[f.id]; }
   return k ? s / k : null;
 }
 // A paycheck of amt cents for hrs hours (f's cash is already reduced by the caller): income, a pension year's accrual,
@@ -379,9 +379,9 @@ function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f
 //    It cuts to the bargain, v ÷ 2, if that is lower.
 //  - Otherwise it holds. Losing money is never a reason to cut.
 function rateChoice(f, st, units, hiringNow, U, E, town) {
-  const v = outVal(f, units);
+  const v = outVal(f, units) * labShare(f);
   if (!(v > 0)) return f.hr > 0 ? f.hr : (avgHr(f.g) || town || 1);
-  const rivals = hiringNow.filter(o => o !== f && o.g === f.g), Rb = rivals.length ? Math.max(...rivals.map(o => o.hr)) : (avgHr(f.g) || town || f.hr);
+  const rivals = hiringNow.filter(o => o !== f && o.g === f.g), Rb = rivals.length ? Math.max(...rivals.map(o => o.hr)) : (avgHr(f.g, f) || avgHr(null, f) || town || f.hr);
   const short = 2 * f.unf > 7, plenty = !short && (f.tdw > 0 || f.bids > 0);
   if (short || f.quits > 0) { const x = Math.min(v, (v + Rb) / 2); return x > f.hr ? x : f.hr; }
   if (plenty) { const x = v / 2; return x < f.hr ? Math.max(1, x) : f.hr; }
@@ -389,6 +389,10 @@ function rateChoice(f, st, units, hiringNow, U, E, town) {
 }
 // What a 1.0× worker's work is worth to business f an hour, in cents, at today's prices: its output an hour × its price (a
 // builder: what one more worker's work is worth a unit, buildPlans; a bank: its net interest per unit of staff an hour).
+// One more worker adds labour's exponent × the average worker's output (Cobb-Douglas on the capital it has: capMult), so
+// that share of outVal is what a hire is worth (eighth round). Builders (outVal is already the next worker's work, f.mv)
+// and banks: all of it.
+const labShare = f => f.g === B || f.g === BANK ? 1 : 1 - IND[f.g].aB - IND[f.g].aM;
 function outVal(f, units) {
   if (f.g === BANK) { const u = units ?? S.cit.reduce((a, c) => a + (c.job === f.id ? prodRel(c, f.g) : 0), 0); return u > 0 ? Math.max(0, f.bkInc ?? bankNet(f)) / (u * HOURS_DAY) : 0; }
   return IND[f.g].per * f.tech * f.kx * (1 - f.rs) * (f.g === B ? (f.mv ?? S.mkt.bld) : cents(f.price)) / seasoned(f.g) / HOURS_DAY;
