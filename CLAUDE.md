@@ -1,6 +1,6 @@
 # Econ Sandbox
 
-A small-town economy simulation in the browser (served at nschaumann.com/econ-sandbox via publish.sh).
+A small-town economy simulation in the browser (served at nschaumann.com/econ-sandbox by GitHub Pages straight from this repo's main branch, github.com/nathanschaumann/econ-sandbox, public).
 
 ## Files
 - `index.html` — markup only; loads `style.css`, `sim.js`, `ui.js`.
@@ -34,6 +34,6 @@ A small-town economy simulation in the browser (served at nschaumann.com/econ-sa
     load-sim.js trace), plus `ONLY=<check>` self-checks for the areas touched. quick.sh is fine for a fast sanity check.
   - Never run full.sh or any multi-town 20-year test; Nathan runs those himself. Don't wait on anything long.
   - The full two-size self-test runs only right before going live (merging to main).
-- publish.sh (copies every page file + DECISIONS.md to ../../Public/econ-sandbox, one commit/push, updates the live
-  site) runs only after merging to main.
+- One repo, one site (Nathan, 2026-12-04): pushing main IS publishing; there is no separate site copy or publish
+  script. Merge to main only what should be live.
 - Chrome in scripts: own `mktemp -d` profile removed on exit, `--mute-audio`, kill only its own PID; never pkill/killall.
