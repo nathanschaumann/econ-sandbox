@@ -418,9 +418,14 @@ function rateChoice(f, st, units, hiringNow, U, E, town) {
   if (short || f.quits > 0) {
     const n = st.length; let w = v, rMax = Infinity;
     if (IND[f.g].shop !== false && f.g !== BANK) {
-      const el = -(f.px ? f.px.e : PX_E0), y = n > 0 && f.made > 0 ? f.made / n : 0;
-      if (!(el > 1)) return f.hr;
-      if (y > 0) { if ((f.yT || 0) >= f.made + y) rMax = Math.pow(f.yT / (f.made + y), 1 / el); else w = v * (1 - 1 / el); }
+      const el = -(f.px ? f.px.e : PX_E0), y = n > 0 && f.made > 0 ? f.made / n : 0, more = y > 0 && (f.yT || 0) >= f.made + y;
+      // (Twenty-sixth round) Inelastic demand is no reason to hold pay while it makes less than its own plan wants (yT, chosen
+      // at its price): the raise only has to sell that output, the same limit as above, which inelastic demand leaves wide.
+      // It held: the buildingsDelivered fixture's farm (demand reading −0.3 to 0) wanted 77 units a day, made 26, posted 16
+      // openings at $5.21 an hour while a worker was worth $6.48 to it, drew nobody for 120 days, lost its crew one by one
+      // and closed before its buildings came.
+      if (!(el > 1) && !more) return f.hr;
+      if (y > 0) { if (more) rMax = el > 0 ? Math.pow(f.yT / (f.made + y), 1 / el) : Infinity; else w = v * (1 - 1 / el); }
     }
     // (Twenty-fourth round) A builder raises no further than the rate its crew plan was priced at (f.crewHr, buildPlans): the
     // plan already chose its crew size knowing what each extra hire costs across the whole crew. Without this, its last
@@ -865,10 +870,10 @@ function entryViewNow(g, all, fs) {
   // buildWait), and makes nothing until then. A founder plans for its whole share or a half, a quarter… of it, whichever
   // earns most over its horizon after the wait and the money it ties up. (Seed 7's farm: sized for its share, $465k of
   // equipment that would have taken 703 days to arrive, so it counted on less than a third of its horizon's sales.)
-  const kitFor = (p, s = 1) => {                                       // [buildings, machines] it buys to sell s of its share at its own price p (dollars)
+  const kitFor = (p, s = 1, wD = wE) => {                             // [buildings, machines] it buys to sell s of its share at its own price p (dollars), paying wD a worker-day
     const q = isFinite(lrE) && p * 100 > lrE ? s * shareAt(p) : 0; if (!(q > 0) || !(aK > 0)) return [0, 0];
-    let sp = q * lrE;                                                 // its inputs' cost a day at the cheapest mix
-    if (aL * sp / wE < 1) { const c0 = A0 * (aB > 0 ? Math.pow(aB / cbD, aB) : 1) * (aM > 0 ? Math.pow(aM / cmD, aM) : 1); sp = Math.pow(q / c0, 1 / aK); }   // one worker: less equipment makes q
+    let sp = q * lrE * (wD === wE ? 1 : Math.pow(wD / wE, aL));      // its inputs' cost a day at the cheapest mix (at its own rate)
+    if (aL * sp / wD < 1) { const c0 = A0 * (aB > 0 ? Math.pow(aB / cbD, aB) : 1) * (aM > 0 ? Math.pow(aM / cmD, aM) : 1); sp = Math.pow(q / c0, 1 / aK); }   // one worker: less equipment makes q
     return [aB * sp / cbD, aM * sp / cmD];
   };
   // Its price: what earns it most on its own cost (the Cournot price beside the others at lrE), at most a cent under the
@@ -896,36 +901,57 @@ function entryViewNow(g, all, fs) {
   // units a day in a town of 57 with nobody out of work, hired 1-3 and sold 3-7, and four farms opened within two weeks,
   // each counting on the same workers. (Paying the rate that draws each worker, tried in round 23, kept founders out where
   // entry paid; this only stops them counting on hands nobody would give them.)
-  let Lmax = 1;
-  { let claims = 0, avail = 0;
+  // (Twenty-sixth round) It may also offer more than the going rate, to draw a crew it couldn't otherwise: each employed
+  // worker it doesn't draw at hr has a rate that would (their pay × (1 + loyalty), raised by what gives even odds of moving
+  // within a month, jobHop, as builders' drawRates; per unit of what they'd make there). Its rate is everyone's rate, the
+  // founder's too. Its plan (planAt) weighs each such rate against the crew it brings and keeps whichever earns most;
+  // the going rate is always one of the choices, so this only adds options. (Round 25: a farm newcomer could staff only its
+  // founder, nobody would leave at the farms' $3.66 an hour, so it needed 13.8× the farm's cost to open.)
+  let Lmax = 1, claims = 0; const draw = [];
+  { let avail = 0;
     for (const f of S.firms) if (!f.closed && f.g !== BANK) { claims += Math.max(0, (f.openings || 0) - (f.hired || 0)); if (f.planL > 0 && S.day - f.founded < 30) claims += Math.max(0, f.planL - 1 - S.cit.reduce((a, c) => a + (c.job === f.id), 0)); }
+    let hop = null;
     for (const c of S.live) {
       if (!inWorkforce(c)) continue;
       if (c.job < 0) { avail += prodRel(c, g); continue; }
       const e = S.firms[c.job]; if (e.g === g || e.founder === c.id) continue;
-      const there = hr * prodRel(c, g); if (there > hourly(c, e) * (1 + loyaltyOf(c))) avail += prodRel(c, g);
+      const pr = prodRel(c, g), mine = hourly(c, e) * (1 + loyaltyOf(c)), there = hr * pr; if (there > mine) { avail += pr; continue; }
+      if (!(pr > 0)) continue;
+      if (hop == null) { const pd = 1 - Math.pow(0.5, 2 / 30); let lo = 0, hi = 5; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (jobHop(m) < pd) lo = m; else hi = m; } hop = hi; }
+      draw.push([mine * (1 + hop) / pr, pr]);
     }
-    Lmax = 1 + Math.max(0, avail - claims); }
+    Lmax = 1 + Math.max(0, avail - claims);
+    draw.sort((a, b) => a[0] - b[0]);
+    // The rates worth looking at: each that adds to the crew it could draw ([rate, the most it could hire there]).
+    let cum = avail; const opts = [];
+    for (const [w, pr] of draw) { cum += pr; const L = 1 + Math.max(0, cum - claims), last = opts.length ? opts[opts.length - 1][1] : Lmax; if (w > hr && L >= Math.max(last + 1, last * 1.2)) opts.push([w, L]); }   // (whole workers, then steps of a fifth)
+    draw.length = 0; for (const o of opts) draw.push(o); }
   const atP = new Map();
   // "Startup costs" (X) scales the kit it chooses (1: this plan; 0: none, as before).
   const planAt = p => {
     const pe = entP(p); let o = atP.get(pe); if (o) return o;
-    const plan = (s, x) => {
-      const [kb, km] = kitFor(pe, s).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.ceil(kb * kP.b), cmE = Math.ceil(km * kP.m);   // (eleventh round: up to the cent: a kit of a fraction of a cent rounded to nothing, and a newcomer with a nothing kit counted as one nothing pays for; seed 1, year 9: entertainment at 69× its labour cost, a newcomer's plan earning $370k over its horizon on one worker and $0.004 of machines, and nobody could open)
-      const wait = !sp ? Infinity : Math.max(machWait(cmE), sp.kind === "land" && cbE > 0 ? (bsel ? buildWait(cbE / bQuote(bsel)) : Infinity) : 0), wc = Math.round(payDay * (Math.min(wait, H) + params.payday));
+    const plan = (s, x, wD = wE, Lm = Lmax) => {
+      const [kb, km] = kitFor(pe, s, wD).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.ceil(kb * kP.b), cmE = Math.ceil(km * kP.m);   // (eleventh round: up to the cent: a kit of a fraction of a cent rounded to nothing, and a newcomer with a nothing kit counted as one nothing pays for; seed 1, year 9: entertainment at 69× its labour cost, a newcomer's plan earning $370k over its horizon on one worker and $0.004 of machines, and nobody could open)
+      const wait = !sp ? Infinity : Math.max(machWait(cmE), sp.kind === "land" && cbE > 0 ? (bsel ? buildWait(cbE / bQuote(bsel)) : Infinity) : 0), wc = Math.round(payDay * wD / wE * (Math.min(wait, H) + params.payday));
       const full = !sp ? Infinity : cmE + sp.up + wc + (sp.kind === "land" ? cbE : 0);
       // Its output from L labour units on that capital: aQ × L^aL (capMult). At price p it makes what pays: up to where one
       // more unit costs p (its own marginal cost), and no more than its share of what the town buys there.
       const aQ = IND[g].per * tS.tech * (1 - tS.rs) * (R.b > 0 ? Math.pow(kbE / R.b, aB) : 1) * (R.m > 0 ? Math.pow(km / R.m, aM) : 1);
-      const capQ = x => { if (!(aQ > 0) || !(wE > 0)) return [0, 0]; if (!(aK > 0)) return [Infinity, Infinity]; const L = Math.pow(aL * aQ * x * 100 / wE, 1 / aK); return [aQ * Math.pow(L, aL), L]; };
-      const ownQ = x => { let [q, L] = capQ(x); if (!(q > 0)) return [0, 0]; const sh = shareAt(x); if (!(sh > 0)) return [0, 0]; if (!(q <= sh)) { q = sh; L = Math.pow(sh / aQ, 1 / aL); } if (L > Lmax) { L = Lmax; q = aQ * Math.pow(L, aL); } return [q, L]; };
+      const capQ = x => { if (!(aQ > 0) || !(wD > 0)) return [0, 0]; if (!(aK > 0)) return [Infinity, Infinity]; const L = Math.pow(aL * aQ * x * 100 / wD, 1 / aK); return [aQ * Math.pow(L, aL), L]; };
+      let bound = false;
+      const ownQ = x => { let [q, L] = capQ(x); if (!(q > 0)) return [0, 0]; const sh = shareAt(x); if (!(sh > 0)) return [0, 0]; if (L < 1) { L = 1; q = aQ; }   // (twenty-sixth round: it pays its founder a full day whatever, so a full day's work costs it nothing more)
+      if (!(q <= sh)) { q = sh; L = Math.pow(sh / aQ, 1 / aL); } if (L > Lm) { L = Lm; q = aQ * Math.pow(L, aL); bound = true; } return [q, L]; };
       const wear = (kbE * kP.b * DEP_B + km * kP.m * DEP_M) / 365;  // the wear on that capital a day (cents)
-      const [q, L] = ownQ(pe), prDay = q * pe * 100 - Math.max(L, 1) * wE - wear;   // its profit a day (it pays at least one full-time worker)
+      const [q, L] = ownQ(pe), prDay = q * pe * 100 - Math.max(L, 1) * wD - wear;   // its profit a day (it pays at least one full-time worker)
       const Hw = Math.max(0, H - wait), score = prDay * Hw - full * (1 + rhoY * Math.min(wait, H) / 365);   // over its horizon after the wait, less what it ties up (and the interest on it while it waits)
-      return { pe, s, kb: kbE, km, kit: [kb, km], cost: cbE + cmE, cb: cbE, full, wait, wc, Hw, q, L, wear, prDay, score };
+      return { pe, s, kb: kbE, km, kit: [kb, km], cost: cbE + cmE, cb: cbE, full, wait, wc, Hw, q, L, wear, prDay, score, bound, Lm, hrE: wD / wE * hr };
     };
-    for (let s = 1, i = 0; i < 8; i++, s /= 2) { const c = plan(s, 1); if (!o || c.score > o.score) o = c; if (!(c.kit[0] > 0 || c.kit[1] > 0)) break; }
-    if (X !== 1) o = plan(o.s, X);
+    const best = (wD, Lm) => { let b = null; for (let s = 1, i = 0; i < 8; i++, s /= 2) { const c = plan(s, 1, wD, Lm); if (!b || c.score > b.score) b = c; if (!(c.kit[0] > 0 || c.kit[1] > 0)) break; } return b; };
+    o = best(wE, Lmax);
+    // (Twenty-sixth round) Held back by the crew it can draw at the going rate: each higher rate that draws more (draw), the
+    // dearest first only after the cheaper ones, until a rate's crew no longer binds its plan.
+    if (o.bound && hr > 0) for (const [w, L] of draw) { const c = best(wE * w / hr, L); if (c.score > o.score) o = c; if (!c.bound) break; }
+    if (X !== 1) o = plan(o.s, X, o.hrE > hr ? wE * o.hrE / hr : wE, o.Lm);
     atP.set(pe, o); return o;
   };
   const kSu = suTrack(g), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
@@ -945,7 +971,7 @@ function entryViewNow(g, all, fs) {
     else { const top = TD.nodes ? TD.nodes[0] : Infinity; hi = lo * 2; for (let i = 0; i < PRICE_LADDER && gainAt(hi) < 0 && hi < top; i++) { lo = hi; hi *= 2; } if (gainAt(hi) < 0) hi = null; }   // (nobody buys above the top of the households' curve)
     if (hi != null) { let a = gainAt(lo) >= 0 ? lo / 2 : lo, b = hi; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; } pLim = b; }
   }
-  return { g, n, Q, qE: p0.q, LE: p0.L, Lmax, wE, wearE: p0.wear, e, s: TD.s, D: TD.D, EY, per, mcE, lrE, pMin, pStar, cost, cb: cbE0, kit: kit0, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP,
+  return { g, n, Q, qE: p0.q, LE: p0.L, Lmax, hrE: p0.hrE, boundE: p0.bound, wE, wearE: p0.wear, e, s: TD.s, D: TD.D, EY, per, mcE, lrE, pMin, pStar, cost, cb: cbE0, kit: kit0, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP,
     canFund() {
       if (!EV_FUND || EV_FUND.S !== S || EV_FUND.day !== S.day) EV_FUND = { S, day: S.day, v: {} };
       if (EV_FUND.v[g] == null) { const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30); let ok = false;
@@ -1106,7 +1132,12 @@ function priceWeek(f, staff) {
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
   //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.
-  const need = (goods ? q1c + Math.max(0, exC(pc)) / RD_DAYS : busy(q1, pc)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
+  //    (Twenty-sixth round) A machine maker counts its stock too: the businesses buy machines with budgets of money, so a
+  //    lower price sells them about as much money's worth and doesn't clear a pile; it needs the output it wants (target: its
+  //    stock beyond the norm comes off over RD_DAYS). Stock aside, seed 1 (days 1650-1710, this round's code before this) wanted no output
+  //    for six weeks (f.yT 0) but kept 4 workers making 14 a day against 2-7 machines sold, its stock went 169 → 402, its
+  //    cash ran to nothing, and it let 3 of 4 go at once.
+  const need = (f.g === MFG ? target(q1c, pc, exC) : goods ? q1c + Math.max(0, exC(pc)) / RD_DAYS : busy(q1, pc)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
   h.ex = staff.length > 1 && f.made > need ? (h.ex || 0) + 1 : 0;
   const out = h.ex >= PX_EXCESS ? profitLayoffs(f, need, f.made) : [];
   //    Workers to hire this week (filled day by day, see "6. Job market"): enough, at its output per worker, to make f.yT.
@@ -2399,10 +2430,13 @@ function machDemandDay() {
   // flow a maker plans its crew on (see priceWeek).
   const aL = n < REV_Y_DAYS ? 1 / n : 1 / REV_Y_DAYS;
   S.mOrdL = (S.mOrdL || 0) + ((S.mOrdC || 0) - (S.mOrdL || 0)) * aL; S.mOrdUL = (S.mOrdUL || 0) + ((S.mOrdN || 0) - (S.mOrdUL || 0)) * aL; S.mOrdC = 0; S.mOrdN = 0;
+  // (Twenty-sixth round) How much of the machine money budgeted ends up spent rather than withdrawn (wages took it, or the
+  // business closed), over about a quarter: the share of today's waiting budgets a maker can count on selling (machDemand).
+  { const b = 1 / Math.min(n, 90); S.mSpE = (S.mSpE || 0) + ((S.mSpD || 0) - (S.mSpE || 0)) * b; S.mCanE = (S.mCanE || 0) + ((S.mCanD || 0) - (S.mCanE || 0)) * b; S.mSpD = 0; S.mCanD = 0; }
   for (const f of openFirms(MFG)) { const k = f.mqn = (f.mqn || 0) + 1; f.mq = (f.mq || 0) + ((f.mSold || 0) - (f.mq || 0)) / Math.min(30, k); f.mSold = 0; }
 }
 // An order withdrawn (wages took it, or the business closed): no longer wanted.
-function mCancel(f, x) { x = Math.min(f.mBud, Math.max(0, x)); if (!(x > 0)) return; const ms = openFirms(MFG), p = ms.length ? Math.min(...ms.map(m => cents(m.price))) : kPrices().m; S.mOrdC = (S.mOrdC || 0) - x; S.mOrdN = (S.mOrdN || 0) - x / Math.max(1, p); f.mBud -= x; }
+function mCancel(f, x) { x = Math.min(f.mBud, Math.max(0, x)); if (!(x > 0)) return; const ms = openFirms(MFG), p = ms.length ? Math.min(...ms.map(m => cents(m.price))) : kPrices().m; S.mOrdC = (S.mOrdC || 0) - x; S.mOrdN = (S.mOrdN || 0) - x / Math.max(1, p); f.mBud -= x; S.mCanD = (S.mCanD || 0) + x; }
 // lr: the long run, for plans that last years (a newcomer's, a maker's capital): orders come and go with businesses'
 // investing (seed 1's first year: 36 units a day on day 147, 6 by day 300, once the businesses had the machines they
 // wanted; read as lasting, five more makers opened and most closed within months). What lasts is the wear on the machines
@@ -2424,7 +2458,12 @@ function machDemand(f = null, lr = false) {
     share = tot > 0 ? (f.mq || 0) / tot : (ms.slice().sort((a, b) => a.price - b.price || a.id - b.id)[0] === f ? 1 : 0); }
   const back = S.firms.reduce((a, b) => a + (b.closed ? 0 : b.mBud), 0) / 100 / Math.max(0.01, f ? f.price : p0);
   const UL = S.mOrdUL > 0 && S.mOrdL > 0 ? S.mOrdUL : U0, pL = S.mOrdUL > 0 && S.mOrdL > 0 ? S.mOrdL / S.mOrdUL / 100 : p0;   // (the half-year flow, Twentieth round)
-  return { eps, p0, U0, share, back: share * back, D: p => U0 * Math.pow(Math.max(1e-9, p) / p0, -eps), DL: p => UL * Math.pow(Math.max(1e-9, p) / pL, -eps) };
+  // (Twenty-sixth round) Only the part of the waiting budgets its buyers' record says they spend (S.mSpE against S.mCanE):
+  // seed 1 (round 25, days 1305-1485) counted every budget as machines owed: budgets of $34k (484 machines) were withdrawn to
+  // $2k within 45 days as wages took them, the maker kept a crew for them, its stock went 71 → 288-326 against 2-8 sold a
+  // day, its cash ran out and it let 5 of 6 go on a short payday.
+  const kept = (S.mSpE || 0) + (S.mCanE || 0) > 0 ? S.mSpE / (S.mSpE + S.mCanE) : 1;
+  return { eps, p0, U0, share, back: share * back * kept, D: p => U0 * Math.pow(Math.max(1e-9, p) / p0, -eps), DL: p => UL * Math.pow(Math.max(1e-9, p) / pL, -eps) };
 }
 // A builder builds what it owes from today's output, oldest order first; while it builds homes for sale too, only the
 // orders' share of its planned work (f.ordFrac, see buildPlans) goes to orders. Orders from a
@@ -2519,7 +2558,7 @@ function buyMachines() {
       const amt = Math.min(want, Math.round(u * p)); if (amt <= 0) continue;
       room.set(s, room.get(s) - u); s.stock -= u; s.mSold = (s.mSold || 0) + u;   // (machines: the maker plans on the orders placed, machDemand, not on each day's deliveries)
       if (s !== f) { fPay(f, amt); s.cash += amt; } s.totalSales += amt;
-      f.mBud -= amt; f.km += u; want -= amt; S.invDay += amt; f.invTot += amt; S.gdpD.mach += amt;
+      f.mBud -= amt; f.km += u; want -= amt; S.mSpD = (S.mSpD || 0) + amt; S.invDay += amt; f.invTot += amt; S.gdpD.mach += amt;
     }
     if (want >= 1 && sellers.length) sellers[0].short += want / cents(sellers[0].price);   // couldn't get them today (the order itself was counted when placed: machDemand)
   }
@@ -4299,7 +4338,7 @@ function foundBusiness(c, g, t) {
   f.ev0 = g === BANK ? null : bizProfitMonth(g, true);                // what its founder expected it to earn a month, before the track record's scaling
   f.wear0 = v ? v.wearE : 0;                                          // the wear on its starting capital it counted (cents a day; see suReal)
   if (c.job >= 0) { c.switches++; settleJob(c); }
-  f.hr = avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays its industry's going rate
+  f.hr = (v && v.hrE > 0 ? v.hrE : 0) || avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays the rate its plan chose (its industry's going rate, or more to draw its crew: entryViewNow)
   c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++;   // (no pay was posted to a founder)
   return f;
 }
@@ -5067,8 +5106,12 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
     if (x !== BANK && candidates.length && (g < 0 || take[x] > take[g])) g = x;
     if (x === BANK) gb = x;
   }
-  let pool = candidates;
-  if (gp >= 0) { g = gp; pool = founderPool(Infinity); }
+  // (Twenty-sixth round) Where entry pays in several trades, would-be founders try them best first: someone who can't
+  // open in the best one (no loan, or it wouldn't pay them) still opens in the next. Only the best was tried: the
+  // monopolyDrawsFundedEntrant fixture (round 25), education's paper gain 1.49-1.62 beat the lone farm's 1.38-1.43 on its
+  // first two days, nobody opened a school, the funded farm founder was never asked, and the farm cut its price on day 3.
+  const tryG = gp >= 0 ? IND.map((_, x) => x).filter(x => x !== BANK && gain[x] > 1).sort((a, b) => gain[b] - gain[a] || a - b) : [g];
+  let pool = gp >= 0 ? founderPool(Infinity) : candidates;
   // A bank needs its founder's own money; if nobody low-paid can put it up, the best other industry gets its chance as before.
   let opened = false;
   // A bank takes a lot of money to start, so its founder is anyone in the workforce who can put it up (richest first),
@@ -5080,15 +5123,17 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
     foundBusiness(c, gb, t); opened = true; break;
   }
   // Someone saving up asks only every GOAL_ASK days until they reach their target; whoever has reached one asks first.
-  if (!opened && g >= 0) for (const [i, c] of pool.filter(asksToday).sort((a, b) => !!b.goal - !!a.goal).entries()) {
+  const asking = pool.filter(asksToday).sort((a, b) => !!b.goal - !!a.goal);
+  for (const [gi, g] of tryG.entries()) { if (opened || g < 0) break;   // (refusals and saving goals are recorded for the best trade only)
+  for (const [i, c] of asking.entries()) {
     const t = startupTerms(c, g, avgWage, essDay);
     if (!t) break;                                                   // no builder to fit out the premises
-    if (c.goal) c.goal.asked = S.day;
-    if (!t.ok) { if (pool === candidates || i < ENTRY_POOL) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay), t.pm); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
+    if (c.goal && gi === 0) c.goal.asked = S.day;
+    if (!t.ok) { if (gi === 0 && (pool === candidates || i < ENTRY_POOL)) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay), t.pm); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
     if (founderTake(t) <= Math.max(ownPayNow(c, avgWage, typWages(avgWage)), bestOpening(c))) continue;   // founding wouldn't pay them more than they earn now (out of work: what their own trade would pay them, at the town's chance of a job), or than the best job open to them today
-    if (waitBetter(c, t, essDay)) { S.waitSave = (S.waitSave || 0) + 1; startGoal(c, g, cashAvail(c) + saveMonth(c, goalShare(c, t.loan, t.pm)) * GOAL_WAIT, t.pm); continue; }
+    if (waitBetter(c, t, essDay)) { if (gi > 0) continue; S.waitSave = (S.waitSave || 0) + 1; startGoal(c, g, cashAvail(c) + saveMonth(c, goalShare(c, t.loan, t.pm)) * GOAL_WAIT, t.pm); continue; }
     c.goal = null; foundBusiness(c, g, t); opened = true; break;
-  }
+  } }
   return opened;
 }
 function tick() {

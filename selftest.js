@@ -1128,6 +1128,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         const x = Math.max(0, c.cash - cap); c.cash -= x; holder.cash += x;
         const y = Math.max(0, Math.min(c.dep, c.dep + c.cash - cap)); if (y > 0) moveDep(c, holder, y); } };
     drain();
+    // (Twenty-sixth round: the record of how often someone could pay for a farm, S.cf, starts with the fixture. In the warm-up
+    // farm entry paid and founders could fund it, 4 of 5 looks on this path since founders try every trade where entry pays,
+    // so the farm began at a threat of 0.8: the easy-entry case, not this one.)
+    if (S.cf) delete S.cf[gR];
     bizDefaultRate(gR, "b"); const def0 = S.bb.def[gR], fdef0 = S.bb.fdef[gR], d0 = S.day;
     // (Fixture: its till holds 20 weeks of its payroll, moved from the richest, so it keeps its crew while it prices: losing
     // money, it wouldn't borrow for wages, see wageLoan.)
