@@ -2370,4 +2370,16 @@ four failing self-checks run in Node through selftest.js with `reset` = `newSim`
   or under the entry price. Nathan: this is the one check whose condition changed; revert if you read it otherwise.
 - **Self-checks (Node, through selftest.js, targeted):** pass payrollShortLaysOff, rivalStopsRaise, loneMarkupDrawsEntry,
   richOwnerRebuilds, rateFillsCrew, emptyTradeDrawsFounder, highProfitDrawsEntry, noEntryBelowEntryPrice, monopolyEntry,
-  easyEntryLimitPrices. BROWSER_LINE
+  easyEntryLimitPrices. Browser 1280×800, the same
+  checks plus deterministic and moneyConserved: ALL PASS.
+
+### Twenty-fourth round: results (seeds 1 and 5, 10 years each, round 22 → round 23 → round 24)
+Money bad days 0 → 0 → 0; out of work 3.35% / 0.41% → 1.24% / 2.23% → 2.89% / 0.73%; longest run over 20% out of work
+2 / 0 → 0 / 42 → 115 / 0 days; missed payrolls a year 52 / 103 → 174 / 212 → 42 / 115; real GDP/person yr10 $16,194 /
+$17,639 → $9,880 / $12,087 → $12,684 / $13,696; startups closed within 3 years 68% / 74% → 65% / 68% → 63% (34 of 54) /
+76% (93 of 122); highest markup 35× / 28× → 38× / 24× → 50× / 28× (farm, both). An intermediate version (builders' rate cap
+and founders' crews, before the partial-job fix) read seed 5 at 351 days over 20%: no layoffs on short paydays, no
+closures and no startups for the whole spell (every trade's entry gain below zero, founders' crew limits 11-45 workers, so
+not the labour limit); employment fell by attrition, farms 12 → 7.
+Seed 1's 115-day spell on the final code is not traced (budget); open, trace it first next round. Also open: seed 5's
+missed payrolls (115 a year), prepaid rebuilds served after business building orders, land worth twice a home in year one.
