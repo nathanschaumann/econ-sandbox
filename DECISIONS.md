@@ -1427,3 +1427,69 @@ sections, then one browser run at 1280×800).
 Money bad days 0 → 0; collapses 0 → 0; unemployment 5.98% → 2.00%; homeless avg 17.2 → 14.8; owners at the end
 22.2% → 20.6%; real GDP/person yr10 $8,697 → $7,183; startups a year 8.0 → 11.5, closures 7.6 → 11.15 (189 of 203 within
 3 years); highest markup 63× → 44×; homes built a year 0.35 → 0.65; homes at year 10 52.5 → 48.5.
+
+## Tenth round (2026-12-04): builders' costs and loans, price risk, startups' forecasts and founders leaving
+Measured with Node traces (seeds 1, 5 and 7; one town, at most 10 years) and targeted self-checks (Node copies of the
+sections, then one browser run at 1280×800).
+- **Construction loans keep their own default record (kept).** A builder's construction loan was priced on the town's
+  company-loan record, shrunk toward every trade's: builders had 1-2 loan-years of their own, so the pool decided, and it was
+  other trades' startups closing on their machine loans (seed 5, year 3: 0.8-1.0 defaults a loan-year; construction loans
+  and the builders' carrying cost at 40-60%). Now construction loans (kind "k": `kexp`, `kdef`, `ky`) are their own record,
+  as founders' loans have been since they were split; `conQ` and `buildRate` use it. A seizure or a write-off counts there.
+- **Builders value expected orders at marginal revenue (kept).** In `buildPlans` the orders a builder expects at its quote
+  were worth the quote a unit to the next hire. Its quote is a markup on its own crew cost, so whenever it was short of hands
+  (a fully employed town) it raised pay, which raised its quote and so the worth of a hire again (seed 5: crew cost a unit
+  $50k → $240k in three years, homes selling for $52k-104k). Now they're worth `bpc × (1 + 1/e)` on its learned response of
+  orders (none when e ≥ −1: it would quote more, not hire); orders already paid for and homes for sale are unchanged; its
+  books still count the orders at the quote. Its crew cost still follows the town's pay (it bargains against it), which rose
+  ×3-6 in the first year on seeds 1 and 5: open.
+- **Price risk is the average change, not the falls alone (kept).** `m.risk` was the root mean square of the log falls over
+  180-day spans with rises counted as none, taken off every new home's price; with prices swinging both ways it took
+  30-50% off for a loss builders don't expect on average. Now it is 1 − e^(mean log change over those spans) (negative
+  after rises).
+- **A founder's share is by margin over its own cost (kept).** `entryView` counted an equal share for the newcomer. Seed 1,
+  days 308-310: four farm founders each planned a fifth of the town's groceries at $295 on a cost of $114, beside an
+  incumbent whose cost was far lower; within the year the price was $32 and all four closed. Now sellers competing by how
+  much they make (Cournot) make in proportion to their margins, `(p − c)` over everyone's, and the newcomer's price is the
+  Cournot price on all sellers' own costs (their average). An incumbent's cost counts at most the newcomer's own (a going
+  business could always make more the way a newcomer would); without that, an incumbent measured above the price got no
+  share and six repair shops opened in five days on seed 7.
+- **Founders' stake after the first year (kept).** In the job market a founder counted their stake as their expected
+  profit in the first year, then only the dividends of the last year: a startup keeping its profit for machines or a cushion
+  paid none, so on its first birthday the founder left for any job paying a little more (seed 1: three of the four farms
+  closed on exactly day 365). Now it is the larger of the dividends and what the business earns its owners, paid or kept
+  (`flowM`, its free cash's growth a payday).
+- **Founding is compared with the best job open to them (kept).** A founder had only to beat their pay now (out of work:
+  their trade's pay × the chance of a job); seed 7, days 14-57: six of eight startups closed at 13-27 days old, each
+  founder gone to a job. Now founding must also beat the best opening left after the day's hiring (`bestOpening`). Founders
+  still leave when pay elsewhere jumps (seed 7: a restaurant's founder left on day 47 for $555 a week against $313 when they
+  opened): the town's pay swings are open.
+- **Fixtures.** rateFillsCrew: its builder's construction loans are paid off with money counted against its till alone
+  (gathering it from the richest could empty the vault holding the builder's savings, and the fixture threw); its premise
+  holds in Node (crew filled on day 82-138 at 1.6-2.0× its first rate), so the check is unchanged. barrierUnfundedAbove15x
+  (broke with the ninth round's kit-size choice): the cap of half the full kit's machines let a founder pay cash for a
+  small kit; then the money's holder, a 97-year-old, died and two would-be founders inherited it; then a payday's dividends
+  arrived after the morning's drain. Now everyone keeps only a month of basics and housing, the holder is the youngest
+  retiree, and the drain runs again just before the day's startups (the test still requires no newcomer and every threat
+  under 1). loneMarkupDrawsEntry: the difference between Node and browser in round 9 was who founded: the founder given the
+  money isn't the one who opened (a different would-be founder, with no money, borrowed the whole cost; round 9's code does
+  this in Node too, loan = cost). On this round's code the fixture's newcomer sees the incumbent's cost ($6.72) well under
+  its own ($9.71, machines at a 24% founder's rate), so entry beside it doesn't pay and no entry price exists: open (the
+  fixture needs a newcomer whose cost is near the incumbent's, and the founder given the money first in line).
+- Tried and dropped: going back to the equal share (everything else kept) on seeds 1 and 5: real GDP/person yr10 $7,275
+  (with the margin share $8,119), homeless 14.3 (12.1), highest markup 163× (104×), homes at year 10 42.5 (46.5),
+  startupCostScales passes again but handoffKeepsBusiness still fails.
+- Self-test, browser at 1280×800 on this code: pass rateFillsCrew, barrierUnfundedAbove15x, rateRaisedWhenShort,
+  startupPaysBuilders, barrierStartupsOffAbove15x, barrierFullAbove15x, easyEntryLimitPrices, highProfitDrawsEntry,
+  monopolyDrawsFundedEntrant, loanPeak, noLandEstimate, builderPicksBest, askFallsUntilDeal. Fail: loneMarkupDrawsEntry
+  (above), startupCostScales, handoffKeepsBusiness, saleMovesOwnershipPaysLoan and handoffSaleMoneyConserved (their
+  founder no longer opens: fixtures built on entry at an equal share and against pay out of work; not traced further),
+  day0CapitalAtTarget, investPaysBuilders, startupBecomesCapital (these three fail on round 9's code too, in Node).
+- Not done: the minimum-output rule (task 5).
+
+### Tenth round: results (seeds 1 and 5, 10 years each, round 9 → round 10)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 2.00% → 1.16%; homeless avg 14.8 → 12.1; owners at the end
+20.6% → 28.5%; real GDP/person yr10 $7,183 → $8,119; startups a year 11.5 → 6.4, closures 11.15 → 6.2 (closed within
+3 years 93% → 82%, 89 of 108); highest markup 44× → 104× (seed 5, restaurants, the last days); homes built a year
+0.65 → 0.70; homes at year 10 48.5 → 46.5. Builders' lowest crew cost a unit at year 10 (mean of the two) $174k, quote
+$249k: their cost still follows the town's pay, which swings ×3-6 within a year; home prices don't follow it (open).
