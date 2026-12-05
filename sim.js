@@ -1046,9 +1046,10 @@ function priceWeek(f, staff) {
   //    day; the maker, planning on the month and on clearing every waiting order within a week (RD_DAYS), hired 2 → 12
   //    while the town had nobody out of work (so it never caught up: 300-970 units waiting) and let 10 go in four weeks
   //    when the wave passed, a tenth of the town's workforce. What it can count on is the orders over the half-year (the
-  //    same orders, S.mOrdUL), and the orders already placed, which it can deliver over the same half-year at a steady
-  //    crew; its output keeps (stock absorbs the weeks in between, and stock above its norm prices lower). Its price still
-  //    answers to this month's orders (qM): only the crew is planned on the wave.
+  //    same orders, S.mOrdUL), plus the orders already placed and waiting (delivered over a payday, as before: spread
+  //    over the half-year they waited so long that startups' wages took their machine budgets); its output keeps (stock
+  //    absorbs the weeks in between, and stock above its norm prices lower). Its price still answers to this month's
+  //    orders (qM): only the crew is planned on the wave.
   const qMs = p => Mf ? Mf.share * Mf.DL(p) : 0;
   const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / params.payday : 0;
   const q1c = Mf ? q1 * (qAt(pc) + qMs(pc)) / Math.max(1e-9, qAll(pc)) : q1, exC = Mf ? extraC : extra;
