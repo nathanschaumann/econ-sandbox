@@ -747,38 +747,50 @@ function entryViewNow(g, all, fs) {
   const lrE = A0 > 0 && wE > 0 && aL > 0 ? Math.pow(wE / aL, aL) * (aB > 0 ? Math.pow(cbD / aB, aB) : 1) * (aM > 0 ? Math.pow(cmD / aM, aM) : 1) / A0 : Infinity;   // its cost of a unit at the cheapest mix (cents)
   const shareAt = p => Math.max(0, TD.D(p)) / (fs.length + young + 1);
   const X = params.startCostX;
-  const kitFor = p => {                                               // [buildings, machines] it buys to sell at its own price p (dollars)
-    const q = isFinite(lrE) && p * 100 > lrE ? shareAt(p) : 0; if (!(q > 0) || !(aK > 0)) return [0, 0];
+  // (Ninth round) How big: its share of what the town buys is the most it plans for, but a bigger kit waits longer for its
+  // machines (manufacturers sell a share of their stock a day, machWait) and its buildings (the builders' order book,
+  // buildWait), and makes nothing until then. A founder plans for its whole share or a half, a quarter… of it, whichever
+  // earns most over its horizon after the wait and the money it ties up. (Seed 7's farm: sized for its share, $465k of
+  // equipment that would have taken 703 days to arrive, so it counted on less than a third of its horizon's sales.)
+  const kitFor = (p, s = 1) => {                                       // [buildings, machines] it buys to sell s of its share at its own price p (dollars)
+    const q = isFinite(lrE) && p * 100 > lrE ? s * shareAt(p) : 0; if (!(q > 0) || !(aK > 0)) return [0, 0];
     let sp = q * lrE;                                                 // its inputs' cost a day at the cheapest mix
     if (aL * sp / wE < 1) { const c0 = A0 * (aB > 0 ? Math.pow(aB / cbD, aB) : 1) * (aM > 0 ? Math.pow(aM / cmD, aM) : 1); sp = Math.pow(q / c0, 1 / aK); }   // one worker: less equipment makes q
-    return [X * aB * sp / cbD, X * aM * sp / cmD];
+    return [aB * sp / cbD, aM * sp / cmD];
   };
   // Its price: what earns it most on its own cost (the Cournot price beside the others at lrE), at most a cent under the
   // cheapest (or nobody buys from it). (It used to price from the incumbents' marginal cost and came in below its own.)
   const pStar = Q > 0 && isFinite(lrE) ? entrantPrice(TD, lrE / 100, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
-  const kit0 = kitFor(entP(pMin)), cbE0 = Math.round(kit0[0] * kP.b), cost = cbE0 + Math.round(kit0[1] * kP.m);
-  // Its premises (see spaceOptions): the cheapest it could have for that kit; a lot bought or a building bought is part of
+  const kitA = kitFor(entP(pMin)).map(k => X * k), sp = spaceOptions(g, Math.round(kitA[0] * kP.b) + Math.round(kitA[1] * kP.m), 0, Math.round(kitA[0] * kP.b))[0], spU = sp && sp.kind !== "land" ? S.lots[sp.lot].biz.u : null;
+  // Its premises (see spaceOptions): the cheapest it could have for its full kit; a lot bought or a building bought is part of
   // what it pays up front, a lease's rent a running cost over the horizon, and so is its payroll while it waits for its
-  // machines or building (sp.wc). No space to be had: nobody can open.
-  const sp = spaceOptions(g, cost, 0, cbE0)[0], spU = sp && sp.kind !== "land" ? S.lots[sp.lot].biz.u : null;
-  // At another cheapest price p it would size its kit for its price there; its premises stay the ones it found today.
+  // machines or building. No space to be had: nobody can open.
+  const bsel = buildingSeller(), payDay = (avgHr(g) || avgHr() || 0) * HOURS_DAY, rhoY = r0;
   const atP = new Map();
+  // "Startup costs" (X) scales the kit it chooses (1: this plan; 0: none, as before).
   const planAt = p => {
     const pe = entP(p); let o = atP.get(pe); if (o) return o;
-    const [kb, km] = kitFor(pe), kbE = spU != null ? spU : kb, cbE = Math.round(kb * kP.b), cmE = Math.round(km * kP.m);
-    const full = !sp ? Infinity : cmE + sp.up + sp.wc + (sp.kind === "land" ? cbE : 0);
-    // Its output from L labour units on that capital: aQ × L^aL (capMult). At price p it makes what pays: up to where one
-    // more unit costs p (its own marginal cost), and no more than its share of what the town buys there.
-    const aQ = IND[g].per * tS.tech * (1 - tS.rs) * (R.b > 0 ? Math.pow(kbE / R.b, aB) : 1) * (R.m > 0 ? Math.pow(km / R.m, aM) : 1);
-    const capQ = x => { if (!(aQ > 0) || !(wE > 0)) return [0, 0]; if (!(aK > 0)) return [Infinity, Infinity]; const L = Math.pow(aL * aQ * x * 100 / wE, 1 / aK); return [aQ * Math.pow(L, aL), L]; };
-    const ownQ = x => { let [q, L] = capQ(x); if (!(q > 0)) return [0, 0]; const sh = shareAt(x); if (!(sh > 0)) return [0, 0]; if (!(q <= sh)) { q = sh; L = Math.pow(sh / aQ, 1 / aL); } return [q, L]; };
-    const wear = (kbE * kP.b * DEP_B + km * kP.m * DEP_M) / 365;    // the wear on that capital a day (cents)
-    const [q, L] = ownQ(pe), prDay = q * pe * 100 - Math.max(L, 1) * wE - wear;   // its profit a day (it pays at least one full-time worker)
-    o = { pe, kb: kbE, km, cost: cbE + cmE, cb: cbE, full, q, L, wear, prDay }; atP.set(pe, o); return o;
+    const plan = (s, x) => {
+      const [kb, km] = kitFor(pe, s).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.round(kb * kP.b), cmE = Math.round(km * kP.m);
+      const wait = !sp ? Infinity : Math.max(machWait(cmE), sp.kind === "land" ? (bsel ? buildWait(cbE / bQuote(bsel)) : Infinity) : 0), wc = Math.round(payDay * (Math.min(wait, H) + params.payday));
+      const full = !sp ? Infinity : cmE + sp.up + wc + (sp.kind === "land" ? cbE : 0);
+      // Its output from L labour units on that capital: aQ × L^aL (capMult). At price p it makes what pays: up to where one
+      // more unit costs p (its own marginal cost), and no more than its share of what the town buys there.
+      const aQ = IND[g].per * tS.tech * (1 - tS.rs) * (R.b > 0 ? Math.pow(kbE / R.b, aB) : 1) * (R.m > 0 ? Math.pow(km / R.m, aM) : 1);
+      const capQ = x => { if (!(aQ > 0) || !(wE > 0)) return [0, 0]; if (!(aK > 0)) return [Infinity, Infinity]; const L = Math.pow(aL * aQ * x * 100 / wE, 1 / aK); return [aQ * Math.pow(L, aL), L]; };
+      const ownQ = x => { let [q, L] = capQ(x); if (!(q > 0)) return [0, 0]; const sh = shareAt(x); if (!(sh > 0)) return [0, 0]; if (!(q <= sh)) { q = sh; L = Math.pow(sh / aQ, 1 / aL); } return [q, L]; };
+      const wear = (kbE * kP.b * DEP_B + km * kP.m * DEP_M) / 365;  // the wear on that capital a day (cents)
+      const [q, L] = ownQ(pe), prDay = q * pe * 100 - Math.max(L, 1) * wE - wear;   // its profit a day (it pays at least one full-time worker)
+      const Hw = Math.max(0, H - wait), score = prDay * Hw - full * (1 + rhoY * Math.min(wait, H) / 365);   // over its horizon after the wait, less what it ties up (and the interest on it while it waits)
+      return { pe, s, kb: kbE, km, kit: [kb, km], cost: cbE + cmE, cb: cbE, full, wait, wc, Hw, q, L, wear, prDay, score };
+    };
+    for (let s = 1, i = 0; i < 8; i++, s /= 2) { const c = plan(s, 1); if (!o || c.score > o.score) o = c; if (!(c.kit[0] > 0 || c.kit[1] > 0)) break; }
+    if (X !== 1) o = plan(o.s, X);
+    atP.set(pe, o); return o;
   };
   const kSu = suTrack(g), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
-  const Hw = Math.max(0, H - (sp ? sp.wait : 0)), rawAt = p => planAt(p).prDay * Hw;   // before the track record; nothing made while it waits for its capital (sp.wait)
-  const p0 = planAt(pMin), full = p0.full;
+  const rawAt = p => { const o = planAt(p); return o.prDay * o.Hw; };   // before the track record; nothing made while it waits for its capital
+  const p0 = planAt(pMin), full = p0.full, kit0 = p0.kit, cbE0 = p0.cb, cost = p0.cost;
   const rhoE = Math.max(0, sc(rawAt(pMin)) / Math.max(1, full) / EY);
   const needAt = p => { const f = planAt(p).full; return f + (isFinite(f) ? loanInterest(Math.max(0, f - typicalOwn()), rE, H, termFor(rE, rhoE)) : 0) + (sp && sp.kind === "lease" ? sp.month * 12 / 365 * (H - 30) : 0); };
   const need = needAt(pMin);
