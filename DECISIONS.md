@@ -2639,3 +2639,57 @@ Out of work 3.35% / 0.41% → 2.37% / 0.69% → 1.43% / 1.45% → 1.43% / 3.49%;
 $13,527 → $12,678 / $14,377 → $13,283 / $18,006; startups closed within 3 years 68% / 74% → 80% / 80% → 84% / 84% → 81% (120 of
 149) / 78% (124 of 160); highest markup 35× / 28× → 167× / 114× → 17× / 25× → 33× (farm, day 329) / 43× (farm, day 343); bank
 failures (round 26) 3 / 13 → 0 / 0. Startups' realised ÷ expected 0.24 / 0.34 → 0.73 / 0.40. Money bad days 0.
+
+## Twenty-ninth round (2026-12-05): a home's worth to each household, seed 5's long spell out of work, the highest markups, repair founders
+Traced with Node (one town, at most 10 years, seeds 1 and 5). Self-checks: only the ones testing this round's code, once.
+- **What a home is worth to a household is now its own (kept, `tasteOf`, `homeShape`).** Round 28's R (a standard home's worth a
+  month) was day 1's rent-to-wage ratio × today's average wage × the household's means^0.7: a town formula frozen at day 1. Now R
+  is the smaller of (1) the most the household would put on housing a month: its means (its spending plan, or its pay less loan
+  payments when that is more: one building its rainy-day fund plans to spend nothing extra for a while but can still afford a
+  home on its pay) plus what it pays for housing now, less a month of groceries and power for the people it pays for; and (2) its
+  next-best option: the cheapest empty home's asking rent per standard home, by its own bedroom need and condition weight. Round
+  28's fix of the spiral holds: the spending plan is what's left after housing, so a higher rent of its own lowers it about as
+  much and doesn't raise (1), and (2) is other landlords' asks. A household with nothing left after groceries and power values
+  every home at 0 and takes the cheapest roof. `TASTE_RICH` is gone; `rentYard` is left for landlords' yardstick only.
+  **Fixture rewritten (named here): tasteRichCondition takes its poor and rich households among those that value a home above
+  nothing** (the old formula floored everyone's R above 0; with R = 0 the check's ratio is 0/0). The check is unchanged; it passes.
+- **Seed 5's long spell out of work: two choices that weren't profit-maximising (kept).** On this round's housing change seed 5's
+  spell became days 2716-3443 (727 days, 20-24 of ~58 idle, no startups from day ~2550). Traced on days 2690-2900:
+  (1) *What waiting for a job earns.* Someone out of work compared founding with their trade's pay × the town's employment rate
+  over ~3 years (`S.uRate`, 2-7% unemployment while 35-43% were idle), so waiting looked worth 93-98% of full pay and founding
+  never beat it. Now × `askShare` (the job market's own rule for what looking is worth: their chance of a job from the town's
+  typical spell plus the days they've already looked, against the job-loss rate) (`ownPayNow`).
+  (2) *Only one trade tried.* When no trade's profit beat its cost (the usual case in a slump), the low-paid tried only the trade
+  with the highest take, ranked largely on its workers' pay; utilities ranked first, couldn't be opened at all (`startupTerms`
+  null), and the loop stopped: nobody was asked about any other trade. Now they try every trade with a take, best first, as round
+  26 did for the profitable case. Seed 5: longest spell over 20% 727 → 111 days (with the repair change below: 29).
+  Not changed: firms hire at their posted rate (`outVal > f.hr`), and in the remaining spell (days 1358-1469 before the repair
+  change) average pay fell $1,040 → $538 a week while founding paid most idle people less than looking for work.
+- **Highest markups (traced; not changed).** The figure is price ÷ labour cost a unit. Seed 1 day 413 (25×) and seed 5 day 301
+  (57×): the founding farm, capital-heavy (capital multiplier 2.1-2.2) with one low-paid worker ($4-5 of labour a unit), priced
+  at $130/$240 while a cheaper rival ($36 on seed 5) turned away half its customers (17.5 wanted, 8.3 made). The overflow
+  shoppers buy from the dear farm whatever it asks, so its high price is its best choice on the custom it gets. Entry doesn't
+  come because newcomers expect the cheapest price ($36, at their own cost of $35). **Tried and dropped:** newcomers undercut the
+  cheapest seller that isn't sold out (all sold out: the dearest). Startups' realised ÷ expected fell 0.81 / 0.31 → 0.57 / 0.05:
+  a sold-out cheap seller grows, so its price is the right anchor. Open: the cheap seller that sells out at $36 while overflow
+  pays $240 (it should raise its price or make more; its own-slope reading −1.75 counts rivals' prices it doesn't face).
+  Seed 5 day 2947 (47×, later code) was the same shape: one farm at $39 beside five at ~$3.
+- **Repair founders (kept, `entryViewNow`).** Where the sellers' slope gives a Cournot price, the newcomer now counts what it and
+  the businesses opened but not yet making plan beyond their equal shares as extra output the town buys only at a lower price,
+  along the same slope (p = pStar × (X ÷ (X + extra))^(1/s)). Seed 1's day-498 six-in-a-day no longer happens on this round's
+  path (largest same-day repair cohort in two years: 3, day 633, where the newcomers' expected price was $745 on a cost of $725);
+  this change alters seed 5's path, not seed 1's.
+- **banksLendOnAppraisal runs in Node (selftest only).** It hooked `window.mortQ`/`window.transfer`; it now rebinds `mortQ` and
+  `transfer` by name, which does the same in the browser (global function declarations) and works in the Node runner. Passes.
+- **Self-checks (Node, through selftest.js; no browser run).** Pass: tasteRichCondition (its section, incl. banksLendOnAppraisal),
+  monopolyDrawsFundedEntrant. Before the owner's "fewer checks" note, on the intermediate code: noLandEstimate's section passed
+  (its late UI step still throws in this harness), easyEntryLimitPrices, barrierUnfundedAbove15x, loneMarkupDrawsEntry,
+  noEntryBelowEntryPrice, emptyTradeView, highProfitDrawsEntry passed.
+
+### Twenty-ninth round: results (seeds 1 and 5, 10 years each; round 22 → 26 → 28 → 29)
+Out of work 3.35% / 0.41% → 1.43% / 1.45% → 1.43% / 3.49% → 0.14% / 1.95%; longest run over 20% 2 / 0 → 0 / 9 → 0 / 63 → 0 / 29
+days; missed payrolls a year 52 / 103 → 90 / 87 → 83 / 127 → 46 / 116; real GDP/person yr10 $16,194 / $17,639 → $12,678 / $14,377
+→ $13,283 / $18,006 → $11,548 / $18,498; startups closed within 3 years 68% / 74% → 84% / 84% → 81% / 78% → 84% (117 of 140) / 83%
+(151 of 183); highest markup 35× / 28× → 17× / 25× → 33× / 43× → 25× (farm, day 413) / 57× (farm, day 301); bank failures (round
+26) 3 / 13 → 0 / 0 → 1 / 1. Startups' realised ÷ expected 0.73 / 0.40 → 0.81 / 0.84. Owners 77.6% / 83.2% → 84.3% / 86.1%. Money
+bad days 0.
