@@ -1373,3 +1373,11 @@ Measured with Node traces (seeds 1, 5 and 7; one town at a time, at most 10 year
   handoffKeepsBusiness and saleMovesOwnershipPaysLoan (their startup), easyEntryLimitPrices, monopolyDrawsFundedEntrant
   and loneMarkupDrawsEntry (a farm sized for its share at 1.5× the entry price costs $465k; the founder holds $170k and
   no bank lends the rest), rateFillsCrew (a fixture throw gathering a builder's loan money).
+
+### Eighth round: results (seeds 1 and 5, 10 years each, round 7 → round 8)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 8.76% → 5.98% (worst day 55.9% → 56.9%; days over 20% in a row:
+seed 1 28 → 89, seed 5 62 → 50); homeless avg 14.7 → 17.2; owners at the end 28.9% → 22.2%; real GDP/person yr10
+$7,026 → $8,697; startups a year 4.9 → 8.0, closures 4.65 → 7.6; founder loans 36% → 44%; highest markup 36× → 63×.
+**Homes at year 10 91 → 52.5 (built a year 2.3 → 0.35)**: fewer homes built, not yet traced (the rent-value reference and
+the landlords keeping homes change what builders' comparables and sellers' asks show). quick.sh (4 seeds × 5 years):
+0 collapses, unemployment 7.27%, homeless 11.3, money adds up every day.
