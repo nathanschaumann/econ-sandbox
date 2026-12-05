@@ -837,9 +837,13 @@ function priceWeek(f, staff) {
   }
   const pc = Math.max(0.01, Math.min(h.pc * step, Math.max(h.pc / step, want)));
   // 4. Output to match: what it expects to sell at the new price (it hires toward it daily). Selling out to rivals'
-  //    customers, while its price is over its cost, it could also sell to the customers of rivals who charge more.
+  //    customers, while its price is over its cost, it could also sell to the customers of rivals who charge more, but
+  //    only those it can expect to keep: a rival that would lose its customers cuts its price to keep them as long as
+  //    selling at this price still covers its own marginal cost, so it counts only the customers of rivals that can't
+  //    (2026-12-04, sixth round: counting every dearer rival's customers, startups hired 20-30 at once and missed payroll
+  //    when the established seller cut its price).
   const q1 = qAt(pc);
-  f.yT = cut && p * 100 > mc ? target(q1 + rivals.filter(x => x.price > p).reduce((a, x) => a + x.qd, 0)) : target(q1);
+  f.yT = cut && p * 100 > mc ? target(q1 + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0)) : target(q1);
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
   //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.

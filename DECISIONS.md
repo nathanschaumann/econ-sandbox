@@ -1210,6 +1210,10 @@ Measured with Node probes (seeds 1-4, 4-10 years; probes in the session, not kep
   its first ask) still fail.
 
 ### Fifth round: results
-Written by the unattended chain (scripts/full.sh, then scripts/selftest.sh at both sizes) below this line. If nothing
-follows, the raw outputs are in /private/tmp/claude-501/-Users-user-Desktop/694de99c-67fd-4044-bbed-a422f0411a51/scratchpad/final/
-(full.txt, st1280.txt, st1680.txt).
+full.sh, 16 seeds × 20 years (round 4 → round 5): collapses 3 → 2; unemployment 8.91% → 10.93%; homeless avg (yr20)
+42.3 (49.9) → 21.9 (28.8); owners (yr20) 27.6% (15.1%) → 31.6% (24.1%); homes yr20 62.4 → 77.6; real GDP/person yr20
+$3,435 → $6,308; founder loans 0.545 defaults a loan-year at 38.6%; company loans 0.312 a loan-year at 28.2% (was 0.453);
+bank failures/seed 2.9 → 2.3 (banks open 1.39 → 1.40); highest markup 1,676× → 111× (yr-end 439× → 102×); one-seller
+industries yr20 8.94 → 9.56; startups realised 81% of expected in total (median startup 7%); 95% of days had both
+homeless people and empty homes. Seed 5 did not keep money exact: from day 6,401 the town's money was NaN (900 bad days;
+every other seed 0). Found and fixed in the sixth round.
