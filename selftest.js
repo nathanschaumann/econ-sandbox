@@ -147,11 +147,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const f1 = foundBusiness(rich, REP, t1);
     // Its cost: its machines (budgeted), plus its premises: a lease's first month, a building bought, or a lot (its land
     // value) and its first buildings, ordered from the builder (paid now).
-    const sp1 = t1.space, cm1 = t1.base - Math.round(t1.base * capShare(REP));
+    const sp1 = t1.space, cm1 = t1.base - t1.baseB;
     out.startupSpace1 = sp1.kind;
     out.startupPaysBuilders = t1.cost > 0 && t1.loan === 0 && t1.cost === cm1 + sp1.up + sp1.cb + sp1.wc && f1.mBud === cm1 && f1.cash === cm1 + sp1.wc && hasSpace(f1) && (sp1.kind !== "land" || (f1.onB > 0 && b1.cash - bc0 >= sp1.cb))
       && w0 - rich.cash - rich.dep === t1.cost && f1.cost === t1.cost && f1.loan == null && S.bl.length === nbl0 && ok();
-    out.startupCostScales = startupTerms(rich, H, avgWage, essDay).base > 5 * t1.base;   // a clinic costs far more than a repair shop (premises aside)
+    // ("Startup costs" scales the equipment a founder buys: since the eighth round its size is the founder's own plan, the
+    // mix of buildings and machines that makes its expected sales cheapest (entryView), not weeks of the average wage.)
+    { const x0 = params.startCostX, v1 = entryView(REP); params.startCostX = 2 * x0; const v2 = entryView(REP); params.startCostX = x0;
+      out.startupCostScales = !!v1 && !!v2 && t1.base === v1.cost && v1.cost > 0 && Math.abs(v2.cost / v1.cost - 2) < 1e-6 && v2.kit[0] === 2 * v1.kit[0] && v2.kit[1] === 2 * v1.kit[1]; }
     // 2. A founder with no savings (their money handed to the richest, so none is lost) gets a loan, priced for them. A
     //    founder borrows only for a business expected to pay its way at the rate offered (see financeTerms): where the
     //    industry's sales today wouldn't, the fixture says shoppers want ten times what its businesses make (as in (E)).
@@ -162,14 +165,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // best-paying job at once, so pay in the biggest industry can sit well below the average, and the bank would refuse.)
     let g2 = g2s[0] ?? 0, t2 = null;
     for (const g of g2s.length ? g2s : [0]) {
-      const keep = 30 * essDay + housingCost(poor) + Math.round(0.15 * IND[g].capWk * avgWage * params.startCostX);   // enough for the 10% down payment, not the rest
+      const keep = 30 * essDay + housingCost(poor) + Math.round(0.15 * (entryView(g)?.cost ?? 0));   // enough for the 10% down payment, not the rest
       if (poor.cash + poor.dep > keep) { const x = Math.min(poor.dep, poor.cash + poor.dep - keep); moveDep(poor, rich, x); const y = Math.max(0, poor.cash - (keep - poor.dep)); poor.cash -= y; rich.cash += y; }
       else { const x = keep + 100 - poor.cash - poor.dep; moveDep(rich, poor, x); }   // too little for the down payment: top up from the richest
-      g2 = g; t2 = startupTerms(poor, g, avgWage, essDay); if (t2.ok) break;
+      g2 = g; t2 = startupTerms(poor, g, avgWage, essDay); if (t2 && t2.ok) break;
       for (const x of openFirms(g)) x.qd = 10 * Math.max(x.made, x.qd); BP_CACHE = null;
-      t2 = startupTerms(poor, g, avgWage, essDay); if (t2.ok) break;
+      t2 = startupTerms(poor, g, avgWage, essDay); if (t2 && t2.ok) break;
       for (let i = 0; i < 6; i++) { const v = entryView(g); if (!v || !isFinite(v.pLim)) break; for (const x of openFirms(g)) x.price = 1.5 * v.pLim; BP_CACHE = null; }   // and priced 50% over its entry price (as in (4) below)
-      t2 = startupTerms(poor, g, avgWage, essDay); if (t2.ok) break;
+      t2 = startupTerms(poor, g, avgWage, essDay); if (t2 && t2.ok) break;
     }
     const vault0 = vaultTotal(), fromDep = Math.max(0, t2.own - poor.cash), emp = poor.job >= 0 && S.firms[poor.job].g !== BANK ? S.firms[poor.job] : null, ed0 = emp ? emp.dep : 0;   // leaving their job, their employer pays them from its till, then its savings
     const f2 = t2.ok ? foundBusiness(poor, g2, t2) : null, l2 = f2 && f2.loan != null ? S.bl[f2.loan] : null;
@@ -235,13 +238,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const open1 = g => openFirms(g).length >= 1;
     const founder = S.cit.filter(c => c !== rich && owes(c) === 0 && !(c.bkUntil > S.day) && bizLoanOf(c) === 0 && c.job >= 0 && S.firms[c.job].founder !== c.id)[0];
     const g = [7, 4, 0, 6].find(open1) ?? 0;
-    const keep = 30 * essDay + housingCost(founder) + Math.round(0.15 * IND[g].capWk * avgWage * params.startCostX);
+    const keep = 30 * essDay + housingCost(founder) + Math.round(0.15 * (entryView(g)?.cost ?? 0));
     if (founder.cash + founder.dep > keep) { const x = Math.min(founder.dep, founder.cash + founder.dep - keep); moveDep(founder, rich, x); const y = Math.max(0, founder.cash - (keep - founder.dep)); founder.cash -= y; rich.cash += y; }
     else { const x = keep + 100 - founder.cash - founder.dep; moveDep(rich, founder, x); }
     let t = startupTerms(founder, g, avgWage, essDay);
-    if (!t.ok) { for (const x of openFirms(g)) x.qd = 10 * Math.max(x.made, x.qd); BP_CACHE = null; t = startupTerms(founder, g, avgWage, essDay); }   // a business expected to pay its way (as in the startup test)
-    if (!t.ok) { for (let i = 0; i < 6; i++) { const v = entryView(g); if (!v || !isFinite(v.pLim)) break; for (const x of openFirms(g)) x.price = 1.5 * v.pLim; BP_CACHE = null; } t = startupTerms(founder, g, avgWage, essDay); }
-    const f = t.ok ? foundBusiness(founder, g, t) : null, l = f && f.loan != null ? S.bl[f.loan] : null;
+    if (!t || !t.ok) { for (const x of openFirms(g)) x.qd = 10 * Math.max(x.made, x.qd); BP_CACHE = null; t = startupTerms(founder, g, avgWage, essDay); }   // a business expected to pay its way (as in the startup test)
+    if (!t || !t.ok) { for (let i = 0; i < 6; i++) { const v = entryView(g); if (!v || !isFinite(v.pLim)) break; for (const x of openFirms(g)) x.price = 1.5 * v.pLim; BP_CACHE = null; } t = startupTerms(founder, g, avgWage, essDay); }
+    const f = t && t.ok ? foundBusiness(founder, g, t) : null, l = f && f.loan != null ? S.bl[f.loan] : null;
     let handed = false, sold = false, okAll = !!l;
     if (l) {
       { const x = Math.min(rich.dep, 120 * essDay); moveDep(rich, founder, x); }   // a cushion, so they don't sell shares of it to cover living costs
@@ -1068,7 +1071,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // is the normal one: since the fifth round a startup's cost is the capital it buys, so making it cost twice anyone's
     // wealth made a giant plant whose output nobody could buy, and no entry price existed to weigh a threat against.)
     const cx0 = params.startCostX, holder = S.live.find(c => c.retired && !c.dead) || S.live.find(c => isMinor(c));
-    const drain = () => { const cap = Math.floor((1 - capShare(gR)) * IND[gR].capWk * avgWageNow() * params.startCostX / 2);
+    const drain = () => { const v = entryView(gR), cap = v ? Math.floor((v.cost - v.cb) / 2) : 0;   // (half its machines: the founders' kit, entryView)
       for (const c of founderPool(Infinity)) { if (c === holder) continue;
         const x = Math.max(0, c.cash - cap); c.cash -= x; holder.cash += x;
         const y = Math.max(0, Math.min(c.dep, c.dep + c.cash - cap)); if (y > 0) moveDep(c, holder, y); } };
@@ -1101,7 +1104,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let n0; const f = openFirms(gR).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(gR).filter(x => x !== f);
     makeRoom(f); rivals.splice(0, rivals.length, ...openFirms(gR).filter(x => x !== f)); n0 = openFirms(gR).length;
     S.su = null;                                                         // fixture: easy entry includes confident founders (no record of startups disappointing yet)
-    const topUp = () => { const fo = founderPool()[0], essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), need = Math.round(2 * IND[gR].capWk * avgWageNow() * params.startCostX + 60 * essDay + housingCost(fo));   // kept topped up each day (they spend spare cash)
+    const topUp = () => { const fo = founderPool()[0], essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), need = Math.round(2 * (entryView(gR)?.cost ?? 0) + 60 * essDay + housingCost(fo));   // kept topped up each day (they spend spare cash)
       for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (fo.cash >= need) break; const y = Math.min(need - fo.cash, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; } };
     believe(f); startAtEntry(f);
     let ok = true, limits = 0, over = 0, funded = 0; const m0 = money(), log = [];
@@ -1203,7 +1206,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const safe = rateOf(base), poorer = rateOf({ ...base, Y: base.Y / 3 }), noSav = rateOf({ ...base, buf: 0 }), bankrupt = rateOf({ ...base, hist }),
       lowDown = rateOf({ ...base, amt: Math.round(0.95 * V), lgd: Math.max(0, (0.95 * V - FORE_REC * V) / (0.95 * V) * bizLGD()) });
     // a founder: the same startup loan, with the business expected to earn a lot, or nothing beyond their pay
-    const g = 0, cost = Math.round(IND[g].capWk * avgWageNow()), em = 4 * annuity(cost, 10, 84);   // (a seven-year loan's payment)
+    const g = 0, cost = entryView(g)?.cost ?? 0, em = 4 * annuity(cost, 10, 84);   // (a seven-year loan's payment)
     const bizRich = rateOf(bizQ(c, cost, RESALE * cost, g, em, 10 * em, 0, 84)), bizBare = rateOf(bizQ(c, cost, RESALE * cost, g, em, 0, 0, 84));
     out.loanRisk = { safe, poorer, noSavings: noSav, bankrupt, down5: lowDown, founderProfitable: bizRich, founderPayOnly: bizBare, bankRate: b.rate };
     out.loanRateRisesWithRisk = isFinite(safe) && safe >= b.rate - 1e-9 && poorer > safe && noSav > safe && bankrupt > safe && lowDown > safe && bizBare > bizRich && isFinite(bizRich);
@@ -1246,11 +1249,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   sec(["monopolyEntry","monopolyDrawsFundedEntrant","monopolyEntryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 60; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const g = STARTABLE.filter(x => IND[x].shop !== false && openFirms(x).length && openFirms(x).every(f => f.made > 0)).sort((a, b) => openFirms(a).length - openFirms(b).length || a - b)[0];
-    const C0 = () => { const b = Math.round(IND[g].capWk * avgWageNow() * params.startCostX), o = spaceOptions(g, b)[0]; return o ? o.cost : b; };   // its cost with its premises (a lot, or a lease's first month)
+    const C0 = () => { const v0 = entryView(g), b = v0 ? v0.cost : 0, o = spaceOptions(g, b, 0, v0 ? v0.cb : 0)[0]; return o ? o.cost : b; };   // its cost with its premises (a lot, or a lease's first month)
     if (openFirms(g).some(f => S.day - f.founded < 60) || !bankList().some(b => canLend(b, Math.round(0.75 * C0()), bookMap()))) throw new Error("fixture: no room, a newcomer too recent, or no bank can lend");
     const crewOf = x => S.cit.filter(c => c.job === x.id), mono = openFirms(g).filter(x => x.made > 0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(g).filter(x => x !== mono);
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), spare = c => cashAvail(c) - 30 * essDay - housingCost(c);
     for (const c of S.cit) { c.lowDays = 0; c.goal = null; }       // (nobody saving toward a target: whoever has reached one would ask first, and they'd ask only every GOAL_ASK days)
+    // (Eighth round: the newcomer's equipment is sized on the price it would sell at, so its cost is read once the incumbent
+    // is priced over the entry price: read before, at a price below a newcomer's own cost, it was only its premises.)
+    const mono0 = openFirms(g).filter(x => x.made > 0).sort((a, b) => S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length || a.id - b.id)[0];
+    for (let i = 0; i < 6; i++) { BP_CACHE = null; EV_CACHE = null; const v0 = entryView(g); if (!v0 || !isFinite(v0.pLim)) break; mono0.price = 1.5 * v0.pLim; for (const r of openFirms(g)) if (r !== mono0) r.price = 100 * mono0.price; }
     const fo = founderPool()[0], cost = C0(), m0 = money();
     let k = Math.round(cost / 2) - spare(fo);
     if (k < 0) { const y = Math.min(-k, fo.cash); fo.cash -= y; S.live.filter(c => c !== fo).sort((a, b) => a.cash - b.cash || a.id - b.id)[0].cash += y; }
@@ -1277,11 +1284,15 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   sec(["loneMarkup","loneMarkupDrawsEntry","deepCutUncapped","loneMarkupMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 60; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const g = STARTABLE.filter(x => IND[x].shop !== false && openFirms(x).length && openFirms(x).every(f => f.made > 0)).sort((a, b) => openFirms(a).length - openFirms(b).length || a - b)[0];
-    const C0 = () => { const b = Math.round(IND[g].capWk * avgWageNow() * params.startCostX), o = spaceOptions(g, b)[0]; return o ? o.cost : b; };   // its cost with its premises (a lot, or a lease's first month)
+    const C0 = () => { const v0 = entryView(g), b = v0 ? v0.cost : 0, o = spaceOptions(g, b, 0, v0 ? v0.cb : 0)[0]; return o ? o.cost : b; };   // its cost with its premises (a lot, or a lease's first month)
     if (openFirms(g).some(f => S.day - f.founded < 60) || !bankList().some(b => canLend(b, Math.round(0.75 * C0()), bookMap()))) throw new Error("fixture: no room, a newcomer too recent, or no bank can lend");
     const crewOf = x => S.cit.filter(c => c.job === x.id), mono = openFirms(g).filter(x => x.made > 0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(g).filter(x => x !== mono);
     const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), spare = c => cashAvail(c) - 30 * essDay - housingCost(c);
     for (const c of S.cit) { c.lowDays = 0; c.goal = null; }       // (nobody saving toward a target: whoever has reached one would ask first, and they'd ask only every GOAL_ASK days)
+    // (Eighth round: the newcomer's equipment is sized on the price it would sell at, so its cost is read once the incumbent
+    // is priced over the entry price: read before, at a price below a newcomer's own cost, it was only its premises.)
+    const mono0 = openFirms(g).filter(x => x.made > 0).sort((a, b) => S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length || a.id - b.id)[0];
+    for (let i = 0; i < 6; i++) { BP_CACHE = null; EV_CACHE = null; const v0 = entryView(g); if (!v0 || !isFinite(v0.pLim)) break; mono0.price = 1.5 * v0.pLim; for (const r of openFirms(g)) if (r !== mono0) r.price = 100 * mono0.price; }
     const fo = founderPool()[0], cost = C0(), m0 = money();
     let k = Math.round(cost / 2) - spare(fo);
     if (k < 0) { const y = Math.min(-k, fo.cash); fo.cash -= y; S.live.filter(c => c !== fo).sort((a, b) => a.cash - b.cash || a.id - b.id)[0].cash += y; }

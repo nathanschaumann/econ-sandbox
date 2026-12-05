@@ -1319,3 +1319,57 @@ self-checks at 1280×800. No multi-town long runs (Nathan runs those).
   Targeted run at 1280×800 on the kept code: fail barrierStartupsOffAbove15x, barrierUnfundedAbove15x, stockSoldDownByPrice,
   askFallsUntilDeal; pass rivalStopsRaise, rateNotCutWhenLosing, stockPriceRecovers, rentFallsUntilLet, rateRaisedWhenShort,
   rateFillsCrew, highProfitDrawsEntry (round 6's code with the same list: fail rateNotCutWhenLosing, stockPriceRecovers).
+
+## Eighth round (2026-12-04): pay bargains, startup sizing, startups' payrolls, the rent floor, home values
+Measured with Node traces (seeds 1, 5 and 7; one town at a time, at most 10 years) and targeted self-checks at 1280×800.
+- **Pay is bargained over what one more worker adds, against pay elsewhere (kept).** `rateChoice` used the average
+  worker's output value (`outVal`) as the worker's worth and, with no rival hiring in its trade, the trade's average rate
+  (its own) as the worker's other option. A lone farm short of hands (barrierStartupsOffAbove15x) moved halfway to the
+  average value every short week, so its pay followed its price up: price ×6.9 in 140 days, marginal cost ×5.9, chosen
+  price only 1.14× cost (round 6's code did the same and passed by timing alone: 1.8×). Now the worth is labour's share
+  of it (`labShare`: on Cobb-Douglas one more worker adds 1 − aB − aM of the average; builders and banks already value
+  the next worker) and the other option is the rate other businesses pay (`avgHr(g, skip)`). The same farm: pay ×2.4,
+  chosen price 2.65× cost. Fixtures following the rule: rateCutOnPlenty / rateRaisedWhenShort measure against
+  labShare × outVal; rateNotCutWhenLosing compares pay per unit of productivity (output falls with age past 50, so pay
+  can too) and allows a raise when one of its workers left that day (a job-market reason); the rival farm in
+  rivalStopsRaise gets a free lot (it had no premises and closed after 30 days; no one in town could afford a lot) and
+  its payroll from the richest's savings (pocket cash alone gave it nothing).
+- **askFallsUntilDeal** failed on round 7's code with 3 sales above their first ask (two bidders: the top one pays the
+  runner-up's most). It passes on this code (path change only); the check still forbids bidding wars over the first ask.
+- **Founders size their equipment like any business (kept).** `entryView` plans the newcomer's buildings and machines for
+  its share of what the town buys at its own price, at the mix that makes that output cheapest (its unit cost `lrE`, money at
+  the founder's loan rate, new buildings at the builders' wait), with one full-time worker at least (then only the
+  equipment that, with the founder alone, makes its sales); none if its price doesn't cover `lrE`. "Startup costs" scales
+  the equipment it buys (0: none, as before). The entry price is found with the kit re-sized at each candidate price
+  (premises as found today). Its price is its Cournot price on its own cost, at most a cent under the cheapest (it used
+  the incumbents' cost). `startupTerms` uses the plan (`v.cost`, `v.cb`); answers are cached while nothing they depend on
+  changes (`EV_CACHE`). Seed 7, day 60: farm `lrE` $29.1 vs the cheapest $26.49, so no farm startup pays (was a fixed
+  16 weeks' wage); textiles $62k, restaurant $17k, repair $49k.
+- **Startups' missed payrolls (kept: two causes fixed, one open).** Seed 1, a utility startup with $96k-160k in savings
+  missed every payroll from day 6: its machine budget ($72k) was held ahead of wages, and on paydays its bank's vault fell
+  to $64k, so nothing was left for pay; then it couldn't hire (a business short on payroll doesn't). Wages now come before
+  the machine budget (what they take is cut from it). Hiring counts what a worker adds with the capital it really has
+  (`capMult(f, u, false)`: the minimum-output floor is no reason to hire someone with no machine). Still open: a farm
+  startup (seed 1, day 694) grew to 28 workers, raised its rate to fill its crew (cost $194 → $380 a unit), the incumbent
+  cut to $290, it sold nothing and closed after 230 days. Seed 1, 3 years: 14 startups, 7 closed, all after a missed payroll.
+- **Landlords' lowest rent is a cent (kept).** Letting costs a landlord nothing that an empty home doesn't (wear, repairs
+  and loan payments are the same; a tenant who can't pay owes it as debt), so the old floor (1.5 repair visits a month) is
+  gone; how fast an ask falls is the landlord's own cut plan. tasteCloserToWork, which failed when round 7 tried this,
+  passes on this code (not traced: its fixture's commute cost scales with the chosen worker's pay).
+- **Home values (partly).** Sellers measure asks against the larger of the comparables' value and the home's rent value
+  (`rentValue`: a year's rent less upkeep at the town's required yield; banks still appraise from comparables). Investors
+  bid up to the rent's worth at their own alternative yield (shares or savings + premium), not a fixed 7%. Landlords
+  cashing out now keep the home when keeping it is worth more than the listing (they sold at 3-10% of rent value once
+  their ask fell). Seed 5 still drops: th0 2.38 → −0.58 in year 1.5 (was −1.13), with most arm's-length sales 0-6 days
+  after listing at 10-15% of the reference: the sellers' record (`S.hz.S`) shows buyers only at low asks, because buyers
+  have little cash and mortgages cost 25-30%. Open: the buyers' side has no way to pay more.
+- **barrierUnfundedAbove15x passes.** Its drain now uses the founder's kit; Node trace: no newcomer, every threat 0.
+  Since founders size their own kit, a farm costs nothing to found below its cost and a lot above it.
+- Not done: the minimum-output rule (task 7).
+- Self-test, targeted at 1280×800: pass barrierStartupsOffAbove15x, askFallsUntilDeal, rivalStopsRaise,
+  rateNotCutWhenLosing, rateCutOnPlenty, rateRaisedWhenShort, barrierUnfundedAbove15x, barrierFullAbove15x,
+  highProfitDrawsEntry, tasteCloserToWork, rentFallsUntilLet, askStartsHigh, postedPayIsPaid. Fail (fixtures written for
+  the fixed startup cost, open): startupPaysBuilders, startupCostScales (rewritten: "Startup costs" doubles the kit),
+  handoffKeepsBusiness and saleMovesOwnershipPaysLoan (their startup), easyEntryLimitPrices, monopolyDrawsFundedEntrant
+  and loneMarkupDrawsEntry (a farm sized for its share at 1.5× the entry price costs $465k; the founder holds $170k and
+  no bank lends the rest), rateFillsCrew (a fixture throw gathering a builder's loan money).

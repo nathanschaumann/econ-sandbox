@@ -3064,7 +3064,12 @@ function homeSeller(h) {
 // that fed sellers' low asks back into the value, so it was a year of the rent yardstick at the opening price-to-rent ratio;
 // with asks falling from high until a buyer's own most is reached, the price is set by what buyers would pay, and the wage
 // yardstick drifted 20× away from what homes fetch, so asks measured against it fell outside the record.)
-const saleRef = h => Math.max(1, houseValue(h));
+// Since the eighth round also the home's rent value: what its rent, less a year's upkeep, is worth to a buyer whose money
+// earns the town's required yield elsewhere (reqYield). A trickle of cash sales can drag the comparables far below what
+// homes earn (seed 5: one sale at 0.5% of its predicted price, while 47-64 homes sat listed), but no buyer who could let it
+// out values it below that, so a seller doesn't measure its ask against less. (Banks still appraise from the comparables.)
+const rentValue = h => Math.max(0, 12 * (rentRef(h) - cents(indPrice(REP)) * DECAY * 30 / REPAIR_PTS)) / reqYield();
+const saleRef = h => Math.max(1, houseValue(h), rentValue(h));
 function saleStart(h) {                                                // (see rentStart)
   const s = homeSeller(h), R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, s.c) : 0;
   return Math.max(1, Math.round(R * Math.exp(startZ(S.hz.S, z0 => cutPlan(S.hz.S, z0, 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, dv).w))));
@@ -3222,7 +3227,7 @@ function housingDay(essDay) {
       if ((S.day - h.sale.since) % 7 === 0) {
         const a = homeCut(h);
         if (a.s.pressed) h.sale.pressed = true;                          // an owner selling under pressure: the sale won't be a comparable
-        if (!a.s.forced && !a.s.pressed && h.sale.why !== "cash" && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it
+        if (!a.s.forced && !a.s.pressed && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it (a landlord cashing out too, eighth round: it listed because the comparables valued the home above what its rent earns, and sold it at 3-10% of its rent value once its ask fell)
         else h.sale.k = a.k;
       }
       if (h.sale) h.sale.ask = Math.max(1, Math.round(h.sale.ask * Math.exp(-h.sale.k)));
@@ -3293,9 +3298,12 @@ function housingDay(essDay) {
       // pay them (last year's dividends on what they're worth): they'd sell some to pay for it (see below).
       const sv = stocksOf(c), divs = c.hold.reduce((a, x) => a + divYear(S.firms[x.f]) * x.shares, 0), shareYield = sv > 0 ? divs / sv : 0;
       const liquidFor = h => avail + (rentRef(h) * 12 / Math.max(1, h.sale.ask) > shareYield ? Math.floor(sv * HOME_DISC) : 0);
-      let h = null; for (const x of listings) if (x.sale.ask <= liquidFor(x) - 60 * essDay && rentRef(x) * 12 / x.sale.ask >= INVEST_YIELD && (!h || rentRef(x) / x.sale.ask > rentRef(h) / h.sale.ask)) h = x;   // the best-earning one
+      // (Eighth round: what their own money earns elsewhere, their shares or their savings plus the risk premium, rather than a
+      // fixed 7%; the rent counted net of upkeep. Each bids up to what the rent is worth to them at that yield.)
+      const yI = Math.max(shareYield, S.firms[c.bk].sav / 100 + REQ_PREMIUM), netRent = x => Math.max(0, rentRef(x) - upkeep) * 12;
+      let h = null; for (const x of listings) if (x.sale.ask <= liquidFor(x) - 60 * essDay && netRent(x) / x.sale.ask >= yI && (!h || netRent(x) / x.sale.ask > netRent(h) / h.sale.ask)) h = x;   // the best-earning one
       const liquid = h ? liquidFor(h) : 0;
-      if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: false, max: Math.max(h.sale.ask, Math.floor(Math.min(liquid - 60 * essDay, S.mkt.rent * rentF(h) * 12 / INVEST_YIELD))) }); }
+      if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: false, max: Math.max(h.sale.ask, Math.floor(Math.min(liquid - 60 * essDay, netRent(h) / yI))) }); }
     }
   }
   for (const [hid, bs] of bids) {
