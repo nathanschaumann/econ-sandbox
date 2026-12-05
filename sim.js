@@ -5,7 +5,7 @@
 const IND = [
   { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2, capWk: 16, rd: 1, aB: 0.1, aM: 0.2 },
   { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40, rd: 0.75, aB: 0.15, aM: 0.15 },
-  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0.02, aM: 0.06 },
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.001 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0, aM: 0.06 },   // aB 0 (seventh round): builders and repairers work on their customers' lots, not in a building of their own
   { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30, rd: 0.3, aB: 0.08, aM: 0.12 },
   { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8, rd: 0.8, aB: 0.08, aM: 0.17 },
   { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7, aB: 0.05, aM: 0.25 },
@@ -13,7 +13,7 @@ const IND = [
   { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4, capWk: 24, rd: 1, aB: 0.1, aM: 0.2 },
   { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8, capWk: 20, rd: 0.3, aB: 0.09, aM: 0.03 },
   { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8, capWk: 6, rd: 0.7, aB: 0.1, aM: 0.05 },
-  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4, aB: 0.02, aM: 0.08 },
+  { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4, aB: 0, aM: 0.08 },
   { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 20, rd: 0, aB: 0, aM: 0 },   // capWk: a new bank's equity
 ];
 const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000;
@@ -843,6 +843,13 @@ function priceWeek(f, staff) {
   //    (2026-12-04, sixth round: counting every dearer rival's customers, startups hired 20-30 at once and missed payroll
   //    when the established seller cut its price).
   const q1 = qAt(pc);
+  //    Output it plans its capital on (f.yK, see capWant): what it would sell at the price it would charge with its inputs
+  //    at their cheapest mix (its long-run cost, unitCostLR, at the owners' required yield): its markup on that cost at its
+  //    elasticity, never above today's choice; no more than the whole town buys at that price; nothing if that price
+  //    doesn't cover that cost (no amount of capital pays then).
+  const lr = unitCostLR(f, reqYield(), buildWait());
+  const pLR = el > PX_ELASTIC ? Math.min(pc, lr / 100 * el / (el - 1)) : pc;
+  f.yK = isFinite(lr) && pLR * 100 > lr ? Math.max(0, Math.min(goods ? qAt(pLR) : busy(qAt(pLR)), ev && ev.D ? ev.D(pLR) : Infinity)) : 0;   // (its sales rate: not the stock it would make up)
   f.yT = cut && p * 100 > mc ? target(q1 + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0)) : target(q1);
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
@@ -2010,7 +2017,8 @@ function bizLoanDay() {
    seen yet (ordering the whole gap at once was tried: it drained tills and banks, 78% unemployment on a worst day in
    4 seeds × 5 years), paid from the profit of that
    payday (retained earnings); the part that would still pay at the loan rate and the cash didn't cover, it borrows as a
-   company loan (S.cl, see coLoan) if the bank lends (not in its first year: no record to lend on).
+   company loan (S.cl, see coLoan) if the bank lends (from its first year too since the seventh round: the machines and
+   buildings back the loan, and with no record of its own the bank prices it on its industry's).
    Buying: buildings are built to order: the builder is paid now (f.pre, earned as it builds), builds orders before
    homes and hires a bigger crew for them (housingDay); the longer their order book (buildWait), the less new buildings
    are worth to a buyer (waitPrice). Machines are bought like any good: the money is set aside
@@ -2034,7 +2042,7 @@ const capShare = g => { const a = IND[g]; return a.aB + a.aM > 0 ? a.aB / (a.aB 
 function capMult(f, units) {
   const a = IND[f.g], r = S.kref[f.g];
   if (!(units > 0) || !(a.aB + a.aM > 0)) return 1;
-  const x = (k, ref) => ref > 0 ? Math.min(K_CAP, Math.max(K_FLOOR, k / (units * ref))) : 1;   // (K_FLOOR/K_CAP: kept for now, see DECISIONS "Third round")
+  const x = (k, ref) => ref > 0 ? Math.min(K_CAP, Math.max(K_FLOOR, k / (units * ref))) : 1;   // (K_FLOOR/K_CAP: still needed, see DECISIONS "Seventh round")
   return Math.pow(x(f.kb, r.b), a.aB) * Math.pow(x(f.km, r.m), a.aM);
 }
 // Buildings: the buyer has already paid amt cents; the builder books the sale (prepaid, f.pre) and owes the units.
@@ -2129,10 +2137,31 @@ function seedCapital() {
   }
 }
 // Cents it would take to bring each stock (buildings, machines) up to what pays at interest rate r (a fraction a year).
+// Its cost of a unit of output (cents) with every input at the mix that makes it cheapest (2026-12-04, seventh round): output
+// is Cobb-Douglas in labour units U, buildings and machines (capMult), Y = A·U^aL·kb^aB·km^aM; a labour unit costs its
+// rate a day, a unit of buildings or machines its interest r (a fraction a year) plus wear a day, at today's price (new
+// buildings: what the builders' order book makes them cost, waitPrice). At the cheapest mix each input's share of the
+// cost is its exponent, and a unit costs (1/A)·Π(input's cost a day ÷ its exponent)^exponent. Infinity: can't be costed.
+function unitCostLR(f, r, wait = 0) {
+  const a = IND[f.g], R = S.kref[f.g], aL = 1 - a.aB - a.aM, wL = (f.hr || avgHr(f.g) || 0) * HOURS_DAY * seasoned(f.g);
+  const A = a.per * f.tech * (1 - f.rs) / ((a.aB > 0 ? Math.pow(R.b, a.aB) : 1) * (a.aM > 0 ? Math.pow(R.m, a.aM) : 1));
+  if (!(A > 0) || !(wL > 0) || !(aL > 0)) return Infinity;
+  const cb = (r + DEP_B) * waitPrice(S.mkt.bld, r, wait) / 365, cm = (r + DEP_M) * (S.pmY || kPrices().m) / 365;
+  return Math.pow(wL / aL, aL) * (a.aB > 0 ? Math.pow(cb / a.aB, a.aB) : 1) * (a.aM > 0 ? Math.pow(cm / a.aM, a.aM) : 1) / A;
+}
+// Cents it would take to bring each stock (buildings, machines) up to what pays at interest rate r (a fraction a year).
+// A business sizes its capital for the output it plans to sell (f.yK, units a day, see priceWeek: what its own demand
+// estimate says it would sell at the price it would charge with its capital right) at the mix of inputs that makes that
+// output cheapest: then one more machine or unit of building saves exactly what it costs in wages, interest and wear (the
+// marginal return equals the cost), and each input's spending is its exponent's share of the total cost (seventh round;
+// it used to size capital on its past sales, so a business with little capital, whose cost and price were high and sales
+// low, never bought more). Builders: the work they plan over the next BUILD_T days (buildPlans), a day.
 function capWant(f, r, rev, wait = 0) {   // wait: days before new buildings would arrive (they're paid now)
   const a = IND[f.g], pb = S.mkt.bld, pm = S.pmY, pw = waitPrice(pb, r, wait);
-  return [a.aB > 0 ? Math.max(0, a.aB * rev / ((r + DEP_B) * pw) - f.kb - f.onB) * pb : 0,
-          a.aM > 0 ? Math.max(0, (a.aM * rev / ((r + DEP_M) * pm) - f.km) * pm - f.mBud) : 0];
+  const base = f.yK != null ? 365 * f.yK * unitCostLR(f, r, wait) : rev;   // a year's spending it plans its inputs on (cents)
+  if (!(base > 0) || !isFinite(base)) return [0, 0];
+  return [a.aB > 0 ? Math.max(0, a.aB * base / ((r + DEP_B) * pw) - f.kb - f.onB) * pb : 0,
+          a.aM > 0 ? Math.max(0, (a.aM * base / ((r + DEP_M) * pm) - f.km) * pm - f.mBud) : 0];
 }
 // Payday investing (see above). cashMax: the most it may take from its cash (the profit left after wages). Returns cents taken from cash.
 function invest(f, cashMax) {
@@ -2141,7 +2170,7 @@ function invest(f, cashMax) {
   // Sales a year it plans its capital on: its half-year average, or what the units wanted of it (sold and turned away)
   // would bring at its price, if more: a business that can't make what's wanted (no machines or building) plans on that.
   const rev = f.revY * 365;
-  if (!(rev > 0)) return 0;
+  if (!(rev > 0) && !(f.yK > 0)) return 0;
   const bw = buildWait();                                               // builders' order book: the longer the wait, the less building pays
   const wc = capWant(f, reqYield(), rev, bw);
   let land = 0;                                                        // somewhere to build (see bizRoom)
@@ -2159,8 +2188,8 @@ function invest(f, cashMax) {
    A business borrows for capital in its own name (S.cl), whoever owns it: no founder guarantees it, unlike the startup
    loan (S.bl), which stays the founder's. Priced per loan like any other (coQ, offerFrom: its monthly sales carry the
    payments, its spare cash is its cushion, a missed payment on another of its loans is a bad record, and the capital it
-   buys backs it), over the term its owners' money makes cheapest (BL_TERMS), amortizing; the bank lends only to a business at least a year old (no record to judge
-   it on before that). Payments come out of its cash on the first payday on or
+   buys backs it), over the term its owners' money makes cheapest (BL_TERMS), amortizing; a business with no record of its own (under three
+   paydays) is judged on its industry's swings. Payments come out of its cash on the first payday on or
    after each due date, before wages and dividends. Three missed payments, or closing while it owes, is a default: the bank
    takes its cash and its capital sold secondhand (see sellCapital), and writes off the rest (the owners lose their
    shares' value, not their own money). Defaults go into the same per-industry record as startup loans, so they raise
@@ -2179,7 +2208,6 @@ function coTerm(f, amt, accept) {
   return pickTerm(n => coQ(f, amt, n, RESALE * amt), accept, reqYield(), (o, n) => defaultCost(buf, flow + amt * o.r / 1200, sw, lose, o.pay, n));
 }
 function coLoan(f, amt, split, rate, rev) {
-  if (S.day - f.founded < 365) return null;
   const wantAt = r => { const w = capWant(f, r / 100, rev, buildWait()); return (w[0] + w[1]) * kAdj(); };
   const tm = coTerm(f, amt, o => wantAt(o.r) >= amt);   // the term it picks (see coTerm)
   const o = bestOffer(tm.q, bookMap(), null, 0, o => wantAt(o.r) >= amt); if (!o) return null;   // the lowest offer from a bank with the money, at a rate at which it still wants that much capital
@@ -2781,7 +2809,7 @@ function buildPlans() {
     // more worker's output is worth: how far its pay may go, see "Hourly rates"). No work planned: its crew cost.
     f.crewEdge = x > 0 && cu < Infinity ? [n ? valOf(n - 1) / (cu * x) : null, valOf(n) / (cu * x)] : null;   // the last worker's work ÷ its crew cost (> 1), the next one's (≤ 1)
     f.specNeed = cu < Infinity ? Math.ceil(cu * Math.max(0, specU - Math.max(0, f.stock - owedU))) : 0;   // crew money for its homes for sale not yet built (kept back from payouts, see keepCash)
-    f.crew = n; f.specK = k; f.specV = specV; f.planU = tot; f.av = tot > 0 ? totV / tot : cu; f.mv = mv ?? cu;
+    f.crew = n; f.specK = k; f.specV = specV; f.planU = tot; f.yK = tot / BUILD_T; f.av = tot > 0 ? totV / tot : cu; f.mv = mv ?? cu;
     f.ordFrac = specU > 0 && ordU > 0 ? ordU / (ordU + specU) : 1;
     f.workPays = n > 0; f.short = n > staff.length ? 1 : 0; f.slow = staff.length > Math.max(1, n);
     f.price = S.mkt.price / 100;                                       // (shown as its price: a new home's value)
