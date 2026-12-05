@@ -44,7 +44,10 @@ choices; those are settled unless he reopens them.
   unemployment and a ~50-hire spell record: seed 1 fell into a spiral (fear → less spending → more unemployed, 344
   days over 20%); a ~3-year memory fixed it in quick.sh.
 - **Essentials first.** Round 1: everyone buys groceries, power and a doctor while wanted, from cash then savings,
-  whatever the budget (people with money used to go hungry). Round 2: everything else within the budget.
+  whatever the budget (people with money used to go hungry). Round 2: everything else within the budget. Twelfth round:
+  "whatever the budget" holds only at the going price (the cheapest seller making the good or holding stock); buying from a
+  dearer seller while that one is sold out for the day is a choice within the budget, like an extra (repairs excepted:
+  they are judged by what they add to the home).
 - **Demand grows with technology:** each good's want rate × its industry's tech (not repairs), so cheaper goods are
   bought in larger amounts.
 - **Healthcare** (Nathan asked for realism): ~1 checkup a year plus sickness. **Sickness rises with age** (Nathan
@@ -104,8 +107,12 @@ choices; those are settled unless he reopens them.
   more 1.0× worker's work is worth v an hour at today's price; the rate is the even split (Nash bargain) between v and the
   wanted worker's outside option, never above v. Short-handed most days of the week or losing workers to better offers:
   outside option = the best rate another business hiring in its industry posts (else the industry's or town's rate);
-  raises only. Turning applicants away or offered work for less: the wanted worker is out of work and earns nothing, so
-  v ÷ 2; cuts only. Otherwise holds. Losing money is never a reason to cut pay (that started a spiral: cut pay → lower
+  raises only, and (twelfth round) only while the hire's output still sells at the price the raise brings: a raise r lifts
+  a seller's price by r, so r ≤ (output wanted ÷ (output now + a worker's))^(1/e) on its learned elasticity e; with no
+  unmet demand for a hire's output the hire is worth its marginal revenue, v × (1 − 1/e); demand read as inelastic
+  (e ≤ 1): no raise (it raises its price). Turning applicants away or offered work for less: the wanted worker is out of
+  work, and (twelfth round, was "earns nothing", v ÷ 2) their outside option is what they would take while looking on,
+  their asking share (askShare, a typical spell in) of the going rate: (v + ask × going rate) ÷ 2; cuts only. Otherwise holds. Losing money is never a reason to cut pay (that started a spiral: cut pay → lower
   cost → lower price → bigger loss). First try, each business choosing the rate for the most profit over a year from the
   switching curve (a monopsony): rates stuck at 0.2-0.5 of value while prices rose 10×, unemployment 0.1%, homeless 18,
   real GDP/person yr5 $6.6k (quick.sh). Bargaining with the industry's rate as outside option when slack too: 4 of 4
@@ -1565,3 +1572,69 @@ $4.7k / $13.0k); startups a year 6.4 → 6.35, closed within 3 years 82% → 82%
 homes at year 10 46.5 → 56.5; highest markup 104× → 3,065× (seed 5, utilities, two sellers, during the price-level swing
 above; seed 1's highest 81×, transit, two sellers); highest markup at year end 94.6× → 12.7×. CPI by seed (yr1, yr2, yr5,
 yr10): seed 1 1,954 / 2,459 / 1,696 / 2,115; seed 5 1,583 / 2,137 / 10,338 / 101.
+
+## Twelfth round (2026-12-05): the price level with a fixed stock of money
+Measured with Node traces (seeds 1 and 5, one town, at most 10 years; `scripts/run-seed.js` + `summarize.js`), quick.sh
+once, and targeted self-checks (a Node copy of the sections, then the browser at 1280×800).
+- **What swung the price level (traced).** Round 11's CPI swings were three things, not one:
+  1. *Essentials at any price from savings.* Seed 5, days 1550-2300: a utility at $855 → $7,387 → $45,177 a unit beside a
+     rival at $17 → $8 → $2.70 with five workers. When the cheap one sold out for the day, everyone it turned away bought
+     from the dear one, from savings ("whatever the budget"): households' money $2.1M → $23k, the business held it, spending
+     collapsed, average pay fell to $4.44, and the CPI (output-weighted prices) read 37,000-62,000. That was most of the
+     3,065× markup and the CPI's 575× range.
+  2. *Raises that paid for themselves.* A hire was worth its output at today's price, and a price is a markup on pay, so
+     a hire's worth was the markup × the rate, always above the rate: every short-handed business raised, its price rose
+     with it, and the next raise looked as good (seed 1, days 60-210: 40-100 raises a month at +12-16%; pay ×6, prices ×11).
+  3. *Cuts against nothing.* With applicants to spare a business cut to half a hire's worth (the job-seeker's alternative
+     counted as $0): 10-40 cuts a month to 0.2-0.75 of the rate, each halving its price.
+  Spending plans do scale with pay (`spendPlan` counts future pay), but with pay no longer ratcheting that is a level, not a
+  spiral; the money stock now binds through what people actually hold (households' money never ran dry in either run).
+- **Essentials past the budget only at the going price (kept).** The going price is the cheapest seller of that good that
+  is making it or has stock. A dearer seller is bought from only within the day's budget, like an extra (or the shopper
+  waits for tomorrow's stock); turned-away counts follow the same rule. Repairs are unchanged (judged by their worth).
+- **A raise must still sell the hire's output (kept).** `rateChoice`, short-handed or losing workers, for a business that
+  sells to shoppers: r = new rate ÷ rate ≤ (output wanted ÷ (output now + one worker's))^(1/e) on its learned elasticity;
+  no unmet demand for a hire's output → the hire is worth its marginal revenue, worth × (1 − 1/e); e ≤ 1 → no raise (more
+  output brings in less; it raises its price instead). A business that has made nothing yet keeps the old rule. Builders
+  and banks unchanged. Round 9 dropped "marginal revenue" alone because firms reading inelastic demand never raised
+  (rateRaisedWhenShort): that is now the intended behaviour and the fixture gives its short business elastic demand.
+- **A cut bargains against what a job-seeker would take (kept).** Their outside option is their asking share (`askShare`
+  for someone a typical spell into looking, ~0.9) of the going rate (best rate hiring in the trade, else the trade's or
+  the town's average), not $0: (worth + ask × going rate) ÷ 2. Cuts now average 5-9% instead of 25-80%.
+- Price index and real pay (rate ÷ CPI × 100), seed 1 / seed 5, round 11 → round 12:
+  - CPI yr1 / yr2 / yr5 / yr10: seed 1 1,954 / 2,459 / 1,696 / 2,115 → 691 / 741 / 413 / 1,783; seed 5 1,583 / 2,137 /
+    10,338 / 101 → 615 / 934 / 676 / 1,376. Range after the first half-year: seed 1 ~900-3,300 → 400-1,800; seed 5
+    101-62,600 → 240-1,450.
+  - Real pay after the first half-year: seed 1 1.15-6.5 → 3.3-8.3; seed 5 0.01-9.2 → 3.7-8.9. Hours of work for a week's
+    basket (mean of the run): 4,429 → 98.5.
+  - Still open: the first half-year. Most trades start with one seller and more demand than they can make; they read
+    inelastic demand and raise their price a full step a week (and limit-price), so the CPI goes 100 → 400-700 while pay
+    goes $8 → $11-17: real pay falls to ~3.3 there, then recovers. And a slow upward drift in some stretches (seed 1, years
+    8-10: CPI 500 → 1,800, pay $40 → $73).
+- **Fixtures (all as strict as before):** rateRaisedWhenShort: the short business reads elastic demand (e = −2) with its
+  customers wanting four times its output. rateCutOnPlenty: the cut must be the new bargain for one of the going rates
+  the rule can use. rateFillsCrew: the money it moves was "half the town's spendable money" summed over people, which
+  counts a vault once per depositor; on this path that was more than exists and the fixture threw: now cash plus vaults.
+  postedPayIsPaid: on this path the chosen business (empty before the fixture) sits above a hire's worth and turns
+  applicants away during the day, a reason to cut the daily resets can't remove; its weekly review is held through the
+  payday (`hrDay`), so what is checked is the posting being paid. rivalStopsRaise: the rival paid the farm's own rate,
+  $2.62 an hour against the town's ~$8 on this path, and its founder and crew left on day one; now at least the town's average.
+- Self-test, Node copy of the sections: pass rateRules (4), rateFillsCrew, postedPayIsPaid, loneInelastic (7),
+  startupCostScales, startupGetsLoan, handoffKeepsBusiness, monopolyEntry, loneMarkup, easyEntry, profitEntry, barrierFull,
+  barrierUnfunded, day0CapitalAtTarget, profitLayoffs, undercut, undercutNoFloor, retireeBuysGroceries, sickStaffsDoctors,
+  employedSwitchAnyDay, hourlyCounts. Fail: payrollShortLaysOff (fails on round 11's code too); stockSoldDownByPrice and
+  stockPriceRecovers (pass on round 11's code only because pay and prices tripled in its 200 days: the clothing shop's
+  extra stock went 40 → 10.6 days by day 80, then the town's demand for clothing fell as essentials took more of budgets
+  and stock rose again to ~20 days; with a steady price level the shop doesn't clear in 200 days: open, not loosened).
+- Browser at 1280×800 (one run of those sections plus moneyConserved/day1500, bizSale, startupSpace1): the same three
+  fail, everything else passes, no errors.
+- Not done: builders' costs (their quote still ×2.7 from year 1 to 2; builders keep the old raise rule), founders leaving
+  for pay elsewhere, founders' loan pricing, the minimum-output rule.
+
+### Twelfth round: results (seeds 1 and 5, 10 years each, round 11 → round 12)
+Money bad days 0 → 0; collapses 0 → 0 (worst day 39% → 35% unemployed; quick.sh seed 2: 75 days over 20%, worst 44%);
+unemployment 1.40% → 2.03%; homeless avg 10.0 → 6.1; owners at the end 35.2% → 69.1%; real GDP/person yr10 $8,893 →
+$10,412 (by seed $4.7k / $13.0k → $9.1k / $11.7k); startups a year 6.35 → 9.8, closed within 3 years 82% → 85% (139 of
+163); homes built a year 0.50 → 1.10; homes at year 10 56.5 → 46.0; highest markup 3,065× → 55× (seed 1, transit, two
+sellers); at year end 12.7× → 14.9×; Gini 0.83 → 0.66; missed payrolls a year 95 → 124; construction quote (mean, yr1 /
+yr2 / yr5 / yr10) $109k / $396k / $182k / $42k → $96k / $261k / $184k / $288k.
