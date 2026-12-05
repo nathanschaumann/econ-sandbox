@@ -1157,3 +1157,59 @@ $983. Founder loans with a bank PD above 0.4 were still made, at an average 100.
 Self-test, both sizes (selftest.sh watchdog raised to 2 hours; a size took 1,952 s): FAIL handoffKeepsBusiness,
 saleMovesOwnershipPaysLoan, handoffSaleMoneyConserved, barrierUnfundedAbove15x, stockSoldDownByPrice,
 stockPriceRecovers, highProfitDrawsEntry, rentFallsUntilLet, and an error in rateFillsCrew's fixture ("loan left").
+
+## Fifth round (2026-12-04): founders' forecasts, repairs that keep homes standing
+Measured with Node probes (seeds 1-4, 4-10 years; probes in the session, not kept) and 4 seeds × 8-10 years per change.
+- **Founders forecast with the incumbents' costs and a full share they could never make.** Per startup (seeds 1-4 × 4
+  years, medians): a newcomer sold 0.34 of the units it expected, at 2.1× the marginal cost it assumed (it assumed the
+  incumbents' output-weighted cost, `mcE`; it starts with far less building and machine per worker, and hires at spikes),
+  while its price was right (1.19× what it expected). The "$4.67M expected vs $983 realised" in round 4 was mostly a
+  nominal mean across seeds dominated by the high-inflation years; in 8-year runs the record's sum ratio was ~0.15 in
+  every version, but the per-startup errors above were real. Fix (`entryView`): a newcomer forecasts on its own capital (its
+  premises' buildings and the machines the rest of its startup cost buys, at today's prices, `kbE`/`kmE`), its industry's
+  Cobb-Douglas output on that capital, and makes at a price only what pays: up to where its own marginal cost reaches the
+  price, and no more than its share of what the town buys there; it counts the wear on that capital. After the fix:
+  units 0.70 of forecast, price 0.99, wages 0.74; realised operating profit ÷ forecast 0.35 (sum), was ~0.
+- **The startup record compares like with like** (`suReal`): sales less wages less the wear on its starting capital
+  (`f.wear0`), the same footing as the forecast. It used to charge wages ÷ labour's share (the incumbents' full cost) on
+  both sides; with the forecast now on own costs, that would have counted capital twice (the startup cost is the stake,
+  in `need`).
+- **Newcomers not yet making anything count** (`entryView`): each is taken to make what a newcomer like this one would,
+  before the rest of the town's purchases is shared; and after an opening the next founder sees fresh forecasts (the day's
+  cached `bizProfitMonth`/`canFund` were from before it: every founder that day saw the first one's numbers).
+- **Founders weigh the chance the payments sink them** (`financeTerms`): a loan "pays" only if the expected profit over the
+  horizon covers the cost, the interest and the expected loss from defaulting (`defaultCost`). Why loans at a bank PD
+  above 0.4 were made: the founders' profit forecast was several times too high (above), so a 100% rate still looked
+  affordable; the bank's side is consistent (at 40% PD and low loss given default, collateral covering most, 100% still
+  earns more than its money costs). With honest forecasts, founder loans: 0.72 → 0.48 defaults a loan-year (4 seeds × 8-10 years).
+- **Homes were vanishing: owners stopped repairing.** Seeds 1 and 3, 10 years: 72 homes → 6 and 12; homeless 34-35 at
+  year 10, every one of them unable to pay the cheapest asking rent. A repair was bought only if it added more to the
+  home's value than its price, by the comparables' condition gap; but a home that wears to 0 is torn down, and no
+  comparable sale shows that, so near the end repairs "didn't pay" and the town's stock rotted away (avg condition 15 at
+  year 8). Fix (`repairWorth`): a repair is also worth the extra time it keeps the home standing: REPAIR_PTS ÷ DECAY days of
+  its rent (or the rent its owner-occupier saves), received when the home would otherwise come down, discounted at the
+  owners' required yield. Used for paying from savings and for repair loans.
+- **Lone sellers:** with the forecast fixes, 4 seeds × 10 years: highest markup 28.5× (round 4 code, 8 years: 91.7×);
+  one-seller industries at the end 8.25 (9.25). Industries with one seller are mostly small trades a single business
+  can serve; the essentials' markups are gone from the top of the list.
+- **Real GDP per person and the CPI spike:** no spike in seeds 1-8 × 12 years (CPI 1,700-4,600 throughout). Real GDP/person
+  4 seeds × 10 years $7,412 (round 4 code, 8 years: $7,162; quick.sh 5 years $4,312 → $6,970). The round-4 yr20 $3,435
+  and the yr10 spike come from runs past this window: see the full.sh table below.
+- **Not done:** the minimum-output rule (`K_FLOOR`/`K_CAP` in `capMult`) stays. Not tried again: machine supply wasn't
+  re-measured this round, and both earlier removals broke the town. Still open: new businesses' crews swing (a startup
+  that sells out plans for all of its dearer rivals' customers, bids its rate up 2-3× to hire 20-30 at once, then can't
+  make payroll when the incumbent cuts its price; its rate then can't come back down without job-market evidence);
+  every closed startup in seeds 1-2 closed after its founder left for a job following a missed payroll.
+- Self-test: `highProfitDrawsEntry` rewritten (it asked for exactly one newcomer, which held only while each expected an
+  equal share of the town's purchases: now several small ones may open the same day, none once the town's purchases at
+  the price are taken); `rateFillsCrew`'s fixture pays the builder's prepayment gap too (`conRepay` pays only from money
+  beyond customers' prepayments, the "loan left" error). Targeted run (1280×800) after these: handoffKeepsBusiness,
+  saleMovesOwnershipPaysLoan, rateFillsCrew, highProfitDrawsEntry pass; barrierUnfundedAbove15x (the fixture's
+  out-of-reach startup cost makes the entry price infinite, so no threat is ever weighed), stockSoldDownByPrice (one hire
+  while stock was high; the business ended with no staff), stockPriceRecovers, rentFallsUntilLet (one letting of 35 above
+  its first ask) still fail.
+
+### Fifth round: results
+Written by the unattended chain (scripts/full.sh, then scripts/selftest.sh at both sizes) below this line. If nothing
+follows, the raw outputs are in /private/tmp/claude-501/-Users-user-Desktop/694de99c-67fd-4044-bbed-a422f0411a51/scratchpad/final/
+(full.txt, st1280.txt, st1680.txt).
