@@ -26,12 +26,12 @@ A small-town economy simulation in the browser (served at nschaumann.com/econ-sa
 - Judge the self-test in Chrome (Chrome and Node round some Math functions differently; long runs diverge).
 - Self-test fixtures build the case they test directly and run only the days needed; never fish a business or
   person out of a long random run, and never loosen a check that describes intended behaviour.
-- Testing budget (Nathan, 2026-12-04: "way too long running tests"; a day went ~7¾ h testing vs ~4½ h changing):
-  - While working: quick.sh only, plus `ONLY=<check>` self-checks for the areas touched. Never wait on anything longer.
-  - full.sh never blocks work: freeze a copy (`cp sim.js $SCRATCH/sim-<commit>.js`) and run
-    `SIM=$SCRATCH/sim-<commit>.js scripts/full.sh 20 <outdir>` in the background, then keep editing. One per round at
-    most; skip it for small changes. Put its table in DECISIONS.md when it lands.
-  - The full two-size self-test runs only right before going live (merging to main), not every round.
+- Testing budget (Nathan, 2026-12-04: "way too long running tests"; then "just do a single town for 10 years for your
+  tests. I'll run the longer tests myself"):
+  - Our longest test is ONE town for 10 years (`node scripts/run-seed.js <seed> 10 <out.json>`, then summarize.js, or a
+    load-sim.js trace), plus `ONLY=<check>` self-checks for the areas touched. quick.sh is fine for a fast sanity check.
+  - Never run full.sh or any multi-town 20-year test; Nathan runs those himself. Don't wait on anything long.
+  - The full two-size self-test runs only right before going live (merging to main).
 - publish.sh (copies every page file + DECISIONS.md to ../../Public/econ-sandbox, one commit/push, updates the live
   site) runs only after merging to main.
 - Chrome in scripts: own `mktemp -d` profile removed on exit, `--mute-audio`, kill only its own PID; never pkill/killall.
