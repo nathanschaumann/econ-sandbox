@@ -199,11 +199,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       moveDep(f2, rich, f2.dep || 0);                                 // its savings, and the premises it owns, to the richest too: nothing left for the loan
       for (const L of S.lots) if (L.biz && L.biz.of === f2.id) { L.biz.of = -1; L.biz.oc = rich.id - 1; L.biz.rent = 0; L.biz.due = 0; L.biz.sale = null; }
       rich.cash += f2.cash; f2.cash = 0; f2.short = 0; f2.fund = 0; f2.lastWk = 0; f2.hr = 1;   // nothing left to attract a new worker (its rate at the floor) or a buyer
-      const bal = l2.bal, debt0 = poor.debt, def0 = S.bizDefaults, nblD = S.bl.length;
+      const bal = l2.bal, debt0 = poor.debt, def0 = S.bizDefaults, nblD = S.bl.length, defd0 = new Set(S.bl.filter(x => x.defBal > 0).map(x => x.id));
       tick();
       // (a loan taken the same day for a new business of theirs is not the old one: the fixture priced their industry high)
       const since = S.bl.slice(nblD).reduce((a, x) => a + (!x.closed && x.ci === poor.id - 1 ? x.bal : 0), 0);
-      defaulted = f2.closed && l2.closed && l2.defBal > 0 && l2.defBal <= bal && poor.debt >= debt0 + l2.defBal && poor.debtBiz > 0 && S.bizDefaults === def0 + 1 && bizLoanOf(poor) === since && ok();
+      defaulted = f2.closed && l2.closed && l2.defBal > 0 && l2.defBal <= bal && poor.debt >= debt0 + l2.defBal && poor.debtBiz > 0 && S.bizDefaults === def0 + 1 + S.bl.filter(x => x !== l2 && x.defBal > 0 && !defd0.has(x.id)).length && bizLoanOf(poor) === since && ok();   // (Twenty-second round: another founder's loan defaulting the same day is counted too; on this path one did)
       out.bizDefault = { left$: Math.round(bal / 100), debt$: Math.round(poor.debt / 100), premiumAfter: +bizPremium(g2).toFixed(2), newLoan$: Math.round(since / 100) };
     }
     out.closedLoanBecomesDebt = defaulted;

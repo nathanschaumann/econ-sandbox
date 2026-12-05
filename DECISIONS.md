@@ -2211,3 +2211,58 @@ GDP/person yr10 $14,838 / $13,943 → $12,685 / $15,238; startups closed within 
 markup 43× / 34.5× → 46× (utilities) / 34× (farm). Variants of this round on the same two seeds ranged 0.9-12.7% out of
 work with spells of 1-266 days, nearly all from the maker's waves and the weekly layoffs after them; the two seeds do not
 say whether the round helps or hurts unemployment, only that short paydays no longer start the spells traced.
+
+## Twenty-second round (2026-12-05): the machine maker's queue, who gets machines first, premises, the minimum-output rule
+Measured with Node traces (one town, at most 10 years per run, seeds 1 and 5; a 5-year look at seed 3) and targeted
+self-checks in the browser at 1280×800.
+- **Seed 3's 174-day spell (round 21) is not on this code's path.** On the round-21 code seed 3 went 0 → 33% out of work over
+  days 600-760 with the maker steady at 3 workers: one-at-a-time weekly plan layoffs (a utility 3, a farm one a week, one-worker
+  repairers) that nobody rehired in a 57-person workforce. The maker's waves were traced on seed 1 instead.
+- **The maker's waves (seed 1, round-21 code, traced).** Days 3290-3374: two farms ordered $1-7k of machines every payday for
+  six paydays (one on company loans), 400-700 units waiting against 12 made a day. The maker cleared every queue over one
+  payday (`extraC`), so it hired 1 → 15 and let 10 go in two weeks when the orders slowed; over the run it cut 4+ workers in
+  a fortnight 14 times. Orders come in bursts because every business invests on the same payday and closes its capital gap
+  over half a year (`kAdj`); that is the buyers' own choice and was left alone.
+- **The maker delivers its queue over the span that costs least (kept: `mfgSpan`, `span` in `priceWeek`).** On its own
+  machines each extra worker adds less (output ∝ labour^aL), so a queue rushed out in a payday costs more a unit than one
+  made over weeks; its buyers' wait costs them the machines' earnings (required yield plus wear on the price, a day), which
+  it pays for in what they will pay. It picks the span from a payday to REV_Y_DAYS that makes the two least (typically 50-
+  140 days in the traced queues). Seed 1: maker fortnightly cuts of 4+ workers 14 → 5, largest crew 18 → 17.
+- **Machines go first to whom they are worth most (kept: `mPer` in `buyMachines`, `machWait`).** When the makers can't fill
+  every budget today, the buyer with the fewest machines per unit of labour against its trade's day-0 kit (the highest
+  marginal product, who would outbid the rest) is served first: a startup with none before an incumbent adding more.
+  Served in list order, a startup waited behind every incumbent; that is why round 20's half-year delivery broke
+  startupBecomesCapital (it passes now). A newcomer's expected wait counts only other businesses with no machines ahead of it.
+  - Tried and dropped: the maker's stock gap above the shoppers' norm also refilled over the span (machine buyers drain its
+    shelves in days, and refilling within a week put the queue back on a week's clock: one maker planned 0 → 33 → 2 a day).
+    Seed 1 with it: a 51-day spell; without it, 2 days.
+- **Startups closing for want of premises (traced seed 1, this round's code): 9 of 43 closed within 3 years.** Every one was
+  evicted two months behind on a lease whose rent was near or above its sales: a lone repairer (a trade that uses no
+  buildings, aB 0) leasing a building for $2,600-4,900 a month on $1,700-3,000 of sales; transit startups at $6-15k a
+  month on $4-15k. Tried and dropped: trades with aB 0 take no premises and never close for want of them (`needsSpace`,
+  a "none" option in `spaceOptions`). Premises closures fell 9 → 3, but cheaper entry brought more repair startups that
+  failed the usual way (seed 1: 114 startups, 94 closed within 3 years; seed 5: a 44-day spell, real GDP/person $11,006),
+  and it moved easyEntryLimitPrices and buildingsDelivered off their paths. Open: a tenant whose renewed rent exceeds what
+  the space earns it should move or leave before it falls behind; the founder should size the space it leases to its kit.
+  Founders leaving (round 21's two failed approaches) not retried this round.
+- **Minimum-output rule, retried (no long spells after the maker change): dropped again.** With K_FLOOR 0 seed 1 ran 80 days
+  over 20% (3.07% out of work, GDP/person $10,020) and seed 5 250 days (6.03%). Businesses still wait for kit long enough
+  that making nothing meanwhile empties them.
+- **Fixtures rewritten (paths, not checks):** investPaysBuilders counts what the business paid for buildings on order at the
+  builder's quote (it was onB × the market building price, equal only while the quote is); closedLoanBecomesDebt also
+  counts another founder's loan that defaults the same day (on this path one did: two defaults that tick).
+- **Self-checks, browser 1280×800, targeted:** pass the sections of startupBecomesCapital (incl. investPaysBuilders,
+  machinesFromManufacturers, buildingsDelivered, closingSellsCapital), stockSellDown, profitLayoffs, priceRun,
+  deterministic, moneyConserved, rivalStopsRaise, payrollShortLaysOff, emptyTradeView, monopolyEntry, loneMarkup,
+  highProfitDrawsEntry, noEntryBelowEntryPrice, emptyTradeDrawsFounder, bizSale, startupPaysBuilders,
+  closedLoanBecomesDebt, easyEntryLimitPrices. **Fails: rateFillsCrew** (passed on round 21). On this path the builder's
+  wanted crew after the fixture's big order is 41-122 in a town of 57 workers with nobody out of work; it raised its rate
+  2.5× and grew 1 → 21 but never reached the crew it wanted (round 21's path: wanted 65, dipped to 17 and filled). The check
+  assumes a crew the town can supply; not rewritten this round. Open.
+
+### Twenty-second round: results (seeds 1 and 5, 10 years each, round 21 → round 22)
+Money bad days 0 → 0; out of work 3.82% / 2.30% → 3.35% / 0.41%; longest run over 20% 44 / 1 → 2 / 0 days; missed
+payrolls a year 130 / 134 → 52 / 103; real GDP/person yr10 $12,685 / $15,238 → $16,194 / $17,639; startups closed within 3
+years 75% / 76% → 68% (43 of 63) / 74% (82 of 111); highest markup 46× / 34× → 35× / 28× (farm, both). One earlier run of
+an intermediate file read 303 / 214 days over 20% and could not be reproduced (the same file run again gave 2 / 0); the
+numbers above are from the committed code.
