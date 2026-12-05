@@ -595,7 +595,10 @@ let EV_FUND = null;   // canFund() answers, cached for the day
 // the town's), and the town's shrunk toward 1 (their own unchecked optimism) as if SU_PRIOR startups had earned what was
 // expected. Before any record: 1.
 const SU_PRIOR = 10, SU_IW = 3, SU_YEARS = 3;
-const suReal = f => f.totalSales - (f.suW || 0) / (1 - IND[f.g].aB - IND[f.g].aM);
+// What it actually earned is on the same footing as the forecast (entryView's pr): sales less wages and less the wear on its
+// starting capital (f.wear0 a day, cents); the startup cost itself is the founder's stake, not a cost of each month.
+// (Before the fifth round both sides charged wages ÷ labour's share, the incumbents' full cost.)
+const suReal = f => f.totalSales - (f.suW || 0) - (f.wear0 || 0) * Math.max(0, (f.closed ? f.closedDay ?? S.day : S.day) - f.founded);
 let SU_CACHE = null;
 function suTrack(g) {
   if (!SU_CACHE || SU_CACHE.S !== S || SU_CACHE.day !== S.day) {
@@ -720,9 +723,27 @@ function entryView(g) {
   // or building (sp.wc). No space to be had: nobody can open.
   const EY = entryYears(), sp = spaceOptions(g, cost)[0], H = EY * 365, full = sp ? sp.cost : Infinity;
   const TD = townDemand(g, Q, pRef, e);
-  const qE = p => TD.D(p) / (n + 1);                                  // p: its own price, dollars
+  // Its own costs (2026-12-04, fifth round): not the incumbents' average marginal cost. It starts with the buildings its
+  // premises give it (a leased or bought building's units, or what its building money buys) and the machines the rest of
+  // its startup cost buys, so its output from L workers' worth of labour (seasoned-worker units) is aQ × L^(1 − a)
+  // (capMult's Cobb-Douglas: diminishing returns to labour on that capital). At price p it makes what pays: up to where one
+  // more unit costs p (its own marginal cost), and no more than its share of what the town buys there. It pays at least
+  // one full-time worker. (It used to assume the incumbents' cost and that it would sell its whole share: startups sold a
+  // third of that at twice the cost, seeds 1-4 × 4 years, medians.)
+  const tS = techStart(g), aK = IND[g].aB + IND[g].aM, R = S.kref[g], kP = kPrices(), cbE = Math.round(cost * capShare(g));
+  const kbE = !sp ? 0 : sp.kind === "land" ? cbE / Math.max(1, kP.b) : S.lots[sp.lot].biz.u, kmE = (cost - cbE) / Math.max(1, kP.m);
+  const aQ = IND[g].per * tS.tech * (1 - tS.rs) * (R.b > 0 ? Math.pow(kbE / R.b, IND[g].aB) : 1) * (R.m > 0 ? Math.pow(kmE / R.m, IND[g].aM) : 1);
+  const wE = (hr || avgHr() || 0) * HOURS_DAY * seasoned(g);          // a seasoned worker's pay a day (cents)
+  const ownQ = p => {                                                 // [units a day, labour units] it would make at p dollars
+    const sh = TD.D(p) / (n + 1); if (!(sh > 0) || !(aQ > 0) || !(wE > 0)) return [0, 0];
+    let L = aK > 0 ? Math.pow((1 - aK) * aQ * p * 100 / wE, 1 / aK) : Infinity, q = aK > 0 ? aQ * Math.pow(L, 1 - aK) : Infinity;
+    if (!(q <= sh)) { q = sh; L = Math.pow(sh / aQ, 1 / (1 - aK)); }
+    return [q, L];
+  };
+  const qE = p => ownQ(p)[0];                                         // p: its own price, dollars
   const kSu = suTrack(g), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
-  const pr = p => { const q = qE(p); return q * p * 100 - Math.max(q, per) * mcE; };   // its profit a day at price p (it pays at least one full-time worker)
+  const wearE = (kbE * kP.b * DEP_B + kmE * kP.m * DEP_M) / 365;    // the wear on that capital a day (cents)
+  const pr = p => { const [q, L] = ownQ(p); return q * p * 100 - Math.max(L, 1) * wE - wearE; };   // its profit a day at price p (cents; it pays at least one full-time worker)
   const pStar = Q > 0 && mcE > 0 ? entrantPrice(TD, mcE / 100, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
   const Hw = Math.max(0, H - (sp ? sp.wait : 0)), rawAt = p => pr(entP(p)) * Hw;   // before the track record; nothing made while it waits for its capital (sp.wait)
   const loanE = Math.max(0, full - typicalOwn()), rE = bizRate(g, "b"), rhoE = Math.max(0, sc(rawAt(pMin)) / Math.max(1, full) / EY);
@@ -738,7 +759,7 @@ function entryView(g) {
     else { const top = TD.nodes ? TD.nodes[0] : Infinity; hi = lo * 2; for (let i = 0; i < PRICE_LADDER && gainAt(hi) < 0 && hi < top; i++) { lo = hi; hi *= 2; } if (gainAt(hi) < 0) hi = null; }   // (nobody buys above the top of the households' curve)
     if (hi != null) { let a = gainAt(lo) >= 0 ? lo / 2 : lo, b = hi; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; } pLim = b; }
   }
-  return { g, n, Q, qE: qE(entP(pMin)), e, s: TD.s, D: TD.D, EY, per, mcE, pMin, pStar, cost, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP,
+  return { g, n, Q, qE: qE(entP(pMin)), LE: ownQ(entP(pMin))[1], wE, wearE, e, s: TD.s, D: TD.D, EY, per, mcE, pMin, pStar, cost, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP,
     canFund() {
       if (!EV_FUND || EV_FUND.S !== S || EV_FUND.day !== S.day) EV_FUND = { S, day: S.day, v: {} };
       if (EV_FUND.v[g] == null) { const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30); let ok = false;
@@ -3668,6 +3689,7 @@ function foundBusiness(c, g, t) {
   }
   f.cost = t.cost; f.sp = Math.max(1, Math.round(t.cost / f.shares));   // first share price: what went into it
   f.ev0 = g === BANK ? null : bizProfitMonth(g, true);                // what its founder expected it to earn a month, before the track record's scaling
+  f.wear0 = v ? v.wearE : 0;                                          // the wear on its starting capital it counted (cents a day; see suReal)
   if (c.job >= 0) { c.switches++; settleJob(c); }
   f.hr = avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays its industry's going rate
   c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++;   // (no pay was posted to a founder)

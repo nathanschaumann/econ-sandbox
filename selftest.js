@@ -874,7 +874,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // (No construction loans: whatever it owes on homes for sale is paid off with money moved to it from the richest
     // citizens, so its payroll isn't fighting old debts the town's path happened to leave it.)
     const gather = (r, x) => { for (const o of S.live.filter(o => o !== r).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)) { const need = x - cashAvail(r); if (need <= 0) break; const y = Math.min(need, cashAvail(o)); if (y > 0 && payOut(o, y)) r.cash += y; } };
-    for (const l of conLoans(bf).filter(l => !l.seized)) { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0], x = l.bal + Math.ceil(l.acc);
+    for (const l of conLoans(bf).filter(l => !l.seized)) { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0], x = l.bal + Math.ceil(l.acc) + Math.max(0, bf.pre - fLiq(bf));   // (conRepay pays only from money beyond its customers' prepayments, f.pre)
       gather(r, x); if (!payOut(r, x)) throw new Error("fixture"); bf.cash += x; if (conRepay(l, bf, false) > 0) throw new Error("fixture: loan left"); }
     if (conLoans(bf).some(l => !l.closed && !l.seized)) throw new Error("fixture: construction loans left");
     { const r = S.live.slice().sort((a, b) => cashAvail(b) - cashAvail(a))[0], x = Math.round(Math.min(12 * bQuote(bf), 0.5 * S.live.reduce((a, c) => a + cashAvail(c), 0)));   // (at most half the town's spendable money; the others' goes to them first: money just moves)

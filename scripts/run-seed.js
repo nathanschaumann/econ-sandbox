@@ -19,7 +19,7 @@ for (let d=1; d<=365*${years}; d++) {
   { const hl=S.hist.homeless.at(-1); let em=0, emL=0; for (const h of S.houses) if (!h.gone&&h.occ<0) { em++; if (h.ownerC>=0&&!h.fore) emL++; } HE.d++; HE.hl+=hl; HE.em+=em; HE.emL+=emL; if (hl>0&&em>0) { HE.both++; HE.hlB+=hl; HE.emB+=em; } }
   if ([365,730,1825,3650,7300].includes(d)) { CP[d]=S.hist.cpi.at(-1); BP[d]=S.mkt.bld/100; BCU[d]=isFinite(S.bcu)?S.bcu/100:null; }
   { const bs=openFirms(B); CR.days++; for (const f of bs) { CR.staff+=S.cit.filter(c=>c.job===f.id).length; CR.want+=f.crew||0; } CR.n+=bs.length; }
-  for (const f of S.firms) { if (f.founded<=0 || f.g===BANK || f.ev0==null) continue; let e=SU.get(f.id); if(!e){ e={exS:f.ev0*(typeof suTrack==='function'?suTrack():1), ex:f.ev0, s0:f.totalSales, sales:0, wages:0, days:0, done:false, ls:1-IND[f.g].aB-IND[f.g].aM}; SU.set(f.id,e);} if(e.done) continue;
+  for (const f of S.firms) { if (f.founded<=0 || f.g===BANK || f.ev0==null) continue; let e=SU.get(f.id); if(!e){ e={exS:f.ev0*(typeof suTrack==='function'?suTrack():1), ex:f.ev0, s0:f.totalSales, sales:0, wages:0, days:0, done:false, wear:(f.wear0||0)}; SU.set(f.id,e);} if(e.done) continue;
     if (f.closed || S.day-f.founded>=3*365) { e.done=true; continue; } e.days++; e.sales=f.totalSales-e.s0; if (S.day%params.payday===0 && f.wagesPaid!=null) e.wages+=f.wagesPaid; }
   if ((S.ratEma||0)>ratE0+1e-12) ratDays++;
   if (S.lots && S.lots.some(L=>L.biz)) { for (const L of S.lots) if (L.biz) { if (L.biz.occ>=0) { if (L.biz.of===L.biz.occ) X.own++; else X.lease++; } else if (L.biz.u>=0.05) X.vac++; } X.vd++; }
@@ -45,7 +45,7 @@ let laid=0; for (const f of S.firms) laid+=f.laidOff;
 const med=a=>{a=a.slice().sort((x,y)=>x-y); return a.length?a[a.length>>1]:null;};
 const r={}; for (const k of ['w','cpi','u','f','g','hl','own','p0','p1']) r[k]=A[k]/A.n; r.bm=A.bm/Math.max(1,A.bmn);
 const dv=sumC('divs')-d0, ea=sumC('earned')-e0;
-const su=[...SU.values()].filter(e=>e.done); const real=e=>(e.sales-e.wages/e.ls)/(3*365)*30;
+const su=[...SU.values()].filter(e=>e.done); const real=e=>(e.sales-e.wages-e.wear*e.days)/(3*365)*30;
 const gr=S.hist.gdpReal; const gdpPc = gr ? gr.slice(-30).reduce((a,b)=>a+b,0)/30*365/S.live.length/100 : null;
 const SR=[]; if (SR0) for (const [c,[e0,m0]] of SR0) { if (c.dead||c.job<0) continue; const de=c.earned-e0; if (de>0) SR.push(+((c.cash+c.dep+stocksOf(c)+raValue(c)-m0)/de).toFixed(3)); }
 const ad=S.live.filter(c=>!isMinor(c));
