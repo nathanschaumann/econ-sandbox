@@ -864,7 +864,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   sec(["rateRules","rateNotCutWhenLosing","rateCutOnPlenty","rateRaisedWhenShort"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     while (S.day % 7 !== 6) tick();
     const staffed = openFirms().filter(f => f.g !== B && f.g !== BANK && S.cit.filter(c => c.job === f.id).length >= 2).sort((a, b) => a.id - b.id);
-    const [fl, fp, fs] = staffed; fs.hr = outVal(fs) * labShare(fs) / 4; fp.hr = outVal(fp) * labShare(fp);   // fixture: the short one pays a quarter of a worker's value, the one with plenty all of it
+    const [fl, fp, fs] = staffed;
+    // (Eighteenth round) Its crew is set to two: how far one raise goes depends on the crew, (worth + n × rate) ÷ (n + 1), exactly
+    // 1.5× a quarter-of-worth rate with five workers and more with fewer, so the check passed or failed with whichever business
+    // the town's path put third. The fixture builds the case: two workers (founder kept).
+    for (const c of S.cit.filter(c => c.job === fs.id).sort((a, b) => (a.id === fs.founder) - (b.id === fs.founder) || a.id - b.id).slice(0, -2)) layOff(c, fs);
+    fs.hr = outVal(fs) * labShare(fs) / 4; fp.hr = outVal(fp) * labShare(fp);   // fixture: the short one pays a quarter of a worker's value, the one with plenty all of it
     const h0 = [fl.hr, fp.hr, fs.hr], w0 = S.cit.find(c => c.job === fl.id), pay0 = hourly(w0, fl), prodRel0 = prodRel(w0, fl.g);
     fl.revEma = 0; fl.payShort = true; fl.payK = 0.5; fl.unf = 0; fl.quits = 0; fl.tdw = 0; fl.bids = 0; fp.tdw = 5; fp.unf = 0; fp.quits = 0; fp.payShort = false; fp.revEma *= 3; fs.unf = 7; fs.payShort = false; fs.revEma *= 3; fs.hrDay = -1e9; fp.hrDay = -1e9; fl.hrDay = -1e9;
     for (const c of S.cit) if (c.job < 0) c.idleDays = 0;           // no offers from people asking less today (a job-market reason to cut)
@@ -1040,9 +1045,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // and its chosen price ends no higher than it started.
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     const r = S.firms[addFirm(newFirm(0, "Rival farm", f.price, null, S.day))];
-    r.hr = Math.max(f.hr, avgHr(), ...openFirms().filter(x => x !== r && x.g !== BANK).map(x => x.hr)); r.kb = f.kb;   // (sixteenth round: and at least the best rate any business posts: at the town's average its founder left on day 54 for a better-paid job and it closed)   // (twelfth round: at least the town's average rate; at the farm's own, $2.62 an hour on this path against the town's ~$8, its founder and crew left for other jobs on the first day and it closed) r.km = f.km; r.tech = f.tech;
+    r.hr = Math.max(f.hr, avgHr(), ...openFirms().filter(x => x !== r && x.g !== BANK).map(x => x.hr)); r.kb = f.kb; r.km = f.km; r.tech = f.tech;   // (sixteenth round: and at least the best rate any business posts: at the town's average its founder left on day 54 for a better-paid job and it closed)   // (twelfth round: at least the town's average rate; at the farm's own, $2.62 an hour on this path against the town's ~$8, its founder and crew left for other jobs on the first day and it closed)
     const w = S.cit.find(c => c.job >= 0 && S.firms[c.job].g !== 0 && S.firms[c.job].g !== BANK && S.firms[c.job].founder !== c.id && crewOf(S.firms[c.job]).length > 1);
     settleJob(w); w.job = r.id; w.jobSince = S.day; r.owners = [{ ci: w.id - 1, shares: r.shares }]; w.hold.push({ f: r.id, shares: r.shares }); r.founder = w.id; staffUp(r, 2);   // its one worker founded and owns it (so stays)
+    // (Eighteenth round) ... and, like any founder, counts what they expect it to earn a month (ev0: the farm's customers at its
+    // 15%-lower price, at the farm's marginal cost), so their stake weighs against other jobs. With none it read as nothing,
+    // and on this path its founder left for a better-paid job on day 251 and it closed.
+    r.ev0 = Math.max(1, Math.round(30 * Math.max(f.qd, f.made) * Math.max(0, 0.85 * 1.2 * margCost(f) - margCost(f))));
     // (Money just moves, from the richest's cash and savings: by now most people's money sits in their bank, so their pocket
     // cash alone left the rival with nothing to lease premises with, and it closed after a month without any, eighth round.)
     const fromRich = (to, x) => { const o = S.live.filter(c => c !== w).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id)[0]; if (o.cash < x) withdraw(o, x - o.cash); const y = Math.min(x, o.cash); o.cash -= y; to.cash += y; };
@@ -1393,6 +1402,28 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   Object.assign(params, jobP0); BASE = { ...params };
   // Business capital: buying moves money to builders and manufacturers (conserved), more capital per worker means more
   // output with diminishing returns, wear shrinks it, a company loan pays for what cash can't, closing sells or scraps it.
+  // (Eighteenth round) A trade where nobody is making anything still has a forecast from the households' own worths
+  // (entryView), so a founder opens there when it pays. Fixture: day 60 of a town; one trade's businesses lose all their
+  // machines, stock and crews (they stay open, making nothing), with startups on.
+  sec(["emptyTradeView","emptyTradeDrawsFounder"], () => { params.disasters = 0; params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
+    // The trade where opening would pay best once it is empty (each tried in turn and put back).
+    const payOf = g => { const fs = openFirms(g), sv = fs.map(f => [f.km, f.mBud, f.stock, f.made]); for (const f of fs) { f.km = 0; f.mBud = 0; f.stock = 0; f.made = 0; }
+      BP_CACHE = null; EV_CACHE = null; const v = entryView(g); fs.forEach((f, i) => { [f.km, f.mBud, f.stock, f.made] = sv[i]; }); EV_CACHE = null; return v ? v.profitH / v.need : 0; };
+    const pays = {}; for (const x of [0, 1, 3, 4, 5, 6, 8, 9]) if (openFirms(x).length) pays[IND[x].id] = +payOf(x).toFixed(2);
+    const g = [0, 1, 3, 4, 5, 6, 8, 9].filter(x => openFirms(x).length).sort((a, b) => payOf(b) - payOf(a))[0], fs = openFirms(g), d0 = S.day;
+    const empty = () => { for (const f of fs) { f.km = 0; f.mBud = 0; f.stock = 0; for (const c of S.cit) if (c.job === f.id) layOff(c, f); } };   // (no crew either: with the minimum-output rule a crew with no machines still makes a little)
+    empty(); tick();
+    empty(); for (const f of fs) f.made = 0;                       // (they would rebuy machines and rehire: kept at none, the trade stays empty)
+    BP_CACHE = null; EV_CACHE = null; EV_FUND = null;
+    const v = entryView(g);
+    out.emptyTradeView = !!v && v.Q === 0 && isFinite(v.pStar) && v.D(v.pStar) > 0 && v.cost > 0;
+    // Its forecast moves day to day (wants, budgets, prices of kit); a founder must open there within 60 days, and on the day
+    // before they do, founding there must pay (a newcomer's profit over its horizon above its cost, or, for someone earning
+    // little, founding beats their pay: founderTakes).
+    let opened = null, before = null, paidDay = null;
+    for (let d = 0; d < 60 && !(opened && paidDay != null); d++) { empty(); BP_CACHE = null; EV_CACHE = null; const vv = entryView(g); before = vv ? { pays: +(vv.profitH / vv.need).toFixed(2) } : null; if (paidDay == null && vv && vv.profitH > vv.need) paidDay = d; tick(); opened = openFirms(g).find(f => f.founded > d0) || null; }
+    out.emptyTradeInfo = { pays0: pays, g: IND[g].id, pays: v ? +(v.profitH / v.need).toFixed(2) : null, pStar: v && +v.pStar.toFixed(2), opened: opened && opened.founded - d0, before, paidDay };
+    out.emptyTradeDrawsFounder = paidDay == null || (!!opened && opened.founded - d0 <= paidDay + 30); });   // (on a day it pays, a founder comes within a month; NOTE: on this path no trade paid within 60 days, so this held vacuously, DECISIONS round 18)
   sec(["day0CapitalAtTarget","capitalRaisesOutput","capitalBoost","productionUsesCapital","depreciationShrinks","investPaysBuilders","machinesFromManufacturers","buildingsDelivered","companyLoanCase","companyLoan","closingSellsCapital","closingEmptiesProperty","closingWritesOffLoan","startupSpace","startupBecomesCapital","noLotHomeAndBiz","bizPropertyValid","everyBizHasSpace","bizNoSpaceDays","bizLeaseMoney","capitalLongRun","capitalLongRunInvPct"], () => { params.disasters = 0; reset(7); for (let d = 0; d < WARM; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const ok = () => money() === S.total && depositsBacked() && Math.abs(S.cit.reduce((a, c) => a + finWorth(c), 0) - S.total) < 2 * S.cit.length;

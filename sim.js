@@ -707,6 +707,29 @@ function demandTable(g) {
   const m = hs.length; xs.push(hs[m - 1][0] * hs[m - 1][0] / hs[m - 2][0]); cs.push(C);
   return (TD_CACHE.v[g] = { xs, cs, Qn: C });
 }
+// (Eighteenth round) The same table for a trade nobody is selling in: each household at what a unit is worth to it
+// (unitWorthK: its fair share of the household's usual budget, the price at which it buys when it first wants one,
+// as shoppers decide, see buy), in cents, with its want of the good a day. No sales to read θ from, so the curve is the
+// households' own worths: at price p the town buys the wants of those to whom a unit is worth p or more.
+function worthTable(g) {
+  if (!TD_CACHE || TD_CACHE.S !== S || TD_CACHE.day !== S.day) TD_CACHE = { S, day: S.day, v: {} };
+  const key = "w" + g; if (TD_CACHE.v[key] !== undefined) return TD_CACHE.v[key];
+  const hs = [];
+  if (IND[g].rate && IND[g].shop !== false) for (const c of S.live) if (c.wgDay === S.day && c.wg[g] > 0) { const v = unitWorthK(c) * IND[g].w * IND[g].price; if (v > 0 && isFinite(v)) hs.push([v, c.wg[g] / RELIEF]); }
+  hs.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  if (hs.length < 2) return (TD_CACHE.v[key] = null);
+  const xs = [hs[0][0] * hs[0][0] / hs[1][0]], cs = [0]; let C = 0;
+  for (const [b, n] of hs) { xs.push(b); cs.push(C + n / 2); C += n; }
+  const m = hs.length; xs.push(hs[m - 1][0] * hs[m - 1][0] / hs[m - 2][0]); cs.push(C);
+  return (TD_CACHE.v[key] = { xs, cs, Qn: C });
+}
+// What a unit's worth of weighted want is to the household paying for hp (cents): its money for living (its usual
+// spending plan, planE; with no income coming in, what it can draw spread over a typical spell without work) shared over
+// everything it wants today by weight and relative value (see essWorth in tick, which multiplies by the good's IND w and price).
+function unitWorthK(hp) {
+  let V = 0; if (hp.wgDay === S.day) for (let k = 0; k < NG; k++) if (IND[k].rate && IND[k].shop !== false) V += IND[k].w * hp.wg[k] * IND[k].price;
+  return V > 0 ? Math.max(hp.planE || 0, hp.inc > 0 ? 0 : cashAvail(hp) / (S.spell ?? SPELL0)) * RELIEF / V : Infinity;
+}
 // Demand at budget level x on the table: falls as x rises (xs descending, cs rising).
 function tdAt(T, x) {
   const { xs, cs } = T, k = xs.length;
@@ -717,6 +740,10 @@ function tdAt(T, x) {
 // The town's demand curve for g: { D(p) units a day at p dollars, nodes: prices where its slope changes (null: a
 // constant-elasticity curve, s its slope) }, through today's Q0 units wanted at p0; eLoc: the sellers' own slope.
 function townDemand(g, Q0, p0, eLoc) {
+  if (p0 == null) {                                                    // nobody selling (Eighteenth round): the households' worths
+    const W = worthTable(g); if (!W) return { s: 0, nodes: null, D: () => 0 };
+    return { s: null, Qn: W.cs[W.cs.length - 1], nodes: W.xs.map(x => x / 100), D: p => tdAt(W, p * 100) };
+  }
   const T = demandTable(g);
   if (!T || !(p0 > 0)) { const s = Math.max(0, -eLoc); return { s, nodes: null, D: p => Q0 * Math.pow(p / p0, -s) }; }
   const { xs, cs } = T, k = xs.length; let x0;
@@ -780,7 +807,8 @@ let EV_CACHE = null;   // entryView answers, kept while nothing they depend on h
 function entryView(g) {
   if ((IND[g].shop === false && g !== B) || g === BANK) return null;
   const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
-  if (!fs.length) return null;
+  // (Eighteenth round) A trade where nobody is making anything still has a forecast: what the households would buy at
+  // each price (worthTable), with any business that is open there but not making counted as a newcomer like itself.
   const key = [S.startups, S.firms.length, params.startCostX, S.mkt.bld, S.bb.def[g], S.bb.fdef[g], bizRate(g, "b"), buildWait(), avgHr(g), ...all.map(f => f.price + ":" + f.qd + ":" + f.made + ":" + f.hr + ":" + (f.ordRate || 0))].join(",");
   if (!EV_CACHE || EV_CACHE.S !== S || EV_CACHE.day !== S.day) EV_CACHE = { S, day: S.day, v: {} };
   const hit = EV_CACHE.v[g]; if (hit && hit.key === key) return hit.view;
@@ -788,10 +816,10 @@ function entryView(g) {
 }
 function entryViewNow(g, all, fs) {
   const n = all.length, Q = fs.reduce((a, f) => a + evQ(f), 0), hr = avgHr(g) || avgHr() || 0;
-  const made = fs.reduce((a, f) => a + f.made, 0), mcE = fs.reduce((a, f) => a + margCost(f, hr) * f.made, 0) / made;
+  const empty = !fs.length, made = fs.reduce((a, f) => a + f.made, 0); let mcE = empty ? null : fs.reduce((a, f) => a + margCost(f, hr) * f.made, 0) / made;
   const nW = S.cit.reduce((a, c) => a + (c.job >= 0 && fs.includes(S.firms[c.job])), 0), per = made / Math.max(1, nW);
   const wq = fs.map(f => Math.max(evQ(f), 1e-9)), wt = wq.reduce((a, b) => a + b, 0);
-  const pRef = fs.reduce((a, f, i) => a + evP(f) * wq[i], 0) / wt, e = fs.reduce((a, f, i) => a + evE(f) * wq[i], 0) / wt;
+  const pRef = empty ? null : fs.reduce((a, f, i) => a + evP(f) * wq[i], 0) / wt, e = empty ? PX_E0 : fs.reduce((a, f, i) => a + evE(f) * wq[i], 0) / wt;
   // The cheapest price that is selling: a newcomer's first quote, before anyone has bought at it, says nothing yet.
   const fsP = fs.filter(f => evQ(f) > 0), pMin = Math.min(...(fsP.length ? fsP : fs).map(evP)), avgWage = avgWageNow();
   const EY = entryYears(), H = EY * 365, TD = townDemand(g, Q, pRef, e), young = n - fs.length;
@@ -835,7 +863,10 @@ function entryViewNow(g, all, fs) {
   // Its price: what earns it most on its own cost (the Cournot price beside the others at lrE), at most a cent under the
   // cheapest (or nobody buys from it). (It used to price from the incumbents' marginal cost and came in below its own.)
   const mcAll = (cI.reduce((a, c) => a + c, 0) + (young + 1) * lrD) / (n + 1);   // (the Cournot price counts every seller's own cost: their average)
-  const pStar = Q > 0 && isFinite(lrE) ? entrantPrice(TD, mcAll, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
+  const pStar = (Q > 0 || empty) && isFinite(lrE) ? entrantPrice(TD, mcAll, n + 1, empty ? Infinity : Math.max(...fs.map(evP)) * 2) : Infinity;
+  if (empty && !isFinite(pStar)) return null;                         // nobody would buy enough at any price to cover its cost
+  if (empty) mcE = lrE;
+  const entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
   // (Eleventh round: the premises for the biggest kit it could choose that has any: a kit sized for its whole share can wait
   // so long for its machines that no premises are worth taking for it (spaceOptions drops those it would wait the whole
   // horizon for), and a half or a quarter of it still could open. It looked only at the whole share: seed 7's farm beside a
@@ -1919,8 +1950,9 @@ function bankEquityPayday(b, staffed) {
   const k = bookOf(b), e = bankEqNeed(b, k);
   if (!e.all && b.eq > e.need) {
     const x = Math.floor(Math.min(b.eq - e.need, Math.max(0, b.res - RESERVE * k.D)));
-    if (x > 0) { b.res -= x; b.eq -= x; b.cash += x; }
+    if (x > 0) { b.res -= x; b.eq -= x; b.cash += x; return x; }
   } else if (!staffed) bankKeep(b, Math.max(0, b.cash), k, e);
+  return 0;
 }
 // Of the profit a bank could pay out (amt), what it keeps as equity: all of it while equity earns more than the owners'
 // yield, else up to the level it chooses. Moves it from its cash to its vault; returns cents kept.
@@ -3560,7 +3592,8 @@ const openFirms = g => S.firms.filter(f => !f.closed && (g == null || f.g === g)
 // An industry's price: today's output-weighted average over its open businesses.
 function indPrice(g) {
   const fs = openFirms(g), m = fs.reduce((a, f) => a + f.made, 0);
-  return m > 0 ? fs.reduce((a, f) => a + f.price * f.made, 0) / m : fs.reduce((a, f) => a + f.price, 0) / fs.length;
+  if (!fs.length) return (S.lastP && S.lastP[g]) || IND[g].price;     // (Eighteenth round) a trade with nobody in it: its last price
+  return (S.lastP || (S.lastP = []))[g] = m > 0 ? fs.reduce((a, f) => a + f.price * f.made, 0) / m : fs.reduce((a, f) => a + f.price, 0) / fs.length;
 }
 
 function shuffledOrder(n, rng) {
@@ -4852,8 +4885,7 @@ function tick() {
   const vals = new Map();
   const essWorth = (c, hp, g) => {
     let v = vals.get(hp);
-    if (v == null) { let V = 0; if (hp.wgDay === S.day) for (let k = 0; k < NG; k++) if (IND[k].rate && IND[k].shop !== false) V += IND[k].w * hp.wg[k] * IND[k].price;
-      planOf(hp); v = V > 0 ? Math.max(hp.planE, hp.inc > 0 ? 0 : cashAvail(hp) / (S.spell ?? SPELL0)) * RELIEF / V : Infinity; vals.set(hp, v); }
+    if (v == null) { planOf(hp); v = unitWorthK(hp); vals.set(hp, v); }
     return v * IND[g].w * IND[g].price * Math.max(0, c.want[g] - BUY_AT + RELIEF) / RELIEF;
   };
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
@@ -4975,8 +5007,12 @@ function tick() {
     for (const f of S.firms) {
       if (f.closed) continue;
       if (f.g === BANK) {                                              // a bank first keeps some of its earnings as equity (staff or not);
-        bankEquityPayday(f, S.cit.some(c => c.job === f.id));         // equity above what it chooses to keep goes back to its cash
-        f.bkInc = (f.bkInc ?? Math.max(0, f.cash) / P.payday) * 0.75 + 0.25 * Math.max(0, f.cash - (f.cashAfter || 0)) / P.payday;
+        const rel = bankEquityPayday(f, S.cit.some(c => c.job === f.id));   // equity above what it chooses to keep goes back to its cash
+        // What it earned this payday: its cash's growth, less the equity it just released (Eighteenth round). That is its owners'
+        // own money coming back, not income: seed 5, day 799, a new bank lending $2,373 released $66,000 of its founder's
+        // equity, read it as $4,740 a day of income, raised its one worker's rate to $93 an hour (the town's: $10.76), and
+        // then missed 105 paydays over seven years (rates aren't cut for losses).
+        f.bkInc = (f.bkInc ?? Math.max(0, f.cash - rel) / P.payday) * 0.75 + 0.25 * Math.max(0, f.cash - rel - (f.cashAfter || 0)) / P.payday;
       }
       const staff = S.cit.filter(c => c.job === f.id);
       if (!staff.length) { f.payPerWorker = null; if (!f.vacant) f.weeklyWage = null; f.cashAfter = f.g === BANK ? f.cash : fLiq(f); f.payShort = false; continue; }   // dormant: nothing paid out (one looking for staff still shows what it paid)
@@ -5260,7 +5296,8 @@ function tick() {
   for (const f of S.firms) {
     if (f.closed) continue;
     // A business that has had no premises for BIZ_GRACE days (evicted, or its leased building burned, and nothing it can
-    // afford since) closes: its workers are let go (not the last in its industry, which never closes: it keeps looking).
+    // afford since) closes: its workers are let go (not the last in its industry, which never closes: it keeps looking;
+    // Eighteenth round, tried and dropped: letting the last one close too, see DECISIONS).
     const noSpace = f.g !== BANK && ((f.noSp > BIZ_GRACE && openFirms(f.g).length >= 2));
     if (noSpace) { for (const c of S.cit) if (c.job === f.id) layOff(c, f); S.noSpaceClosed++; }
     if (S.cit.some(c => c.job === f.id)) {

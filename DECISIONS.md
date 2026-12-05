@@ -1951,3 +1951,68 @@ Money bad days 0 → 0; collapses 0 → 0; unemployment 1.79% → 1.02% (seed 1 
 end 91.3% → 86.1%; homes at year 10 96.5 → 106; highest markup 137× → 43× (utilities, two sellers, seed 5 day 1624), at
 year end 4.7× → 8.5× (seed 1) / 2.0×. CPI (mean of seeds, yr1 / yr2 / yr5 / yr10) 519 / 674 / 372 / 276 → 359 / 362 / 333
 / 213. quick.sh (4 seeds × 5 years): unemployment 2.12% → 1.74%, worst day 26.8%.
+
+## Eighteenth round (2026-12-05): the minimum-output rule's prerequisites, banks' income, table widths, two fixtures
+Measured with Node traces (one town, at most 10 years per run, seeds 1 and 5) and targeted self-checks in the browser at
+1280×800.
+- **An empty trade's forecast (kept).** `entryView` returned nothing when no business in a trade was making anything, so
+  nobody could see the trade. Now the town's demand there comes from the households themselves (`worthTable`): each at what a
+  unit is worth to it when it first wants one (`unitWorthK`, the same fair share of its usual budget shoppers buy at, now
+  shared with `essWorth`), with its want a day; a business open there but making nothing counts as a newcomer like itself.
+  No price anchor is needed. `indPrice` of a trade with nobody in it is its last price (was 0 ÷ 0). Checked by
+  emptyTradeView (fixture: a trade's machines, stock and crews taken away at day 60: the forecast exists, $17.27 a unit for
+  groceries). emptyTradeDrawsFounder (a founder within a month of a day it pays) held only vacuously on this path: no
+  emptied trade paid within 60 days (best: groceries at 0.45-0.88 of its cost over the horizon); open.
+- **The last business closing without premises: built, tried, dropped.** Letting the last one in a trade close after
+  BIZ_GRACE days without premises emptied trades for years (seed 1: transit empty from day 741; 2,992 trade-empty days in 10
+  years): with households' worths the forecast exists, but a newcomer's long-run cost of a unit (seed 1 transit: $67, at the
+  founder's loan rate and machines at ~$100-300) was 3× the going price ($22), so nobody came back.
+- **The minimum-output rule (`K_FLOOR`) stays: removed and measured, then put back.** Traced cause of the dependence: machine
+  supply. On round 17's code seed 1's machine orders waited 400-700 days (orders $200-590k against ~20 machines a day), the
+  town's main maker ran its own machines down (9,137 → 6,635 units in 4 years) while ~500 units a day were "wanted", and 26%
+  of business-days ran on the floor, 79% of them businesses with no machines at all (startups waiting; one transit startup
+  had $20,930 set aside from day 127 and no machine by day 1,095). Two machine-market causes found:
+  - orders were filled in the businesses' list order, so the oldest businesses took each day's machines and a newer one
+    waited indefinitely (`machWait` already assumed first come, first served), and the maker itself queued behind its
+    customers for its own output;
+  - each day's unfilled instalment of the same machine budget counted again as a lost sale (as shoppers did before round
+    16), and the households' demand curve (`townDemand`) bounding a maker's plan knew nothing of businesses' machine orders,
+    so the maker's planned output swung 600 ↔ 1 a day week to week (priced a test step above average it read only the
+    households) and it let its crew go 9 → 1.
+  Fixed versions of all three were tried (orders first come first served with the maker equipping itself first; an order
+  counted lost once; machine orders as fixed money in manufacturing's demand curve). Without the floor (with and without
+  them): no collapse in the best variant, but seed 1 ran 131 days over 20% out of work, real GDP/person yr10 fell $15.6k →
+  $8.2k, highest markup 70×, and productionUsesCapital, buildingsDelivered, rateFillsCrew failed. With the floor, the
+  machine-market changes didn't help either town (seed 1 unemployment 0.48% → 6.4% in one variant). None kept; open. The
+  next step is the makers' own capital plan (why a maker with a 400-day order book doesn't buy its own machines) and the
+  startups' long-run cost, not the floor.
+- **Seed 5's missed payrolls (traced, fixed: banks' income).** 2,004 short paydays in 10 years, 97% one-person; the top
+  six businesses by count were all banks (~460). A bank measures its income as its cash's growth between paydays; when it
+  released equity it no longer needed back to its cash, that read as income: day 799, a new bank lending $2,373 released
+  $66,364 of its founder's equity, read $4,740 a day of income, raised its worker's rate to $93 an hour (the town's: $10.76;
+  a raise follows the worth of a worker), and, rates never being cut for losses, missed 105 paydays over seven years. Now
+  the equity released is taken out of the income (`bankEquityPayday` returns it). Seed 5's missed payrolls 200 → 177 a year;
+  the rest are mostly one-person repairers and startups whose rent or rate runs above their sales (not traced further).
+- **Seed 5's 80× utility (round 17): not on this path.** It came from round 17's dropped variant; on round 17's kept code
+  seed 5's highest is 43× (utilities, day 1,624). On this round's code: 41.5× (education, day 1,988). Not traced further.
+- **Table cells clipped (newColumnsClipped, fixed).** A column was as wide as its setting and its label; "Loan owed" (120px)
+  clipped "$185,320 · 15.0%". Now each table widens a column (unless the user set its width) to its widest cell, measured in
+  the page after each render (`DataTable.fitCells`; a canvas under-measures the table's tabular digits). Checked by
+  newColumnsClipped and a headless screenshot at 1280×800.
+- **Fixtures rewritten (paths, not checks).** rateRaisedWhenShort: the short business's crew is set to two (how far one raise
+  goes is (worth + n × rate) ÷ (n + 1): exactly 1.5× with five workers, so it passed or failed with whichever business the
+  path put third). rivalStopsRaise: the rival's founder counts what they expect it to earn (`ev0`, the farm's customers at
+  its 15%-lower price), so their stake weighs against other jobs (with none they left on day 251 and it closed); and the
+  rival's machines and technology are set as intended (`r.km = f.km; r.tech = f.tech` had slipped into a comment).
+- **Self-checks, browser 1280×800, targeted:** pass rateRaisedWhenShort, rivalStopsRaise, newColumnsClipped, clippedText,
+  headerWraps, fitsInd, fitsCit, highProfitDrawsEntry, noEntryBelowEntryPrice, monopolyEntry, loneMarkup,
+  easyEntryLimitPrices, startupBecomesCapital, rateFillsCrew, moneyConserved's section, payrollShortLaysOff,
+  startupGetsLoan, emptyTradeView, emptyTradeDrawsFounder (vacuous, above), and every other check in those sections.
+
+### Eighteenth round: results (seeds 1 and 5, 10 years each, round 17 → round 18)
+Money bad days 0 → 0; collapses 0 → 0; unemployment 1.02% → 2.27% (seed 1 0.48 → 2.93, seed 5 1.55 → 1.62); worst day
+23% → 36%; longest run over 20%: 3 / 3 → 120 / 13 days (seed 1, from the banks' change alone: same with only it); missed
+payrolls a year 137 → 178 (seed 1 74 → 179, seed 5 200 → 177); real GDP/person yr10 $13,279 → $14,759; startups a year
+10.2 → 14.1, closed within 3 years 76% → 79%; highest markup 43× → 42× (utilities, seed 1 day 224), at year end 8.5× / 2.0×
+→ 13.5× / 1.8×. CPI (mean of seeds, yr1 / yr2 / yr5 / yr10) 359 / 362 / 333 / 213 → 327 / 429 / 304 / 199. Seed 1's spell
+and missed payrolls are open (not traced: one seed's path moves a lot with any change, see round 6).

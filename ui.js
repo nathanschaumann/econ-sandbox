@@ -975,7 +975,24 @@ class DataTable {
   visCols() { return this.st.order.filter(id => !this.st.hidden.includes(id) && !this.st.deleted.includes(id)).map(id => this.colMap[id]); }
   // Default width is at least wide enough for the label's longest word plus the sort arrow
   // and filter button, so a header wraps between words instead of clipping one.
-  width(c) { return this.st.widths[c.id] || Math.max(c.w || 90, labelFit(c.label)); }
+  // A column is as wide as its own setting, its label and (unless the user set a width) its widest cell's text, so no
+  // single-line cell is ever clipped (Eighteenth round: "Loan owed" at 120px clipped "$185,320 · 15.0%").
+  width(c) { return this.st.widths[c.id] || Math.max(c.w || 90, labelFit(c.label), (this.fit && this.fit[c.id]) || 0); }
+  fitCells(cols) {
+    // Measured in the page itself (the table's tabular digits are wider than a canvas measures): every cell's overflow,
+    // read in one pass after one layout, then the columns widened.
+    const trs = this.tbody.rows; if (!trs.length) return false;
+    const over = cols.map(() => 0);
+    for (const tr of trs) for (let i = 0; i < cols.length; i++) { const td = tr.cells[i]; if (td) { const x = td.scrollWidth - td.clientWidth; if (x > over[i]) over[i] = x; } }
+    const fit = this.fit || (this.fit = {}); let grew = false;
+    cols.forEach((c, i) => {
+      if (!(over[i] > 0) || this.st.widths[c.id]) return;
+      fit[c.id] = this.width(c) + over[i] + 1; grew = true;
+      const col = this.table.querySelector(`col[data-id="${c.id}"]`); if (col) col.style.width = this.width(c) + "px";
+    });
+    if (grew) this.table.style.width = cols.reduce((a, c) => a + this.width(c), 0) + "px";
+    return grew;
+  }
   text(c, r) { const v = c.get(r); return v == null || v === "" ? DASH : c.fmt ? c.fmt(v, r) : String(v); }
   isBlank(v) { return v == null || v === "" || (typeof v === "number" && !isFinite(v)); }
   passes(r) {
@@ -1052,6 +1069,7 @@ class DataTable {
       html += `</tr>`;
     }
     this.tbody.innerHTML = html;
+    if (this.fitCells(cols) && nF > 1 && !this._refit) { this._refit = true; this.renderBody(); this._refit = false; return; }   // (frozen columns' offsets follow the new widths)
     this.shown = rows.length; this.total = total;
     if (this.o.onRender) this.o.onRender(this);
   }
