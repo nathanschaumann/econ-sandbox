@@ -28,6 +28,8 @@ A small-town economy simulation in the browser (served at nschaumann.com/econ-sa
   person out of a long random run, and never loosen a check that describes intended behaviour.
 - Testing budget (Nathan, 2026-12-04: "way too long running tests"; then "just do a single town for 10 years for your
   tests. I'll run the longer tests myself"):
+  - Self-checks (Nathan, 2026-12-05: "less self-checks"): per round, run only the one or two checks that directly
+    test the code you changed, once, at the end. No re-running whole sections or earlier rounds' checks.
   - Our longest test is ONE town for 10 years (`node scripts/run-seed.js <seed> 10 <out.json>`, then summarize.js, or a
     load-sim.js trace), plus `ONLY=<check>` self-checks for the areas touched. quick.sh is fine for a fast sanity check.
   - Never run full.sh or any multi-town 20-year test; Nathan runs those himself. Don't wait on anything long.
