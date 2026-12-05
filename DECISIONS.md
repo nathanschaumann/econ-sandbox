@@ -1730,3 +1730,27 @@ over 20%), and targeted self-checks in the browser at 1280×800.
   paydays in a row (82 in seed 1's first three years) come from businesses whose 30-day sales average lags falling sales.
   Capping the kept crew at the period's actual inflow: 4 seeds × 5 years unemployment 5.5% (spells over 20%: 217-445 days in
   two seeds) against 1.7% without it. Missed payrolls fell anyway with the two changes above (see results). Open.
+- **Startups (traced, not changed).** Seed 1, first two years on this round's code: 26 founders left their business for
+  another job, 14 of those businesses closed; 10 of the 26 had been paid under 80% of their own posted pay (their business
+  missed paydays), 5 left for a job posting less than their own. The forecasts are still far off (realised ÷ expected 0.23,
+  median 0.06): the newcomer's forecast already takes the post-entry (Cournot) price when it is below today's, so the gap is
+  not the surge price alone. Open: an owner-operator who would close the business by leaving is not offered more by its
+  other owners (closing loses their stake too); founders' own pay rates still lag the town's.
+- **Builders' quote (re-checked):** yr 1 / yr 2 $233k / $337k → $170k / $190k; it no longer doubles in year 2.
+- **Not done:** the minimum-output rule; missed payrolls' repeated runs (above).
+- **Fixtures:** interbankBorrows/interbankRepaid (old town path: the chosen bank's vault is now mostly its own equity, so
+  its savers leaving couldn't take it below its reserve; the fixture first pays its equity above the 8% minimum to its
+  owners, money only moves). With that, saversMoveToBetterRate in the same section fails (first day −2 savers at the better
+  bank, 60 of 68 moved within 20 days): open, not loosened.
+- **Self-checks, browser 1280×800, targeted:** pass bankRaisesEquity, payrollShortLaysOff, retireeBuysGroceries,
+  sickStaffsDoctors, loneRaisesWhenInelastic, rivalStopsRaise, rateRaisedWhenShort, moneyConserved (its section),
+  shortBankRaisesRates, stockSoldDownByPrice, startupGetsLoan, undercutNoFloor, interbankBorrows, interbankRepaid; fail
+  saversMoveToBetterRate (above).
+
+### Fourteenth round: results (seeds 1 and 5, 10 years each, round 13 → round 14)
+Money bad days 0 → 0; collapses 0 → 0 (worst day 41% → 46%; days over 20% in a row, longest: seed 1 34, seed 5 140);
+unemployment 3.31% → 3.85% (4 seeds × 5 years: 1.7%); homeless 2.1 → 0.1; owners at the end 72.6% → 80.2%; real GDP/person
+yr10 $12,840 → $8,971; startups a year 9.55 → 10.6, closed within 3 years 85% → 88% (155 of 177); homes built a year 1.35
+→ 1.15; homes at year 10 63 → 65.5; highest markup 40× → 78× (manufacturing, two sellers, year 9); at year end 5.9× →
+24×; missed payrolls a year 158 → 150; bank failures 3/4 → 3/1. CPI (mean of seeds, yr1 / yr2 / yr5 / yr10) ~781 / 1,524
+/ 1,004 / 736 → 628 / 850 / 802 / 386. Construction quote (mean) $233k / $337k / $466k / $309k → $170k / $190k / $227k / $104k.

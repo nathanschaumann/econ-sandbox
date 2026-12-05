@@ -1731,6 +1731,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       // (a bank that has lent out most of its savings, so savers leaving can take it below its reserve; the most reserves of those)
       // (Since businesses bank their spare cash, a bank's vault can be mostly its own equity: the one with the most savings of those.)
       const a = (old.filter(b => b.res < 0.5 * bookOf(b).D).length ? old.filter(b => b.res < 0.5 * bookOf(b).D) : old).sort((x, y) => bookOf(y).D - bookOf(x).D || y.res - x.res)[0], req = () => RESERVE * bookOf(a).D;
+      // (Fourteenth round: banks now raise equity for the loans they turn away, so on this path the chosen bank's vault was
+      // mostly its own equity and its savers leaving could not take it below its reserve. Fixture: its equity above the
+      // legal minimum is paid out to its owners first; money only moves.)
+      { const x = Math.max(0, Math.min(a.res, Math.floor(a.eq - CAP_REQ * bookOf(a).L))); if (x > 0) { a.res -= x; a.eq -= x; payOwners(a, x); } }
       const savesAt = id => [...S.cit, ...S.firms.filter(z => z.g !== BANK && !z.closed)].filter(c => c.bk === id && c.dep > 0);   // its savers, businesses included
       const from = savesAt(a.id).sort((x, y) => y.dep - x.dep || (x.g == null) - (y.g == null)), moved = [];
       for (const c of from) { if (a.res < req() * 0.5) break; const x = c.dep; moveDep(c, rich, x); moved.push([c, x]); }
