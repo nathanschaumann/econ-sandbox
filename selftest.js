@@ -1166,7 +1166,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const v1 = setUp(f, 1.5); tick();
     const nf = openFirms(g).find(x => x.founded === S.day), fo = nf ? S.cit[nf.founder - 1] : null;
     out.profitEntry = { industry: IND[g].id, before: n0, after: openFirms(g).length, startups: S.startups - su0, gainBelow: +(v0.profitH / v0.need).toFixed(2), gainAbove: +(v1.profitH / v1.need).toFixed(2) };
-    out.highProfitDrawsEntry = v1.profitH > v1.need && !!nf && openFirms(g).length === n0 + 1 && fo.lowDays < params.startupDays;
+    // (Rewritten 2026-12-04, fifth round: it asked for exactly one newcomer, which held while each newcomer expected an equal
+    // share of all the town buys. Now each expects what its own capacity makes at the price, so several small ones may open
+    // the same day; each looks after the last has opened, and none opens once the town's purchases at the price are taken.)
+    const vE = entryView(g), pE = vE.entP(vE.pMin), newN = openFirms(g).length - n0;
+    out.highProfitDrawsEntry = v1.profitH > v1.need && !!nf && newN >= 1 && fo.lowDays < params.startupDays && (newN - 1) * vE.qE <= vE.D(pE);
     out.entryMoneyConserved = money() === S.total && m0 === S.total; params.startCostX = cx0; });
   // Banks price each loan (see "Pricing each loan"). A fresh town on day 60 (its two founding banks).
   sec(["loanRisk","loanRateRisesWithRisk","loanPeak","refusesBeyondPeak","shortBank","shortBankRaisesRates","loanPricingMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < WARM; d++) tick();

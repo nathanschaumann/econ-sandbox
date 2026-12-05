@@ -734,9 +734,13 @@ function entryView(g) {
   const kbE = !sp ? 0 : sp.kind === "land" ? cbE / Math.max(1, kP.b) : S.lots[sp.lot].biz.u, kmE = (cost - cbE) / Math.max(1, kP.m);
   const aQ = IND[g].per * tS.tech * (1 - tS.rs) * (R.b > 0 ? Math.pow(kbE / R.b, IND[g].aB) : 1) * (R.m > 0 ? Math.pow(kmE / R.m, IND[g].aM) : 1);
   const wE = (hr || avgHr() || 0) * HOURS_DAY * seasoned(g);          // a seasoned worker's pay a day (cents)
+  // Businesses just opened that make nothing yet will sell too: each is counted as taking what a newcomer like this one
+  // would make (its capacity at the price) before the rest is shared among the sellers and this newcomer.
+  const young = n - fs.length;
+  const capQ = p => { if (!(aQ > 0) || !(wE > 0)) return [0, 0]; if (!(aK > 0)) return [Infinity, Infinity]; const L = Math.pow((1 - aK) * aQ * p * 100 / wE, 1 / aK); return [aQ * Math.pow(L, 1 - aK), L]; };
   const ownQ = p => {                                                 // [units a day, labour units] it would make at p dollars
-    const sh = TD.D(p) / (n + 1); if (!(sh > 0) || !(aQ > 0) || !(wE > 0)) return [0, 0];
-    let L = aK > 0 ? Math.pow((1 - aK) * aQ * p * 100 / wE, 1 / aK) : Infinity, q = aK > 0 ? aQ * Math.pow(L, 1 - aK) : Infinity;
+    let [q, L] = capQ(p); if (!(q > 0)) return [0, 0];
+    const sh = Math.max(0, TD.D(p) - young * q) / (fs.length + 1); if (!(sh > 0)) return [0, 0];
     if (!(q <= sh)) { q = sh; L = Math.pow(sh / aQ, 1 / (1 - aK)); }
     return [q, L];
   };
@@ -4837,7 +4841,7 @@ function tick() {
     if (own > ownPayNow(c, avgWage, tw)) c.lowDays++; else c.lowDays = 0;
   }
   // As many as find it worth it: after each opening the next would-be founder looks again (the newcomer takes its share).
-  if (P.startupDays) for (let t = take; startupsDay(avgWage, essDay, t); ) t = founderTakes(avgWage);
+  if (P.startupDays) for (let t = take; startupsDay(avgWage, essDay, t); ) { BP_CACHE = null; EV_FUND = null; t = founderTakes(avgWage); }   // after an opening the next founder sees it (the day's cached forecasts were from before it)
   // 8. Closing: a business with nobody working closes if its industry has another open one.
   //    Its cash goes to its owners as a final dividend. Before that:
   //    - Handing off: while it's worth more running than closed by more than the wait has cost, it stays open
