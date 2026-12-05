@@ -972,6 +972,17 @@ function entryViewNow(g, all, fs) {
       pStar = Math.max(0.01, pc); atP.clear();
     }
   }
+  // (Twenty-ninth round) Where the sellers' slope does give a Cournot price, that price assumes each newcomer makes its equal
+  // share. A newcomer can't make less than its plan (a one-worker repairer's full day, 0.44 repairs, was more than each
+  // newcomer's share), so what it and the businesses opened but not yet making plan beyond their shares is extra output the
+  // town only buys at a lower price, along the same slope: p = pStar x (X / (X + extra))^(1/s). Seed 1, day 498 (round 28):
+  // six repairers opened the same day, each counting the others only as an equal share.
+  if (g !== B && !empty && isFinite(pStar) && !TD.nodes && TD.s > 0 && isFinite(lrE) && pRef > 0) {
+    const X = Q * Math.pow(pStar / pRef, -TD.s), sh = X / (n + 1);
+    let extra = Math.max(0, planAt(pMin).q - sh);
+    for (const f of all) if (!fs.includes(f)) extra += Math.max(0, (f.planQ > 0 ? f.planQ : 0) - sh);
+    if (extra > 0 && X > 0) { pStar = Math.max(0.01, pStar * Math.pow(X / (X + extra), 1 / TD.s)); atP.clear(); }
+  }
   const kSu = suTrack(g), sc = x => x > 0 ? kSu * x : x;              // how past startups did against what their founders expected (a loss is never scaled: a poor record can't turn it into a profit)
   const rawAt = p => { const o = planAt(p); return o.prDay * o.Hw; };   // before the track record; nothing made while it waits for its capital
   const p0 = planAt(pMin), full = p0.full, kit0 = p0.kit, cbE0 = p0.cb, cost = p0.cost;
