@@ -1255,3 +1255,12 @@ Measured with Node probes (seeds 1-5, 3-17.5 years; probes in the session, not k
   output the town's budgets can never buy back: no price draws a newcomer, the entry price is infinite, and no threat is
   ever weighed. The barrier has to come from money nobody has (founders' wealth), not from the cost; not yet rewritten.
 - Not done: homelessness with empty homes (task 4).
+
+### Sixth round: results
+full.sh, 16 seeds × 20 years (frozen copy of 9c8b78e; round 5 → round 6): money bad days 0 on every seed (seed 5 had
+900); collapses 2 → 3; unemployment 10.93% → 10.54%; homeless avg (yr20) 21.9 (28.8) → 26.8 (26.3); owners (yr20) 31.6%
+(24.1%) → 30.2% (29.6%); homes yr20 77.6 → 90.9 (34.4 apartments); real GDP/person yr20 $6,308 → $6,056; founder loans
+0.667 defaults a loan-year at 35.5%; company loans 0.356 at 27.1%; bank failures/seed 2.44 (banks open 1.39); highest
+markup 808× (a utility, day 4,963; year-end high 37×, median seed's highest 40×); one-seller industries yr20 9.56 → 9.00;
+startups realised 16% of expected in total (median 7%), 1,584 of 1,771 closed within 3 years; 96% of days had both
+homeless people and empty homes (on those days 28 homeless, 42.5 empty homes).
