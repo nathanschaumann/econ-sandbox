@@ -700,14 +700,28 @@ function bestPrice(pr, lo, TD) {
 // more or less (Cournot): (p − mc) × N × (how many fewer units the town buys for each dollar more) = what the town buys.
 // Found by climbing from the cost of a unit (mc, dollars) in 1% steps up to hi. Builders (a constant-elasticity curve):
 // the markup N·s ÷ (N·s − 1).
+// (Eleventh round) On the households' curve the price is found as the sellers themselves would reach it: each, given what
+// the others make, picks the price that earns it most on the rest of the town's purchases, (p − mc) × (D(p) − others'),
+// searched over the whole curve (bestPrice's segments); the others then make their share at that price, and so on until
+// nobody changes (the Cournot equilibrium). It climbed from the cost and took the first price where the local condition
+// held, and the households' curve is a staircase of budgets: one steep step just above the cost stopped the climb. Seed 7's
+// utilities: the newcomer expected $10.86 on its own cost of $9.71 (the incumbent charging $336) where each of two sellers
+// would earn most near $20, so entry never paid beside a seller at 50× its cost.
 function entrantPrice(TD, mc, N, hi) {
   if (!TD.nodes) return N * TD.s > 1 ? mc * N * TD.s / (N * TD.s - 1) : Infinity;
-  for (let p = mc * 1.01, i = 0; p < hi && i < PRICE_LADDER * 10; p *= 1.01, i++) {
-    const q = TD.D(p); if (!(q > 0)) break;
-    const dq = (TD.D(p / 1.005) - TD.D(p * 1.005)) / (p * 0.01);
-    if ((p - mc) * N * dq >= q) return p;
-  }
-  return Infinity;
+  if (!(TD.D(mc) > 0)) return Infinity;
+  const ns = TD.nodes.filter(x => x > mc).concat([mc]).sort((a, b) => a - b);
+  const best = Qo => {                                                 // its most-profit price when the others make Qo
+    let bp = mc, bv = 0;
+    for (let i = 0; i < ns.length; i++) {
+      const a = ns[i], b = ns[i + 1] ?? ns[i]; if (!(TD.D(a) > Qo)) break;   // (demand falls with the price: nothing left for it above here)
+      for (let j = 0; j <= PRICE_SEG; j++) { const p = a + (b - a) * j / PRICE_SEG, v = (p - mc) * (TD.D(p) - Qo); if (v > bv) { bv = v; bp = p; } }
+    }
+    return bp;
+  };
+  let p = Math.min(hi, ns[ns.length - 1]);
+  for (let i = 0; i < 60; i++) { const np = best((N - 1) / N * TD.D(p)); if (Math.abs(np - p) <= 1e-4 * p) { p = np; break; } p = i < 30 ? np : (p + np) / 2; }   // (halfway steps after 30, should a staircase make it cycle)
+  return p >= hi ? Infinity : p;
 }
 // How long a newcomer expects a business to last, in years, discounted: 1 ÷ (the owners' required yield + the town's
 // closure rate a business-year). The closure rate is the town's record (closures ÷ business-years), started from the US
@@ -776,7 +790,12 @@ function entryViewNow(g, all, fs) {
   // cheapest (or nobody buys from it). (It used to price from the incumbents' marginal cost and came in below its own.)
   const mcAll = (cI.reduce((a, c) => a + c, 0) + (young + 1) * lrD) / (n + 1);   // (the Cournot price counts every seller's own cost: their average)
   const pStar = Q > 0 && isFinite(lrE) ? entrantPrice(TD, mcAll, n + 1, Math.max(...fs.map(evP)) * 2) : Infinity, entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
-  const kitA = kitFor(entP(pMin)).map(k => X * k), sp = spaceOptions(g, Math.round(kitA[0] * kP.b) + Math.round(kitA[1] * kP.m), 0, Math.round(kitA[0] * kP.b))[0], spU = sp && sp.kind !== "land" ? S.lots[sp.lot].biz.u : null;
+  // (Eleventh round: the premises for the biggest kit it could choose that has any: a kit sized for its whole share can wait
+  // so long for its machines that no premises are worth taking for it (spaceOptions drops those it would wait the whole
+  // horizon for), and a half or a quarter of it still could open. It looked only at the whole share: seed 7's farm beside a
+  // lone seller at 1.5× its entry price planned $262k of equipment, 998 days of the manufacturers' sales, so nobody could open.)
+  let sp = null; for (let s = 1, i = 0; i < 8 && !sp; i++, s /= 2) { const kitA = kitFor(entP(pMin), s).map(k => X * k); sp = spaceOptions(g, Math.round(kitA[0] * kP.b) + Math.round(kitA[1] * kP.m), 0, Math.round(kitA[0] * kP.b))[0] || null; }
+  const spU = sp && sp.kind !== "land" ? S.lots[sp.lot].biz.u : null;
   // Its premises (see spaceOptions): the cheapest it could have for its full kit; a lot bought or a building bought is part of
   // what it pays up front, a lease's rent a running cost over the horizon, and so is its payroll while it waits for its
   // machines or building. No space to be had: nobody can open.
