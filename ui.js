@@ -1688,8 +1688,8 @@ function renderTiles() {
    Each graph is one .sec cell; sections are full-row headings in #mid-card's 5-column grid. Hidden and deleted graphs are kept in
    localStorage ("econ.graphs") and skipped when drawing. Deleted ones never come back; hidden ones are listed under Settings.
    ========================================================================== */
-const graphState = Object.assign({ hidden: [], deleted: [], log: [], collapsed: [] }, lsGet("econ.graphs") || {});
-if (!Array.isArray(graphState.collapsed)) graphState.collapsed = [];
+const graphState = Object.assign({ hidden: [], deleted: [], log: [], collapsed: [], pinned: [] }, lsGet("econ.graphs") || {});
+for (const k of ["collapsed", "pinned"]) if (!Array.isArray(graphState[k])) graphState[k] = [];
 function graphShown(id) { return !graphState.hidden.includes(id) && !graphState.deleted.includes(id); }
 const cvSec = id => document.getElementById(id).closest(".sec");
 const GRAPHS = [
@@ -1723,6 +1723,7 @@ const GRAPH_SECTIONS = [
     + `<svg viewBox="0 0 24 24" style="stroke-width:1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>`
     + `<span class="g-menu" role="menu" hidden>`
     + `<button type="button" class="g-mi" data-act="full" role="menuitem">${ic('<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/>')}<span class="g-full-l">Full screen</span></button>`
+    + `<button type="button" class="g-mi" data-act="pin" role="menuitem">${ic('<path d="M6 2h4M7 2v4.5L4.5 9h7L9 6.5V2M8 9v5"/>')}<span class="g-pin-l">Pin to top</span></button>`
     + `<button type="button" class="g-mi g-log" data-act="log" role="menuitem">${ic('<path d="M2 14V2M2 14h12M4 12c3 0 4-2 5-4s2-5 5-5"/>')}<span class="g-log-l">Log scale</span></button>`
     + `<button type="button" class="g-mi" data-act="hide" role="menuitem">${ic('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5l11-11"/>')}Hide</button>`
     + `<button type="button" class="g-mi" data-act="del" role="menuitem">${ic('<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/>')}Delete</button>`
@@ -1730,6 +1731,8 @@ const GRAPH_SECTIONS = [
   for (const g of GRAPHS) g.sec.insertAdjacentHTML("beforeend", acts);
   const sections = GRAPH_SECTIONS.map(([title, ids]) => ({ title, graphs: ids.map(id => { placed.add(id); return byId[id]; }) }));
   for (const g of GRAPHS) if (!placed.has(g.id)) sections[sections.length - 1].graphs.push(g);   // a graph added later and not listed above
+  // Pinned (Nathan, 2026-12-06): graphs pinned from their settings wheel move to this section at the top, in the order pinned.
+  sections.unshift({ title: "Pinned", pinned: true, graphs: [] });
   for (const s of sections) {
     // Each section collapses on its own (Nathan, 2026-12-06): click its title band; remembered with the other graph settings.
     s.head = document.createElement("button"); s.head.type = "button"; s.head.className = "g-sec-h";
@@ -1739,13 +1742,15 @@ const GRAPH_SECTIONS = [
     for (const g of s.graphs) card.appendChild(g.sec);
   }
   card.querySelectorAll(":scope > .row2").forEach(r => r.remove());
-  var graphSections = sections;
+  var chartsBar = card.querySelector(":scope > .charts-bar");
+  var graphSections = sections, graphById = byId;
   card.addEventListener("click", e => {
     const b = e.target.closest(".g-btn, .g-mi"); if (!b) return;
     const sec = b.closest(".sec"), id = sec.dataset.graph, act = b.dataset.act;
     if (act === "menu") { const m = sec.querySelector(".g-menu"), open = m.hidden; closeGraphMenus(); m.hidden = !open; sec.classList.toggle("menu-open", open); return; }
     closeGraphMenus();
     if (act === "full") { setFullGraph(sec.classList.contains("g-full") ? null : sec); return; }
+    if (act === "pin") { graphState.pinned = graphState.pinned.includes(id) ? graphState.pinned.filter(x => x !== id) : [...graphState.pinned, id]; tip.classList.remove("show"); hideChartTip(); applyGraphs(); return; }
     if (act === "log") { graphState.log = graphState.log.includes(id) ? graphState.log.filter(x => x !== id) : [...graphState.log, id]; applyGraphs(); return; }
     if (act === "del" && !confirm("Delete this graph? It won't come back.")) return;
     if (sec.classList.contains("g-full")) setFullGraph(null);
@@ -1773,11 +1778,19 @@ function applyGraphs() {
   lsSet("econ.graphs", graphState);
   ui.logIds = graphState.log.slice();
   for (const g of GRAPHS) { g.sec.hidden = !graphShown(g.id); const on = graphState.log.includes(g.id); g.sec.classList.toggle("log-on", on); g.sec.querySelector(".g-log-l").textContent = on ? "Log scale: on" : "Log scale: off"; }
+  graphState.pinned = graphState.pinned.filter(id => graphById[id] && !graphState.deleted.includes(id));
+  const order = [];
   for (const s of graphSections) {
-    const shown = s.graphs.filter(g => graphShown(g.id)), shut = graphState.collapsed.includes(s.title);
+    s.cur = s.pinned ? graphState.pinned.map(id => graphById[id]) : s.graphs.filter(g => !graphState.pinned.includes(g.id));
+    order.push(s.head, ...s.cur.map(g => g.sec));
+  }
+  if (order.some((n, i) => n.previousElementSibling !== (i ? order[i - 1] : chartsBar))) chartsBar.after(...order);
+  for (const g of GRAPHS) g.sec.querySelector(".g-pin-l").textContent = graphState.pinned.includes(g.id) ? "Unpin" : "Pin to top";
+  for (const s of graphSections) {
+    const shown = s.cur.filter(g => graphShown(g.id)), shut = graphState.collapsed.includes(s.title);
     s.head.hidden = !shown.length; s.head.classList.toggle("shut", shut); s.head.setAttribute("aria-expanded", String(!shut));
     s.head.querySelector(".g-sec-n").textContent = shut ? `${shown.length} graph${shown.length === 1 ? "" : "s"}` : "";
-    if (shut) for (const g of s.graphs) g.sec.hidden = true;
+    if (shut) for (const g of s.cur) g.sec.hidden = true;
   }
   const el = document.getElementById("hiddenGraphs"), hid = GRAPHS.filter(g => graphState.hidden.includes(g.id));
   el.innerHTML = `<div class="hg-h"><b>Hidden graphs</b><span class="spacer"></span>${hid.length > 1 ? `<button class="btn sm" data-show="all">Show all</button>` : ""}</div>`
