@@ -240,3 +240,8 @@ body { height: auto; overflow-y: auto; }
 .grid { display: flex; flex-direction: column; }
 #mid-card { overflow: visible; }
 #right-card { height: calc(100dvh - 24px); min-height: 600px; }
+/* Five charts per row (Nathan, 2026-12-06): every chart is one cell of a 5-column grid; Prices (already 5 panels across) spans the row. */
+#mid-card { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 16px; align-content: start; }
+#mid-card > .sec { grid-column: 1 / -1; }
+#mid-card > .row2 { display: contents; }
+#mid-card .sec-h { flex-wrap: wrap; row-gap: 2px; }

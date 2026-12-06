@@ -656,7 +656,10 @@ function drawTech() {
   const { ctx, w, h } = prep(cvTech);
   const t = S.hist.tech, avg = techAvg(), len = avg.length, [i0, i1] = rangeIdx(len);
   const top = TECH_G.slice().sort((a, b) => (t[b][i1] || 0) - (t[a][i1] || 0) || a - b).slice(0, 3), cols = [COL.s1, COL.s2, COL.s3];
-  const area = { x0: 36, x1: w - 44, y0: 20, y1: h - 16 };
+  // Legend items laid out first, wrapping onto more rows when the chart is narrow (five charts to a row).
+  const legItems = top.map((g, k) => [IND[g].ind, cols[k], false]).concat([["Average of all 11", COL.muted, true]]), legPos = [];
+  { let x = 36, y = 7; for (const [n] of legItems) { const wd = 18 + ctx.measureText(n).width; if (x > 36 && x + wd > w - 4) { x = 36; y += 13; } legPos.push([x, y]); x += wd + 14; } }
+  const area = { x0: 36, x1: w - 44, y0: legPos[legPos.length - 1][1] + 13, y1: h - 16 };
   let mx = 1; for (const g of top) for (let i = i0; i <= i1; i++) if (t[g][i] > mx) mx = t[g][i];
   const py = yAxis(ctx, area, 1, Math.max(1.1, 1 + (mx - 1) * 1.08), v => v.toFixed(v < 2 ? 2 : 1) + "×", 3);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
@@ -664,13 +667,11 @@ function drawTech() {
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
   ctx.setLineDash([4, 3]); line(ctx, avg, i0, i1, px, py, COL.muted, 1.5); ctx.setLineDash([]);
   for (let k = top.length - 1; k >= 0; k--) line(ctx, t[top[k]], i0, i1, px, py, cols[k]);
-  { const items = top.map((g, k) => [IND[g].ind, cols[k], false]).concat([["Average of all 11", COL.muted, true]]), gap = 14, sw = 14;   // legend row along the top
-    let x = area.x0; ctx.textAlign = "left";
-    for (const [n, c, dash] of items) {
-      ctx.fillStyle = c; if (dash) { ctx.fillRect(x, 6, 5, 2); ctx.fillRect(x + 8, 6, 6, 2); } else ctx.fillRect(x, 6, sw, 3);
-      x += sw + 4; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + gap;
-    }
-    techGeom = { legendEnd: x - gap }; }
+  { ctx.textAlign = "left"; let end = 0;   // legend, at the positions worked out above
+    legItems.forEach(([n, c, dash], k) => { const [x, y] = legPos[k];
+      ctx.fillStyle = c; if (dash) { ctx.fillRect(x, y - 1, 5, 2); ctx.fillRect(x + 8, y - 1, 6, 2); } else ctx.fillRect(x, y - 1, 14, 3);
+      ctx.fillStyle = COL.muted; ctx.fillText(n, x + 18, y); end = Math.max(end, x + 18 + ctx.measureText(n).width); });
+    techGeom = { legendEnd: end }; }
   const labs = top.map((g, k) => [t[g][i1], cols[k]]).concat([[avg[i1], COL.muted]]).filter(l => l[0] != null).map(([v, c]) => [v, py(v), c]).sort((a, b) => a[1] - b[1]);
   for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 12) labs[k][1] = labs[k - 1][1] + 12;
   ctx.textAlign = "left";
