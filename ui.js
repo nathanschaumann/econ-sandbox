@@ -157,70 +157,61 @@ function line(ctx, data, i0, i1, px, py, color, width = 2) {
 }
 const ui = { priceMode: lsGet("econ.priceMode") || "usd", range: lsGet("econ.range") || "all", hoverDay: null, hist: null, bars: {} };
 
-/* ---- Prices: small multiples, one panel per good, plus home price, rent and their ratio ---- */
-const cvPrices = document.getElementById("cvPrices");
+/* ---- Prices: one small chart per good or service, plus home price, construction price, rent and their ratio.
+   Each is its own graph (own cell and canvas) so it can be hidden; "$ / % of start" sits at the top of the charts card. ---- */
 let pricePanels = [];
-const PANELS = [0, 1, 3, 4, 5, 6, 7, 8, 9, REP].map(g => ({ label: IND[g].good, data: () => S.hist.price[g], base: () => S.hist.price[g][0], fmt: v => fmtUSD(v), axis: shortUSD }))
+const PANELS = [0, 1, 3, 4, 5, 6, 7, 8, 9, REP].map(g => ({ id: "price" + g, label: IND[g].good, data: () => S.hist.price[g], base: () => S.hist.price[g][0], fmt: v => fmtUSD(v), axis: shortUSD }))
   .concat([
-    { label: "Home price", data: () => S.hist.price[B], base: () => S.hist.price[B][0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
-    { label: "Construction price", data: () => S.hist.bld, base: () => S.hist.bld[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "The cheapest builder's quote for the building of a standard 2-bedroom home (what a business or an owner rebuilding pays). Builders price for profit, never below what their crew costs them." },
-    { label: "Rent per month", data: () => S.hist.rent, base: () => S.hist.rent[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Average monthly rent on current leases, for a home in full repair." },
-    { label: "Price ÷ yearly rent", data: () => S.hist.ratio, base: () => S.hist.ratio[0], fmt: v => v.toFixed(1) + " yrs", axis: t => String(t), tip: "Home price divided by a year's rent: how many years of rent it takes to buy. The US runs about 15-20." },
+    { id: "homePrice", label: "Home price", data: () => S.hist.price[B], base: () => S.hist.price[B][0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
+    { id: "bldPrice", label: "Construction price", data: () => S.hist.bld, base: () => S.hist.bld[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "The cheapest builder's quote for the building of a standard 2-bedroom home (what a business or an owner rebuilding pays). Builders price for profit, never below what their crew costs them." },
+    { id: "rent", label: "Rent per month", data: () => S.hist.rent, base: () => S.hist.rent[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Average monthly rent on current leases, for a home in full repair." },
+    { id: "ratio", label: "Price ÷ yearly rent", data: () => S.hist.ratio, base: () => S.hist.ratio[0], fmt: v => v.toFixed(1) + " yrs", axis: t => String(t), tip: "Home price divided by a year's rent: how many years of rent it takes to buy. The US runs about 15-20." },
   ]);
-function drawPrices() {
-  const { ctx, w, h } = prep(cvPrices);
-  const cols = 5, rows = Math.ceil(PANELS.length / cols), gx = 12, gy = 8;
-  const pw = (w - gx * (cols - 1)) / cols, ph = (h - gy * (rows - 1)) / rows;
-  const len = S.hist.citCash.length, [i0, i1] = rangeIdx(len);
-  const pct = ui.priceMode === "pct";
-  const series = PANELS.map(P => P.data()), bases = PANELS.map(P => P.base());
-  const val = (g, i) => pct ? series[g][i] / bases[g] * 100 : series[g][i];
+PANELS.forEach((P, g) => {
+  const s = document.createElement("div"); s.className = "sec";
+  s.innerHTML = `<div class="sec-h"><b${P.tip ? ` data-tip="${esc(P.tip)}"` : ""}>${esc(P.label)}</b></div><div class="cv-wrap"><canvas id="cvPrice_${P.id}"></canvas></div>`;
+  document.getElementById("mid-card").appendChild(s);
+  P.g = g; P.cv = s.querySelector("canvas");
+  P.cv.addEventListener("mousemove", e => {
+    const p = pricePanels.find(q => q.g === g); if (!p) return;
+    const r = P.cv.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left - p.area.x0) / (p.area.x1 - p.area.x0)));
+    const day = Math.round(p.i0 + f * (p.i1 - p.i0)); ui.hoverDay = day;
+    const v = P.data()[day], ch = (v / P.base() - 1) * 100;
+    showChartTip(`<b>${esc(P.label)}</b> · day ${day}<br>${P.fmt(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>${P.tip ? `<br><span style="opacity:.7">${esc(P.tip)}</span>` : ""}`, e.clientX, e.clientY);
+    drawPrices();
+  });
+  P.cv.addEventListener("mouseleave", () => { ui.hoverDay = null; hideChartTip(); drawPrices(); });
+});
+function drawPrices() {   // every shown price chart (in "% of start" they share one scale, so they're drawn together)
+  const len = S.hist.citCash.length, [i0, i1] = rangeIdx(len), pct = ui.priceMode === "pct";
+  const vis = PANELS.filter(P => graphShown(P.id)), val = (P, i) => pct ? P.data()[i] / P.base() * 100 : P.data()[i];
   let sharedMin = Infinity, sharedMax = -Infinity;
-  if (pct) for (let g = 0; g < PANELS.length; g++) for (let i = i0; i <= i1; i++) { const v = val(g, i); if (v < sharedMin) sharedMin = v; if (v > sharedMax) sharedMax = v; }
+  if (pct) for (const P of vis) for (let i = i0; i <= i1; i++) { const v = val(P, i); if (v < sharedMin) sharedMin = v; if (v > sharedMax) sharedMax = v; }
   pricePanels = [];
-  for (let g = 0; g < PANELS.length; g++) {
-    const x = (g % cols) * (pw + gx), y = Math.floor(g / cols) * (ph + gy);
-    const bottomRow = g + cols >= PANELS.length;
+  for (const P of vis) {
+    const { ctx, w, h } = prep(P.cv), series = P.data();
     let mn = sharedMin, mx = sharedMax;
-    if (!pct) { mn = Infinity; mx = -Infinity; for (let i = i0; i <= i1; i++) { const v = val(g, i); if (v < mn) mn = v; if (v > mx) mx = v; } mn = Math.min(mn, 0); }
+    if (!pct) { mn = Infinity; mx = -Infinity; for (let i = i0; i <= i1; i++) { const v = val(P, i); if (v < mn) mn = v; if (v > mx) mx = v; } mn = Math.min(mn, 0); }
     if (mx - mn < 1e-9) { mx = mn + (pct ? 10 : Math.max(0.5, mx * 0.2)); }
-    ctx.font = FONT;
-    const axW = Math.max(...niceTicks(mn, mx, 3).ticks.map(t => ctx.measureText(pct ? t + "%" : PANELS[g].axis(t)).width));
-    const area = { x0: x + Math.max(26, axW + 6), x1: x + pw - 4, y0: y + 36, y1: y + ph - (bottomRow ? 14 : 3) };
-    const vTxt = pct ? Math.round(val(g, i1)) + "%" : PANELS[g].fmt(series[g][i1]);
-    ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.font = FONT;
-    ctx.fillText(fitText(ctx, PANELS[g].label, pw - 2), x, y + 6);
-    ctx.font = FONT_B; ctx.fillStyle = COL.text; ctx.fillText(vTxt, x, y + 20); ctx.font = FONT;
-    const py = yAxis(ctx, area, mn, mx, pct ? (t => t + "%") : PANELS[g].axis, 3);
+    const axW = Math.max(...niceTicks(mn, mx, 3).ticks.map(t => ctx.measureText(pct ? t + "%" : P.axis(t)).width));
+    const area = { x0: Math.max(26, axW + 6), x1: w - 4, y0: 24, y1: h - 16 };
+    ctx.textAlign = "left"; ctx.font = FONT_B; ctx.fillStyle = COL.text; ctx.fillText(pct ? Math.round(val(P, i1)) + "%" : P.fmt(series[i1]), 0, 8); ctx.font = FONT;
+    const py = yAxis(ctx, area, mn, mx, pct ? (t => t + "%") : P.axis, 3);
     const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
     if (pct) { ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); const y100 = Math.round(py(100)) + .5; ctx.beginPath(); ctx.moveTo(area.x0, y100); ctx.lineTo(area.x1, y100); ctx.stroke(); ctx.setLineDash([]); }
-    if (bottomRow) {
-      const endTxt = `day ${i1}`, startTxt = `${i0}`;
-      ctx.fillStyle = COL.muted; ctx.textAlign = "right"; ctx.fillText(endTxt, area.x1, area.y1 + 9);
-      if (ctx.measureText(startTxt + endTxt).width + 12 < area.x1 - area.x0) { ctx.textAlign = "left"; ctx.fillText(startTxt, area.x0, area.y1 + 9); }
-    }
-    line(ctx, series[g].map((_, i) => val(g, i)), i0, i1, px, py, COL.s1);
+    ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
+    ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+    line(ctx, series.map((_, i) => val(P, i)), i0, i1, px, py, COL.s1);
     if (ui.hoverDay != null && ui.hoverDay >= i0 && ui.hoverDay <= i1) {
       const hx = Math.round(px(ui.hoverDay)) + .5;
       ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
-      const vy = py(val(g, ui.hoverDay));
+      const vy = py(val(P, ui.hoverDay));
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, vy, 5, 0, 7); ctx.fill();
       ctx.fillStyle = COL.s1; ctx.beginPath(); ctx.arc(hx, vy, 4, 0, 7); ctx.fill();
     }
-    pricePanels.push({ g, x, y, pw, ph, area, i0, i1 });
+    pricePanels.push({ g: P.g, area, i0, i1 });
   }
 }
-cvPrices.addEventListener("mousemove", e => {
-  const r = cvPrices.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  const p = pricePanels.find(p => mx >= p.x && mx <= p.x + p.pw && my >= p.y && my <= p.y + p.ph);
-  if (!p) { ui.hoverDay = null; hideChartTip(); drawPrices(); return; }
-  const f = Math.min(1, Math.max(0, (mx - p.area.x0) / (p.area.x1 - p.area.x0)));
-  const day = Math.round(p.i0 + f * (p.i1 - p.i0)); ui.hoverDay = day;
-  const P = PANELS[p.g], v = P.data()[day], ch = (v / P.base() - 1) * 100;
-  showChartTip(`<b>${esc(P.label)}</b> · day ${day}<br>${P.fmt(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>${P.tip ? `<br><span style="opacity:.7">${esc(P.tip)}</span>` : ""}`, e.clientX, e.clientY);
-  drawPrices();
-});
-cvPrices.addEventListener("mouseleave", () => { ui.hoverDay = null; hideChartTip(); drawPrices(); });
 
 /* ---- Money: citizens vs industries ---- */
 // Trailing average over one pay period, so the payday sawtooth doesn't hide the trend.
@@ -386,7 +377,10 @@ function bizTop(i1) {
 function bizChart(cv, key, geomKey, hoverKey, opt) {
   const { ctx, w, h } = prep(cv);
   const len = S.hist.index.length, [i0, i1] = rangeIdx(len), { all, top } = bizTop(i1), topIds = new Set(top.map(x => x[0]));
-  const area = { x0: opt.x0, x1: w - 52, y0: 20, y1: h - 16 };
+  // Legend (the five largest, then "N others") laid out first, wrapping onto more rows when narrow, like drawTech's.
+  const nOthers = all.length - top.length, legItems = top.map(([id], k) => [S.firms[id].name, BIZ_COLS[k], 3]).concat(nOthers > 0 ? [[`${nOthers} others`, COL.axis, 2]] : []), legPos = [];
+  { let x = opt.x0, y = 7; for (const [n] of legItems) { const wd = 18 + ctx.measureText(n).width; if (x > opt.x0 && x + wd > w - 4) { x = opt.x0; y += 13; } legPos.push([x, y]); x += wd + 14; } }
+  const area = { x0: opt.x0, x1: w - 52, y0: (legPos.length ? legPos[legPos.length - 1][1] : 7) + 13, y1: h - 16 };
   let mn = opt.base ?? Infinity, mx = opt.base ?? -Infinity;
   for (const [id, e] of all) { if (opt.topScale && !topIds.has(id)) continue; const a = e[key];
     for (let d = Math.max(i0, e.d0); d <= Math.min(i1, e.d0 + e.len - 1); d++) { const v = a[d - e.d0]; if (v < mn) mn = v; if (v > mx) mx = v; } }
@@ -407,14 +401,10 @@ function bizChart(cv, key, geomKey, hoverKey, opt) {
   ctx.globalAlpha = 0.35; for (const [id, e] of all) if (!topIds.has(id)) path(e, COL.axis, 1); ctx.globalAlpha = 1;
   for (let k = top.length - 1; k >= 0; k--) path(top[k][1], BIZ_COLS[k], 2);
   ctx.restore();
-  { let x = area.x0; ctx.textAlign = "left";   // legend row along the top: the five largest (names shortened to fit one row)
-    const o0 = all.length - top.length, oW = o0 > 0 ? ctx.measureText(`${o0} others`).width + 32 : 0, per = Math.max(30, Math.min(150, (w - area.x0 - 4 - oW) / Math.max(1, top.length) - 32));
-    for (let k = 0; k < top.length; k++) {
-      const n = fitText(ctx, S.firms[top[k][0]].name, per); ctx.fillStyle = BIZ_COLS[k]; ctx.fillRect(x, 6, 14, 3);
-      x += 18; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + 14;
-    }
-    const o = all.length - top.length; if (o > 0) { const n = `${o} others`; ctx.fillStyle = COL.axis; ctx.fillRect(x, 6, 14, 2); x += 18; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + 14; }
-    window[geomKey] = { legendEnd: x - 14 }; }
+  { ctx.textAlign = "left"; let end = 0;   // legend, at the positions worked out above
+    legItems.forEach(([n, c, th], k) => { const [x, y] = legPos[k];
+      ctx.fillStyle = c; ctx.fillRect(x, y - 1, 14, th); ctx.fillStyle = COL.muted; ctx.fillText(n, x + 18, y); end = Math.max(end, x + 18 + ctx.measureText(n).width); });
+    window[geomKey] = { legendEnd: end }; }
   const labs = top.map(([, e], k) => { const j = bizAt(e, i1); return j < 0 ? null : [e[key][j], BIZ_COLS[k]]; }).filter(Boolean).map(([v, c]) => [v, py(v), c]).sort((a, b) => a[1] - b[1]);
   for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 12) labs[k][1] = labs[k - 1][1] + 12;
   for (let k = labs.length - 1; k >= 0; k--) labs[k][1] = Math.min(labs[k][1], (k === labs.length - 1 ? area.y1 + 4 : labs[k + 1][1] - 12));   // stacked up from the bottom, not over each other
@@ -629,7 +619,7 @@ function drawGdpChart(cv, key) {
   }
   Object.assign(gdpGeom[key], { area, i0, i1, real, nom });
 }
-function drawGdp() { drawGdpChart(cvGdp, "total"); drawGdpChart(cvGdpPc, "pc"); }
+function drawGdp() { if (graphShown("gdp")) drawGdpChart(cvGdp, "total"); if (graphShown("gdpPc")) drawGdpChart(cvGdpPc, "pc"); }
 for (const [cv, key] of [[cvGdp, "total"], [cvGdpPc, "pc"]]) {
   cv.addEventListener("mousemove", e => {
     const g = gdpGeom[key]; if (!g || !g.area) return;
@@ -911,12 +901,11 @@ function pyramidHover(m, e) {
   showChartTip(`Ages ${pyrLabel(b)}: <b>${fmtNum(tot)}</b>` + m.series.map((x, k) => row[k] ? `<br><span class="sw" style="background:${MINI_COLS[k]}"></span>${x.name} <b>${fmtNum(row[k])}</b>` : "").join(""), e.clientX, e.clientY);
   drawPyramid(m);
 }
-function drawMinis() {
-  for (const m of MINIS) {
-    drawMini(m);
-    if (typeof m.tip === "function") { const b = m.cv.closest(".sec").querySelector(".sec-h b"), t = m.tip(); if (b.dataset.tip !== t) b.dataset.tip = t; }
-  }
+function drawMiniTip(m) {
+  drawMini(m);
+  if (typeof m.tip === "function") { const b = m.cv.closest(".sec").querySelector(".sec-h b"), t = m.tip(); if (b.dataset.tip !== t) b.dataset.tip = t; }
 }
+function drawMinis() { for (const m of MINIS) if (graphShown("m_" + m.id)) drawMiniTip(m); }
 
 /* ---- Histogram: citizens by cash ---- */
 /* ---- Richest 5 citizens by net worth ---- */
@@ -1681,9 +1670,82 @@ function renderTiles() {
   const el = document.getElementById("tile-day"); el.textContent = fmtNum(S.day); el.className = "v";
 }
 
+/* =============================================================================
+   GRAPH SECTIONS, HIDE AND DELETE (Nathan, 2026-12-06: "organize all the graphs into sections ... add a way to both hide and
+   permanently delete a graph. A hidden graph should be able to be brought back in the settings menu.")
+   Each graph is one .sec cell; sections are full-row headings in #mid-card's 5-column grid. Hidden and deleted graphs are kept in
+   localStorage ("econ.graphs") and skipped when drawing. Deleted ones never come back; hidden ones are listed under Settings.
+   ========================================================================== */
+const graphState = Object.assign({ hidden: [], deleted: [] }, lsGet("econ.graphs") || {});
+function graphShown(id) { return !graphState.hidden.includes(id) && !graphState.deleted.includes(id); }
+const cvSec = id => document.getElementById(id).closest(".sec");
+const GRAPHS = [
+  ...PANELS.map(P => ({ id: P.id, sec: P.cv.closest(".sec"), draw: null })),   // drawn together by drawPrices
+  ...[["money", "cvMoney", drawMoney], ["rich", "cvHist", drawHist], ["save", "cvSave", drawSave], ["vel", "cvVel", drawVel], ["index", "cvIndex", drawIndex],
+    ["cpi", "cvCpi", drawCpi], ["bizMv", "cvBizMv", drawBizMv], ["bizTr", "cvBizTr", drawBizTr], ["bigMac", "cvBigMac", drawBigMac], ["gdp", "cvGdp", () => drawGdpChart(cvGdp, "total")],
+    ["gdpPc", "cvGdpPc", () => drawGdpChart(cvGdpPc, "pc")], ["tech", "cvTech", drawTech], ["rate", "cvRate", drawRate], ["worth", "cvWorth", drawWorth],
+    ["workers", "cvWorkers", drawWorkers], ["wages", "cvWages", drawWages]].map(([id, cv, draw]) => ({ id, sec: cvSec(cv), draw })),
+  ...MINIS.map(m => ({ id: "m_" + m.id, sec: m.cv.closest(".sec"), draw: () => drawMiniTip(m) })),
+];
+for (const g of GRAPHS) { g.title = g.sec.querySelector(".sec-h b").textContent; g.sec.dataset.graph = g.id; }
+const GRAPH_SECTIONS = [
+  ["Goods & services prices", PANELS.slice(0, 10).map(P => P.id)],
+  ["Housing", ["homePrice", "bldPrice", "rent", "ratio", "m_own", "m_homeless"]],
+  ["Cost of living", ["cpi", "m_infl", "bigMac"]],
+  ["Money & banking", ["money", "save", "vel", "rate"]],
+  ["Stock market", ["index", "bizMv", "bizTr"]],
+  ["Output & growth", ["gdp", "gdpPc", "tech", "m_capital"]],
+  ["Businesses & jobs", ["m_firms", "m_unemp", "m_tenure", "workers", "wages", "m_bk"]],
+  ["Wealth & inequality", ["rich", "worth", "m_top10", "m_gini"]],
+  ["People & retirement", ["m_pop", "m_births", "m_ages", "m_retsave", "m_retinc"]],
+];
+{
+  const card = document.getElementById("mid-card"), byId = Object.fromEntries(GRAPHS.map(g => [g.id, g])), placed = new Set();
+  const acts = `<span class="g-acts"><button type="button" class="g-btn" data-act="hide" data-tip="Hide" aria-label="Hide"><svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5l11-11"/></svg></button>`
+    + `<button type="button" class="g-btn" data-act="del" data-tip="Delete" aria-label="Delete"><svg viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/></svg></button></span>`;
+  for (const g of GRAPHS) g.sec.insertAdjacentHTML("beforeend", acts);
+  const sections = GRAPH_SECTIONS.map(([title, ids]) => ({ title, graphs: ids.map(id => { placed.add(id); return byId[id]; }) }));
+  for (const g of GRAPHS) if (!placed.has(g.id)) sections[sections.length - 1].graphs.push(g);   // a graph added later and not listed above
+  for (const s of sections) {
+    s.head = document.createElement("div"); s.head.className = "g-sec-h"; s.head.textContent = s.title; card.appendChild(s.head);
+    for (const g of s.graphs) card.appendChild(g.sec);
+  }
+  card.querySelectorAll(":scope > .row2").forEach(r => r.remove());
+  var graphSections = sections;
+  card.addEventListener("click", e => {
+    const b = e.target.closest(".g-btn"); if (!b) return;
+    const id = b.closest(".sec").dataset.graph;
+    if (b.dataset.act === "del" && !confirm("Delete this graph? It won't come back.")) return;
+    graphState[b.dataset.act === "del" ? "deleted" : "hidden"].push(id);
+    tip.classList.remove("show"); hideChartTip(); applyGraphs();
+  });
+}
+function applyGraphs() {
+  graphState.hidden = [...new Set(graphState.hidden)].filter(id => !graphState.deleted.includes(id));
+  graphState.deleted = [...new Set(graphState.deleted)];
+  lsSet("econ.graphs", graphState);
+  for (const g of GRAPHS) g.sec.hidden = !graphShown(g.id);
+  for (const s of graphSections) s.head.hidden = !s.graphs.some(g => graphShown(g.id));
+  const el = document.getElementById("hiddenGraphs"), hid = GRAPHS.filter(g => graphState.hidden.includes(g.id));
+  el.innerHTML = `<div class="hg-h"><b>Hidden graphs</b><span class="spacer"></span>${hid.length > 1 ? `<button class="btn sm" data-show="all">Show all</button>` : ""}</div>`
+    + (hid.length ? hid.map(g => `<div class="hg-row"><span>${esc(g.title)}</span><button class="btn sm" data-show="${g.id}">Show</button></div>`).join("")
+      : `<div class="hg-none">None. Hover a graph and click its eye icon to hide it.</div>`);
+  dirty = true;
+}
+document.getElementById("hiddenGraphs").addEventListener("click", e => {
+  const b = e.target.closest("[data-show]"); if (!b) return;
+  graphState.hidden = b.dataset.show === "all" ? [] : graphState.hidden.filter(id => id !== b.dataset.show);
+  applyGraphs();
+});
+function drawGraphs() {
+  if (PANELS.some(P => graphShown(P.id))) drawPrices();
+  for (const g of GRAPHS) if (g.draw && graphShown(g.id)) g.draw();
+}
+
 let dirty = true, lastTable = 0;
+applyGraphs();
 function renderAll(forceTables) {
-  renderTiles(); disUI(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawBizMv(); drawBizTr(); drawWorth(); drawCpi(); drawBigMac(); drawGdp(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
+  renderTiles(); disUI(); drawGraphs();
   const now = performance.now();
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }

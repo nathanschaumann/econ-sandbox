@@ -519,6 +519,11 @@ choices; those are settled unless he reopens them.
   (everything). No insurance: a destroyed home's mortgage becomes the owner's debt. Hit businesses close for days.
 
 ## Measures and charts
+- **Chart layout** (Nathan, 2026-12-06): graphs sit under nine section headings (Goods & services prices, Housing, Cost of
+  living, Money & banking, Stock market, Output & growth, Businesses & jobs, Wealth & inequality, People & retirement),
+  five to a row; each price is its own graph. "$ / % of start" and "All days / Last 100" sit once at the top of the charts
+  card. Every graph can be hidden (back from Settings > Hidden graphs) or deleted for good (with a confirm); both are
+  kept in localStorage `econ.graphs` and those graphs aren't drawn. A section with nothing shown loses its heading.
 - **Stock index** (2026-12-06): total return, chained daily over businesses open both days, plus a business that closed
   since the last count for one last day at what its owners got a share on closing. **Business market value** and
   **Business total return** charts: five largest by market value in colour, the rest faint grey; a line ends at closing.

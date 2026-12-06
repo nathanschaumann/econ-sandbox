@@ -242,6 +242,25 @@ body { height: auto; overflow-y: auto; }
 #right-card { height: calc(100dvh - 24px); min-height: 600px; }
 /* Five charts per row (Nathan, 2026-12-06): every chart is one cell of a 5-column grid; Prices (already 5 panels across) spans the row. */
 #mid-card { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 16px; align-content: start; }
-#mid-card > .sec { grid-column: 1 / -1; }
 #mid-card > .row2 { display: contents; }
 #mid-card .sec-h { flex-wrap: wrap; row-gap: 2px; }
+/* Sections, hide and delete (Nathan, 2026-12-06): full-row section headings; each graph has quiet Hide/Delete icons on hover. */
+#mid-card .charts-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+#mid-card .charts-bar .lbl { color: var(--muted); font-size: 12px; margin-left: 6px; }
+#mid-card .g-sec-h { grid-column: 1 / -1; font-weight: 700; font-size: 14px; white-space: nowrap; padding: 6px 0 4px; margin-bottom: -6px; border-bottom: 1px solid var(--grid); }
+#mid-card .charts-bar + .g-sec-h { padding-top: 0; }
+#mid-card .g-sec-h[hidden], #mid-card > .sec[hidden] { display: none; }
+#mid-card > .sec { position: relative; }
+.g-acts { position: absolute; top: -2px; right: 0; display: flex; gap: 2px; padding-left: 6px; background: var(--card); opacity: 0; transition: opacity .12s; }
+#mid-card > .sec:hover .g-acts, .g-acts:focus-within { opacity: 1; }
+.g-btn { width: 22px; height: 22px; padding: 3px; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.g-btn:hover { background: #eef1f6; color: var(--text); }
+.g-btn[data-act="del"]:hover { color: #c0392b; }
+.g-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.hidden-graphs { border-top: 1px solid var(--grid); margin-top: 10px; padding-top: 10px; font-size: 12.5px; }
+.hidden-graphs .hg-h { display: flex; align-items: center; margin-bottom: 6px; }
+.hidden-graphs .hg-h b { font-size: 13px; }
+.hidden-graphs .hg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.hidden-graphs .hg-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hidden-graphs .hg-none { color: var(--muted); }
+#mid-card .sec-h .legend { flex-wrap: wrap; row-gap: 0; column-gap: 10px; min-width: 0; white-space: nowrap; }

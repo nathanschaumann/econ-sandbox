@@ -36,19 +36,18 @@
   <div class="settings-pop" id="settingsPop" hidden>
     <div class="sp-h"><b>Settings</b><span class="spacer"></span><button class="btn sm" id="bDefaults" data-tip="Put every slider back where it started.">Restore defaults</button></div>
     <div class="controls" id="controls"></div>
+    <div class="hidden-graphs" id="hiddenGraphs"></div>
   </div>
   <div class="grid">
 
     <!-- MIDDLE: charts -->
     <div class="card" id="mid-card">
-      <div class="sec" style="flex: 2.6 1 0">
-        <div class="sec-h">
-          <b>Prices</b>
-          <span class="spacer"></span>
-          <span class="seg" id="segPriceMode"><button data-v="usd" class="on">$</button><button data-v="pct">% of start</button></span>
-          <span class="seg" id="segRange"><button data-v="all" class="on">All days</button><button data-v="100">Last 100</button></span>
-        </div>
-        <div class="cv-wrap prices"><canvas id="cvPrices"></canvas></div>
+      <div class="charts-bar">
+        <span class="spacer"></span>
+        <span class="lbl" data-tip="The price charts (goods and services, and the housing prices) in dollars, or as a % of their day-0 price on one shared scale.">Prices in</span>
+        <span class="seg" id="segPriceMode"><button data-v="usd" class="on">$</button><button data-v="pct">% of start</button></span>
+        <span class="lbl">Show</span>
+        <span class="seg" id="segRange"><button data-v="all" class="on">All days</button><button data-v="100">Last 100</button></span>
       </div>
       <div class="row2" style="flex: 1.6 1 0; margin-top: 10px">
         <div class="sec">
