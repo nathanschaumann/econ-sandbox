@@ -2783,3 +2783,13 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   cause: Farming Co.'s value rose $24 → $57 a share while its price fell $24 → $3, paying ~$54 a share a month in
   dividends. Open question: why buyers don't bid shares up toward that (cash they can invest, the risk term in `wantStock`).
   CPI reached ~450 by day 300 on the same run. No 10-year run this round (Nathan's call).
+
+## Share bids uncapped; each citizen's own investing activity (Nathan, 2026-12-06)
+- Bids are no longer held to 5% over the price (MOVE_CAP): a buyer bids what they think the share is worth. A seller taking
+  profit asks what they think it's worth, with no floor 5% under the price.
+- TRADE_P (everyone looks 1 day in 10, at 3 businesses) is gone. Each citizen has a fixed activity level 0..1 (investAct,
+  a hash of their id). The most active check every day and look at every business; the most passive check once every 90
+  days (LOOK_MAX_DAYS) and look at 3 (LOOK_FEW); in between scales smoothly (the gap between checks on a log scale). The
+  daily sim has one market per day, so "several times a day" is the same as every day.
+- Seed 62076, 300 days: money adds up; stock index 104 / 47 / 38 at days 100 / 200 / 300 (was about 15 by day 300).
+  Farming Co. still trades at $939 against $4,920 its owners' value rule gives: prices still sit far under value. Not traced.

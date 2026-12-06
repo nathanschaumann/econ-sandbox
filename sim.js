@@ -102,7 +102,7 @@ const BED_UNITS = [0.5, 0.7, 1, 1.3, 1.65], APT_MAX = 30, APT_SAVE = 0.1, APT_ST
   BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, LOC_K = 1.4, LOC_NB = 0.35,
   COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6, APT0], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
-const REQ_PREMIUM = 0.05, TRADE_P = 0.1, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
+const REQ_PREMIUM = 0.05, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
   ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
 // Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
@@ -4182,6 +4182,17 @@ function opinion(c, f) {
   x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
   return ((x >>> 0) / 4294967296 - 0.5) * 2 * OPINION_SD * Math.sqrt(3);
 }
+// How active an investor each citizen is (Nathan, 2026-12-06): a fixed 0..1 drawn once per person (deterministic, no rng
+// draws). The most active (1) check the market every day and look at every business; the most passive (0) check once every
+// LOOK_MAX_DAYS and look at LOOK_FEW businesses. In between, the gap between checks and the number of businesses scale
+// smoothly (the gap on a log scale). (Replaces TRADE_P, one look in 10 days at 3 businesses for everyone.)
+const LOOK_MAX_DAYS = 90, LOOK_FEW = 3;
+function investAct(c) {
+  let x = Math.imul(c.id ^ 0x5bd1e995, 0x27d4eb2d); x = Math.imul(x ^ (x >>> 15), 0x165667b1); x ^= x >>> 13;
+  return (x >>> 0) / 4294967296;
+}
+const lookChance = c => Math.pow(LOOK_MAX_DAYS, -(1 - investAct(c)));          // chance of checking today: 1 (active) .. 1/90 (passive)
+const lookCount = (c, n) => Math.min(n, Math.round(LOOK_FEW + investAct(c) * Math.max(0, n - LOOK_FEW)));   // businesses looked at
 // What a citizen thinks a share is worth: fundamentals × market mood × momentum × their own view.
 const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + momentum(f) + opinion(c, f));
 const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
@@ -4342,7 +4353,7 @@ function stockDay(essDay) {
         const f = S.firms[h.f], lim = Math.max(1, Math.round(f.sp * NEED_ASK)), qty = Math.min(h.shares, Math.ceil(left / lim));
         asks.get(f.id).push({ ci: i, k: "need", lim, qty }); left -= qty * lim; selling = true;
       }
-    } else if (c.hold.length && rng() < TRADE_P) {
+    } else if (c.hold.length && rng() < lookChance(c)) {
       // Selling what they hold beyond what they want (wantStock; all of them together at most the money they can put at
       // risk): a holding they think overpriced ("profit"), at no less than what they think it is worth; one that is just
       // too big for its risk ("rebal"), a little under the price.
@@ -4351,23 +4362,24 @@ function stockDay(essDay) {
       for (const [h, f, v, w] of ws) {
         const qty = Math.min(h.shares, Math.floor((h.shares * f.sp - w * sc) / Math.max(1, f.sp)));
         if (qty <= 0) continue;
-        const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? Math.max(v, f.sp * (1 - MOVE_CAP)) : f.sp * (1 - MOVE_CAP / 5);
+        const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : f.sp * (1 - MOVE_CAP / 5);   // (no floor under what they think it's worth: Nathan, 2026-12-06)
         asks.get(f.id).push({ ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
       }
     }
-    // Buyers: anyone with spare savings, now and then, looks at three businesses and buys into the one they want most
-    // of (wantStock), up to what they want to hold in it, from their spare savings. They bid what they think it's worth,
-    // at most MOVE_CAP over the price.
-    if (selling || spare < MIN_ORDER || rng() >= TRADE_P) continue;
+    // Buyers: anyone with spare savings, on the days they check (lookChance), looks at lookCount businesses and buys into
+    // the one they want most of (wantStock), up to what they want to hold in it, from their spare savings. They bid what
+    // they think it's worth (no cap over the price since 2026-12-06).
+    if (selling || spare < MIN_ORDER || rng() >= lookChance(c)) continue;
     let pick = null, pv = 0, amt = 0;
-    for (let k = 0; k < 3; k++) {
-      const f = open[Math.floor(rng() * open.length)], v = valueOf(c, f, fund);
+    const nLook = lookCount(c, open.length), seen = nLook >= open.length ? open : Array.from({ length: nLook }, () => open[Math.floor(rng() * open.length)]);
+    for (const f of seen) {
+      const v = valueOf(c, f, fund);
       if (v <= f.sp) continue;
       const h = holdOf(c, f), a = Math.min(spare, wantStock(c, f, v, spare + stocks) - (h ? h.shares * f.sp : 0));
       if (a > amt) { pick = f; pv = v; amt = a; }
     }
     if (!pick || amt < MIN_ORDER) continue;
-    const lim = Math.round(Math.min(pv, pick.sp * (1 + MOVE_CAP))), qty = Math.floor(amt / lim);
+    const lim = Math.round(pv), qty = Math.floor(amt / lim);
     if (qty > 0) bids.get(pick.id).push({ ci: i, lim, qty });
   }
   trustTrade(bids, asks, open, fund);
