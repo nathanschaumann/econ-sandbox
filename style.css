@@ -252,12 +252,28 @@ body { height: auto; overflow-y: auto; }
 #mid-card .charts-bar + .g-sec-h { margin-top: 0; }
 #mid-card .g-sec-h[hidden], #mid-card > .sec[hidden] { display: none; }
 #mid-card > .sec { position: relative; }
-.g-acts { position: absolute; top: -2px; right: 0; display: flex; gap: 2px; padding-left: 6px; background: var(--card); opacity: 0; transition: opacity .12s; }
-#mid-card > .sec:hover .g-acts, .g-acts:focus-within { opacity: 1; }
-.g-btn { width: 22px; height: 22px; padding: 3px; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
-.g-btn:hover { background: #eef1f6; color: var(--text); }
-.g-btn[data-act="del"]:hover { color: #c0392b; }
-.g-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.g-acts { position: absolute; top: -2px; right: 0; z-index: 5; }
+.g-btn { width: 22px; height: 22px; padding: 3px; border: 0; border-radius: 5px; background: var(--card); color: var(--muted); cursor: pointer; display: grid; place-items: center; opacity: .55; transition: opacity .12s; }
+#mid-card > .sec:hover .g-btn, .sec.menu-open .g-btn, .g-btn:focus-visible { opacity: 1; }
+.g-btn:hover, .sec.menu-open .g-btn { background: #eef1f6; color: var(--text); }
+.g-btn svg, .g-mi svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.g-menu { position: absolute; top: 26px; right: 0; min-width: 168px; display: flex; flex-direction: column; padding: 4px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, .16); }
+.g-menu[hidden] { display: none; }
+.g-mi { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: none; color: var(--text);
+  font: inherit; font-size: 12.5px; text-align: left; white-space: nowrap; cursor: pointer; }
+.g-mi:hover { background: #eef1f6; }
+.g-mi[data-act="del"]:hover { color: #c0392b; }
+.g-mi.g-log { display: none; }
+.sec.has-y .g-mi.g-log { display: flex; }
+.sec.log-on .g-mi.g-log { color: var(--accent); }
+/* Full screen: the graph fills the window over a dimmed page. */
+.g-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(15, 23, 42, .45); }
+.g-backdrop[hidden] { display: none; }
+#mid-card > .sec.g-full { position: fixed; inset: 24px; z-index: 901; background: var(--card); padding: 16px 18px; border-radius: 12px; box-shadow: 0 20px 60px rgba(15, 23, 42, .35); }
+#mid-card > .sec.g-full .g-acts { top: 12px; right: 14px; }
+#mid-card > .sec.g-full .cv-wrap { flex: 1 1 auto; min-height: 0; }
+body.graph-full { overflow: hidden; }
 .hidden-graphs { border-top: 1px solid var(--grid); margin-top: 10px; padding-top: 10px; font-size: 12.5px; }
 .hidden-graphs .hg-h { display: flex; align-items: center; margin-bottom: 6px; }
 .hidden-graphs .hg-h b { font-size: 13px; }
@@ -266,8 +282,6 @@ body { height: auto; overflow-y: auto; }
 .hidden-graphs .hg-none { color: var(--muted); }
 #mid-card .sec-h .legend { flex-wrap: wrap; row-gap: 0; column-gap: 10px; min-width: 0; white-space: nowrap; }
 
-/* Log-scale toggle beside Hide and Delete: only on graphs with a value axis (yAxis marks them .has-y); blue while on. */
-.g-btn.g-log { width: auto; padding: 0 5px; font-size: 11px; font-weight: 600; display: none; }
-.sec.has-y .g-btn.g-log { display: grid; }
-.sec.log-on .g-btn.g-log { color: var(--accent); background: #eaf0ff; }
 #mid-card > .sec.g-wide { grid-column: span 2; }
+/* The top bar stays pinned while the page scrolls (Nathan, 2026-12-06). It spans the page's padding so nothing shows beside it. */
+header { position: sticky; top: 0; z-index: 50; background: var(--bg); margin: -12px -12px 0; padding: 12px 12px 8px; box-shadow: 0 1px 0 var(--border); }

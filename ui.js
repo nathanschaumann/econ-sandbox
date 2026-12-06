@@ -1716,8 +1716,16 @@ const GRAPH_SECTIONS = [
 ];
 {
   const card = document.getElementById("mid-card"), byId = Object.fromEntries(GRAPHS.map(g => [g.id, g])), placed = new Set();
-  const acts = `<span class="g-acts"><button type="button" class="g-btn g-log" data-act="log" data-tip="Log scale on/off" aria-label="Log scale">log</button><button type="button" class="g-btn" data-act="hide" data-tip="Hide" aria-label="Hide"><svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5l11-11"/></svg></button>`
-    + `<button type="button" class="g-btn" data-act="del" data-tip="Delete" aria-label="Delete"><svg viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/></svg></button></span>`;
+  // Each graph's settings wheel (Nathan, 2026-12-06): one gear in its top-right corner opens Full screen, Log scale, Hide and Delete.
+  const ic = d => `<svg viewBox="0 0 16 16">${d}</svg>`;
+  const acts = `<span class="g-acts"><button type="button" class="g-btn g-gear" data-act="menu" data-tip="Graph settings" aria-label="Graph settings" aria-haspopup="menu">`
+    + `<svg viewBox="0 0 24 24" style="stroke-width:1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>`
+    + `<span class="g-menu" role="menu" hidden>`
+    + `<button type="button" class="g-mi" data-act="full" role="menuitem">${ic('<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/>')}<span class="g-full-l">Full screen</span></button>`
+    + `<button type="button" class="g-mi g-log" data-act="log" role="menuitem">${ic('<path d="M2 14V2M2 14h12M4 12c3 0 4-2 5-4s2-5 5-5"/>')}<span class="g-log-l">Log scale</span></button>`
+    + `<button type="button" class="g-mi" data-act="hide" role="menuitem">${ic('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5l11-11"/>')}Hide</button>`
+    + `<button type="button" class="g-mi" data-act="del" role="menuitem">${ic('<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/>')}Delete</button>`
+    + `</span></span>`;
   for (const g of GRAPHS) g.sec.insertAdjacentHTML("beforeend", acts);
   const sections = GRAPH_SECTIONS.map(([title, ids]) => ({ title, graphs: ids.map(id => { placed.add(id); return byId[id]; }) }));
   for (const g of GRAPHS) if (!placed.has(g.id)) sections[sections.length - 1].graphs.push(g);   // a graph added later and not listed above
@@ -1728,25 +1736,43 @@ const GRAPH_SECTIONS = [
   card.querySelectorAll(":scope > .row2").forEach(r => r.remove());
   var graphSections = sections;
   card.addEventListener("click", e => {
-    const b = e.target.closest(".g-btn"); if (!b) return;
-    const id = b.closest(".sec").dataset.graph;
-    if (b.dataset.act === "log") { graphState.log = graphState.log.includes(id) ? graphState.log.filter(x => x !== id) : [...graphState.log, id]; applyGraphs(); return; }
-    if (b.dataset.act === "del" && !confirm("Delete this graph? It won't come back.")) return;
-    graphState[b.dataset.act === "del" ? "deleted" : "hidden"].push(id);
+    const b = e.target.closest(".g-btn, .g-mi"); if (!b) return;
+    const sec = b.closest(".sec"), id = sec.dataset.graph, act = b.dataset.act;
+    if (act === "menu") { const m = sec.querySelector(".g-menu"), open = m.hidden; closeGraphMenus(); m.hidden = !open; sec.classList.toggle("menu-open", open); return; }
+    closeGraphMenus();
+    if (act === "full") { setFullGraph(sec.classList.contains("g-full") ? null : sec); return; }
+    if (act === "log") { graphState.log = graphState.log.includes(id) ? graphState.log.filter(x => x !== id) : [...graphState.log, id]; applyGraphs(); return; }
+    if (act === "del" && !confirm("Delete this graph? It won't come back.")) return;
+    if (sec.classList.contains("g-full")) setFullGraph(null);
+    graphState[act === "del" ? "deleted" : "hidden"].push(id);
     tip.classList.remove("show"); hideChartTip(); applyGraphs();
   });
+  document.addEventListener("click", e => { if (!e.target.closest(".g-acts")) closeGraphMenus(); });
+  document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (document.querySelector(".g-menu:not([hidden])")) closeGraphMenus(); else setFullGraph(null); });
+}
+function closeGraphMenus() { document.querySelectorAll(".g-menu:not([hidden])").forEach(m => { m.hidden = true; m.closest(".sec").classList.remove("menu-open"); }); }
+// Full screen: one graph fills the window over a dimmed page until Esc, a click outside it, or its menu's "Exit full screen".
+var fullBackdrop = document.body.appendChild(Object.assign(document.createElement("div"), { className: "g-backdrop", hidden: true }));
+fullBackdrop.addEventListener("click", () => setFullGraph(null));
+function setFullGraph(sec) {
+  const cur = document.querySelector("#mid-card > .sec.g-full");
+  if (cur === sec) return;
+  if (cur) { cur.classList.remove("g-full"); cur.querySelector(".g-full-l").textContent = "Full screen"; }
+  if (sec) { sec.classList.add("g-full"); sec.querySelector(".g-full-l").textContent = "Exit full screen"; }
+  fullBackdrop.hidden = !sec; document.body.classList.toggle("graph-full", !!sec);
+  tip.classList.remove("show"); hideChartTip(); dirty = true;
 }
 function applyGraphs() {
   graphState.hidden = [...new Set(graphState.hidden)].filter(id => !graphState.deleted.includes(id));
   graphState.deleted = [...new Set(graphState.deleted)];
   lsSet("econ.graphs", graphState);
   ui.logIds = graphState.log.slice();
-  for (const g of GRAPHS) { g.sec.hidden = !graphShown(g.id); g.sec.classList.toggle("log-on", graphState.log.includes(g.id)); }
+  for (const g of GRAPHS) { g.sec.hidden = !graphShown(g.id); const on = graphState.log.includes(g.id); g.sec.classList.toggle("log-on", on); g.sec.querySelector(".g-log-l").textContent = on ? "Log scale: on" : "Log scale: off"; }
   for (const s of graphSections) s.head.hidden = !s.graphs.some(g => graphShown(g.id));
   const el = document.getElementById("hiddenGraphs"), hid = GRAPHS.filter(g => graphState.hidden.includes(g.id));
   el.innerHTML = `<div class="hg-h"><b>Hidden graphs</b><span class="spacer"></span>${hid.length > 1 ? `<button class="btn sm" data-show="all">Show all</button>` : ""}</div>`
     + (hid.length ? hid.map(g => `<div class="hg-row"><span>${esc(g.title)}</span><button class="btn sm" data-show="${g.id}">Show</button></div>`).join("")
-      : `<div class="hg-none">None. Hover a graph and click its eye icon to hide it.</div>`);
+      : `<div class="hg-none">None. Use a graph's settings wheel (top right) to hide it.</div>`);
   dirty = true;
 }
 document.getElementById("hiddenGraphs").addEventListener("click", e => {
