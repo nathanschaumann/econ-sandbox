@@ -492,7 +492,8 @@ choices; those are settled unless he reopens them.
 
 ## Stock market, pensions, research, disasters
 - **Stock market** (Nathan asked for one): shares per business (1,000 at opening), one daily call auction per
-  business; value = last year's dividends ÷ wanted yield + book value per share, × mood, momentum and opinion.
+  business; value = what the owner will actually get (2026-12-06): cash + last year's dividends ÷ wanted yield, or, when
+  closing is the owners' better choice, what closing pays (see the 2026-12-06 section); × mood, momentum and opinion.
   New shares when turning shoppers away and priced at or above value, as many as raise what it can use (plan item 14;
   replaces 5% of its shares): making the units it turns away, at its marginal cost, for 4 paydays, less spare cash. Cash a business keeps belongs to its owners as
   share value (Nathan's rule).
@@ -518,6 +519,9 @@ choices; those are settled unless he reopens them.
   (everything). No insurance: a destroyed home's mortgage becomes the owner's debt. Hit businesses close for days.
 
 ## Measures and charts
+- **Stock index** (2026-12-06): total return, chained daily over businesses open both days, plus a business that closed
+  since the last count for one last day at what its owners got a share on closing. **Business market value** and
+  **Business total return** charts: five largest by market value in colour, the rest faint grey; a line ends at closing.
 - **CPI:** fixed basket measured over days 0-60 (sales and rent), then frozen; days 0-59 backfilled on day 60.
 - **Hours to buy the basket** (Nathan's "Big Mac index"): a week of the average citizen's basket ÷ the headcount-weighted
   average posted rate of a 1.0× worker, 40-hour week.
@@ -2756,3 +2760,21 @@ days; missed payrolls a year 52 / 103 → 83 / 127 → 46 / 116 → 83 / 87; rea
 → $11,548 / $18,498 → $16,382 / $14,024; startups closed within 3 years 68% / 74% → 81% / 78% → 84% / 83% → 86% (155 of 181) /
 89% (173 of 194); highest markup 35× / 28× → 33× / 43× → 25× / 57× → 22.5× (farm, day 329) / 35× (machine maker, day 2842); bank
 failures (round 26) 3 / 13 → 1 / 1 → 0 / 6. Startups' realised ÷ expected 0.81 / 0.84 → 0.60 / 0.47. Money bad days 0.
+
+## Share value, the index and closings, per-business charts (2026-12-06)
+Nathan: every person and business chooses for itself; no fixed formulas or floors.
+- **Share value (`fundPS`)** is what the owner will actually get. Carrying on: cash per share + its dividends ÷ the yield
+  buyers want. If closing is the owners' better choice, by the test they already use on a short payday or an empty business
+  (`ownersEarnY` at their required yield ≤ capital sold at `RESALE`; never a bank or the last business in a trade), it is
+  what closing pays (`closeValPS`): cash + buildings and machines at resale − company loans − the founder's loan the bank
+  takes first. Replaces cash + the larger of the dividends' worth and buildings/machines at replacement cost: that cost floor
+  wore down daily and dragged prices with it. Day-0 share prices come from the same rule (no record yet: their dividends).
+- **Index counts closings.** A closing business saves its payout per share (`f.closePS`; 0 for a failed bank). The next
+  day's index keeps it for one last step at that price (its cash part already reaches `f.dps` through `payOwners`); then it
+  is out. Each business's own total return (`f.tr`, 100 on its first trading day) uses the same chain.
+- **Per-business history** (`S.hist.biz[id] = {d0, mv, tr}`): market value in dollars and total return, one entry a day
+  while it exists, the last on its closing day.
+- **Seen, not changed (seed 1, 300 days, in the page):** the index still falls (100 → ~19). The new values aren't the
+  cause: Farming Co.'s value rose $24 → $57 a share while its price fell $24 → $3, paying ~$54 a share a month in
+  dividends. Open question: why buyers don't bid shares up toward that (cash they can invest, the risk term in `wantStock`).
+  CPI reached ~450 by day 300 on the same run. No 10-year run this round (Nathan's call).

@@ -2236,7 +2236,7 @@ function bankFail(b) {
   acq.bx.bal += b.bx.bal; acq.bx.ended += b.bx.ended; acq.bx.loss += b.bx.loss;
   for (const c of S.cit) if (c.job === b.id) { c.job = -1; c.acc = 0; c.accH = 0; c.disc = 1; }   // a failed bank's unpaid days are lost
   for (const o of b.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== b.id);
-  b.owners = []; b.closed = true; b.closedDay = S.day; b.failed = true; S.closures++; S.bankFails = (S.bankFails || 0) + 1;
+  b.owners = []; b.closed = true; b.closedDay = S.day; b.failed = true; b.closePS = 0; S.closures++; S.bankFails = (S.bankFails || 0) + 1;
   const e = { day: S.day, kind: "bank", name: b.name, to: acq.name, lost, lostIB, D: k.D, loans: k.L, why: b.why || "losses" };
   S.bankLog.push(e);
 }
@@ -4160,9 +4160,21 @@ const cashPS = f => (f.cash + (f.g !== BANK && f.dep > 0 ? f.dep : 0) - coLoanOf
 // Book value per share: also its buildings and machines at replacement cost, capital it has paid for but not yet received,
 // less what it has been paid for but not yet delivered.
 const bookPS = f => cashPS(f) + (capVal(f) + (f.closed ? 0 : f.onB * kPrices().b) - f.pre) / f.shares;
-// What a share is worth: its cash, plus the larger of what its dividends are worth and what its buildings and machines would
-// cost to replace (dividends are what the capital earns, so counting both would count it twice).
-const fundPS = f => cashPS(f) + Math.max(divYear(f) / reqYield(), bookPS(f) - cashPS(f));
+// What a share is worth (Nathan 2026-12-06): what its owner will actually get. Carrying on, that is its cash plus the
+// dividends it is expected to pay, at the yield buyers want. If closing is its owners' better choice, by the same test they
+// use when its payroll comes short or it stands empty (ownersEarnY at their required yield against its capital sold at
+// RESALE; a bank never closes by choice, and the last business in a trade keeps looking), it is what they'd get on closing:
+// its cash, plus its buildings and machines sold secondhand, less its company loans and the founder's loan the bank takes
+// first (closeValPS). Buildings and machines count only as the way out, at resale, not as a floor at replacement cost:
+// that floor wore down every day and share prices slid with it (seed 1: the index 100 -> 15 in ~300 days).
+// A business with no record of its own yet (the day-0 ones) is judged on the dividends it is expected to pay.
+const closeValPS = f => Math.max(0, cashPS(f) + (RESALE * capVal(f) - (f.loan != null ? S.bl[f.loan].bal : 0)) / f.shares);
+function fundPS(f) {
+  const carry = cashPS(f) + divYear(f) / reqYield();
+  if (f.closed || f.g === BANK || openFirms(f.g).length < 2) return carry;
+  const earnY = f.flowN > 0 || f.ev0 != null ? ownersEarnY(f) : divYear(f) * f.shares;
+  return earnY / reqYield() <= RESALE * capVal(f) ? closeValPS(f) : carry;
+}
 const momentum = f => MOM_K * f.mom * MOM_DAYS;  // ~ last month's price change (no longer held to ±30%, MOM_CAP)
 // Each citizen's own view of a business, a deterministic ±OPINION_SD that changes monthly (no rng draws).
 function opinion(c, f) {
@@ -4368,12 +4380,20 @@ function stockDay(essDay) {
   // Market-cap weighted, chained day to day over businesses open both days, using yesterday's
   // share counts (so openings, closings and new shares don't move it), with dividends paid
   // since the last count added back in as if reinvested.
+  // A business that closed since the last count stays in for that one last day, at what its owners got a share on closing
+  // (closePS: its cash part reaches f.dps through payOwners, its savings handed to them directly are closeDepPS); then it is out.
+  // Each business's own total return (f.tr, 100 on its first trading day) is chained the same way.
   let num = 0, den = 0;
-  for (const f of open) if (f.spPrev > 0) { num += f.shPrev * (f.sp + (f.dps || 0)); den += f.shPrev * f.spPrev; }
+  for (const f of open) if (f.spPrev > 0) { const g = (f.sp + (f.dps || 0)) / f.spPrev; num += f.shPrev * f.spPrev * g; den += f.shPrev * f.spPrev; f.tr = (f.tr || 100) * g; }
+  for (const f of S.firms) if (f.closed && f.closePS != null && !f.idxOut) {
+    f.idxOut = true;
+    if (f.spPrev > 0) { const g = ((f.dps || 0) + (f.closeDepPS || 0)) / f.spPrev; num += f.shPrev * f.spPrev * g; den += f.shPrev * f.spPrev; f.tr = (f.tr || 100) * g; }
+  }
   for (const f of S.firms) f.dps = 0;
   if (den > 0) S.idx *= num / den;
   for (const f of open) {
     if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.mom = (1 - 1 / MOM_DAYS) * f.mom + r / MOM_DAYS; f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
+    else f.tr = 100;
     f.spPrev = f.sp; f.shPrev = f.shares;
   }
 }
@@ -5854,8 +5874,9 @@ function tick() {
     fDrawAll(f);                                                       // its savings first, as far as its bank can pay (they pay its loans before its property is sold)
     closeCapital(f, heir);                                             // machines sold secondhand or scrapped; buildings and land to the heir or sold; company loans repaid or written off
     penClose(f);                                                       // its pension fund: surplus to the owners, or benefits cut pro rata
-    fDrawAll(f); closeDeposits(f);                                     // its savings come out (what its bank's vault can't pay goes to its owners' savings)
+    fDrawAll(f); const closedDep = Math.max(0, f.dep || 0); closeDeposits(f);   // its savings come out (what its bank's vault can't pay goes to its owners' savings)
     if (f.loan != null) { const l = S.bl[f.loan], x = Math.max(0, Math.min(l.bal, f.cash)); if (x > 0) { f.cash -= x; S.firms[l.bk].res += x; l.bal -= x; S.bizCollat = (S.bizCollat || 0) + x; } }   // its capital (sold above) and cash back the founder's loan: the bank is paid first
+    f.closePS = (Math.max(0, f.cash) + closedDep) / f.shares; f.closeDepPS = closedDep / f.shares;   // what its owners got a share on closing (the index's and its own last price; the cash part reaches f.dps through payOwners)
     if (f.cash > 0) payOwners(f, f.cash);
     if (f.loan != null) callBizLoan(S.bl[f.loan], essDay);            // closed with the loan unpaid: they pay what they can, the rest is their debt
     for (const h of S.houses) if (h.ownerF === f.id) { h.ownerF = -1; h.ownerC = heir; }   // its unsold homes
@@ -5923,6 +5944,16 @@ function recordHistory() {
     const tot = nw.reduce((a, b) => a + b, 0), top = nw.slice().sort((a, b) => b - a).slice(0, Math.max(1, Math.round(adults.length / 10))).reduce((a, b) => a + b, 0);
     h.top10.push(tot > 0 ? top / tot * 100 : 0); h.giniInc.push(gini(adults.map(c => c.inc))); h.bkCum.push(S.bankruptcies); }
   h.index.push(S.idx); h.trades.push(S.tradesDay); h.vol.push(S.volDay);
+  // Each business's market value (share price × shares, dollars) and own total return, one entry a day while it exists (its
+  // last on the day it closed, at its closing payout, as the index counts it the next day); d0 = the history day of its first entry.
+  { const bz = h.biz || (h.biz = {}), di = h.index.length - 1;
+    for (const f of S.firms) {
+      const last = f.closed && !f.idxOut && f.closePS != null && f.spPrev > 0;   // closed today: its last entry, at its closing payout
+      if ((f.closed && !last) || !(f.tr > 0)) continue;
+      const e = bz[f.id] || (bz[f.id] = { d0: di, mv: [], tr: [] });
+      e.mv.push(Math.round(last ? f.closePS * f.shares : f.sp * f.shares) / 100);
+      e.tr.push(Math.round((last ? f.tr * ((f.dps || 0) + (f.closeDepPS || 0)) / f.spPrev : f.tr) * 100) / 100);
+    } }
   // Saving rate: share of the last ~30 days' income not spent. Blank until a full window exists.
   h.flowInc.push(S.fi); h.flowOut.push(S.fo); S.fi = 0; S.fo = 0;
   const n = h.flowInc.length;

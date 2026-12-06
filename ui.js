@@ -370,6 +370,85 @@ cvIndex.addEventListener("mousemove", e => {
 });
 cvIndex.addEventListener("mouseleave", () => { ui.hoverIndex = null; hideChartTip(); drawIndex(); });
 
+/* ---- Businesses' market value (share price × shares) and own total return (dividends reinvested, 100 on its first trading
+   day; a closing at what its owners got a share): the five largest by market value at the range's last day in colour, every
+   other business a faint grey line. A closed business's line ends where it closed (S.hist.biz, one entry a day while it exists). ---- */
+const BIZ_COLS = [COL.s1, COL.s2, COL.s3, COL.s4, "#d4a20b"];
+const fmtBig = v => { const a = Math.abs(v); return "$" + (a >= 1e6 ? (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + "M" : a >= 1e3 ? (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + "k" : Math.round(v)); };
+const bizAt = (e, d) => { const k = d - e.d0; return k >= 0 && k < e.len ? k : -1; };
+function bizTop(i1) {
+  const bz = S.hist.biz || {}, all = [];
+  for (const id in bz) { const e = bz[id]; e.len = e.mv.length; all.push([+id, e]); }
+  const at = ([, e]) => { const k = bizAt(e, i1); return k < 0 ? -1 : e.mv[k]; };
+  const top = all.filter(x => at(x) >= 0).sort((a, b) => at(b) - at(a) || a[0] - b[0]).slice(0, 5);
+  return { all, top };
+}
+function bizChart(cv, key, geomKey, hoverKey, opt) {
+  const { ctx, w, h } = prep(cv);
+  const len = S.hist.index.length, [i0, i1] = rangeIdx(len), { all, top } = bizTop(i1), topIds = new Set(top.map(x => x[0]));
+  const area = { x0: opt.x0, x1: w - 52, y0: 20, y1: h - 16 };
+  let mn = opt.base ?? Infinity, mx = opt.base ?? -Infinity;
+  for (const [id, e] of all) { if (opt.topScale && !topIds.has(id)) continue; const a = e[key];
+    for (let d = Math.max(i0, e.d0); d <= Math.min(i1, e.d0 + e.len - 1); d++) { const v = a[d - e.d0]; if (v < mn) mn = v; if (v > mx) mx = v; } }
+  if (!(mx > -Infinity)) { mn = 0; mx = 1; }
+  const py = yAxis(ctx, area, Math.max(0, mn * 0.95), mx * 1.05, opt.fmt, 3);
+  const px = d => area.x0 + (i1 === i0 ? 0 : (d - i0) / (i1 - i0) * (area.x1 - area.x0));
+  ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
+  ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
+  if (opt.base != null) { const y = Math.round(py(opt.base)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
+  const step = Math.max(1, Math.floor((i1 - i0 + 1) / Math.max(1, area.x1 - area.x0)));
+  const path = (e, col, wd) => {
+    const a = e[key], d0 = Math.max(i0, e.d0), d1 = Math.min(i1, e.d0 + e.len - 1); if (d1 < d0) return;
+    ctx.strokeStyle = col; ctx.lineWidth = wd; ctx.lineJoin = "round"; ctx.beginPath();
+    for (let d = d0; d <= d1; d += step) { const x = px(d), y = py(a[d - e.d0]); d === d0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+    ctx.lineTo(px(d1), py(a[d1 - e.d0])); ctx.stroke();
+  };
+  ctx.save(); ctx.beginPath(); ctx.rect(area.x0, area.y0 - 2, area.x1 - area.x0 + 2, area.y1 - area.y0 + 4); ctx.clip();
+  ctx.globalAlpha = 0.35; for (const [id, e] of all) if (!topIds.has(id)) path(e, COL.axis, 1); ctx.globalAlpha = 1;
+  for (let k = top.length - 1; k >= 0; k--) path(top[k][1], BIZ_COLS[k], 2);
+  ctx.restore();
+  { let x = area.x0; ctx.textAlign = "left";   // legend row along the top: the five largest (names shortened to fit one row)
+    const o0 = all.length - top.length, oW = o0 > 0 ? ctx.measureText(`${o0} others`).width + 32 : 0, per = Math.max(30, Math.min(150, (w - area.x0 - 4 - oW) / Math.max(1, top.length) - 32));
+    for (let k = 0; k < top.length; k++) {
+      const n = fitText(ctx, S.firms[top[k][0]].name, per); ctx.fillStyle = BIZ_COLS[k]; ctx.fillRect(x, 6, 14, 3);
+      x += 18; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + 14;
+    }
+    const o = all.length - top.length; if (o > 0) { const n = `${o} others`; ctx.fillStyle = COL.axis; ctx.fillRect(x, 6, 14, 2); x += 18; ctx.fillStyle = COL.muted; ctx.fillText(n, x, 7); x += ctx.measureText(n).width + 14; }
+    window[geomKey] = { legendEnd: x - 14 }; }
+  const labs = top.map(([, e], k) => { const j = bizAt(e, i1); return j < 0 ? null : [e[key][j], BIZ_COLS[k]]; }).filter(Boolean).map(([v, c]) => [v, py(v), c]).sort((a, b) => a[1] - b[1]);
+  for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 12) labs[k][1] = labs[k - 1][1] + 12;
+  for (let k = labs.length - 1; k >= 0; k--) labs[k][1] = Math.min(labs[k][1], (k === labs.length - 1 ? area.y1 + 4 : labs[k + 1][1] - 12));   // stacked up from the bottom, not over each other
+  ctx.textAlign = "left";
+  for (const [v, y, c] of labs) { ctx.fillStyle = c; ctx.fillText(opt.fmt(v), area.x1 + 6, y); }
+  const d = ui[hoverKey];
+  if (d != null && d >= i0 && d <= i1) {
+    const hx = Math.round(px(d)) + .5;
+    ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
+    top.forEach(([, e], k) => { const j = bizAt(e, d); if (j < 0) return; const y = py(e[key][j]); if (y < area.y0 || y > area.y1) return;
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, y, 5, 0, 7); ctx.fill(); ctx.fillStyle = BIZ_COLS[k]; ctx.beginPath(); ctx.arc(hx, y, 4, 0, 7); ctx.fill(); });
+  }
+  Object.assign(window[geomKey], { area, i0, i1, top, all });
+}
+function bizHover(cv, key, geomKey, hoverKey, draw, fmt, what) {
+  cv.addEventListener("mousemove", e => {
+    const G = window[geomKey]; if (!G) return;
+    const r = cv.getBoundingClientRect(), a = G.area;
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
+    const d = Math.round(G.i0 + f * (G.i1 - G.i0)); ui[hoverKey] = d;
+    const rows = G.top.map(([id, b], k) => { const j = bizAt(b, d); return j < 0 ? null : `<span style="color:${BIZ_COLS[k]}">●</span> ${esc(S.firms[id].name)} <b>${fmt(b[key][j])}</b>${j === b.len - 1 && S.firms[id].closed ? " (closed)" : ""}`; }).filter(Boolean);
+    const n = G.all.filter(([, b]) => bizAt(b, d) >= 0).length;
+    showChartTip(`Day ${d}: ${what}<br>${rows.join("<br>") || "none of the five yet"}<br><span style="opacity:.7">${n} business${n === 1 ? "" : "es"} on the chart that day</span>`, e.clientX, e.clientY);
+    draw();
+  });
+  cv.addEventListener("mouseleave", () => { ui[hoverKey] = null; hideChartTip(); draw(); });
+}
+const cvBizMv = document.getElementById("cvBizMv"), cvBizTr = document.getElementById("cvBizTr");
+const fmtTr = v => String(Math.round(v));
+function drawBizMv() { bizChart(cvBizMv, "mv", "bizMvGeom", "hoverBizMv", { x0: 44, fmt: fmtBig }); }
+function drawBizTr() { bizChart(cvBizTr, "tr", "bizTrGeom", "hoverBizTr", { x0: 36, fmt: fmtTr, base: 100, topScale: true }); }
+bizHover(cvBizMv, "mv", "bizMvGeom", "hoverBizMv", drawBizMv, v => fmtUSD(v), "market value (share price × shares)");
+bizHover(cvBizTr, "tr", "bizTrGeom", "hoverBizTr", drawBizTr, v => v.toFixed(1), "total return, 100 on its first trading day");
+
 // Natural disasters (storms and earthquakes) as dotted vertical lines on a time chart (fires are too small to mark; see the Map tab's log).
 function disMarks(ctx, area, px, i0, i1) {
   ctx.save(); ctx.strokeStyle = "#c2410c"; ctx.globalAlpha = 0.6; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
@@ -1603,7 +1682,7 @@ function renderTiles() {
 
 let dirty = true, lastTable = 0;
 function renderAll(forceTables) {
-  renderTiles(); disUI(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawWorth(); drawCpi(); drawBigMac(); drawGdp(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
+  renderTiles(); disUI(); drawPrices(); drawMoney(); drawSave(); drawVel(); drawIndex(); drawBizMv(); drawBizTr(); drawWorth(); drawCpi(); drawBigMac(); drawGdp(); drawTech(); drawRate(); drawMinis(); drawHist(); drawWorkers(); drawWages();
   const now = performance.now();
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }

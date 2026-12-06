@@ -73,12 +73,22 @@
       </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
         <div class="sec">
-          <div class="sec-h"><b data-tip="What $100 put into every business on day 0 (weighted by market value) would be worth now, with all dividends reinvested. New businesses, closings and new shares don't move it. Hover for the day's trades.">Stock index</b></div>
+          <div class="sec-h"><b data-tip="What $100 put into every business on day 0 (weighted by market value) would be worth now, with all dividends reinvested. New businesses and new shares don't move it; a business that closes counts for one last day, at what its owners got a share on closing. Hover for the day's trades.">Stock index</b></div>
           <div class="cv-wrap"><canvas id="cvIndex"></canvas></div>
         </div>
         <div class="sec">
           <div class="sec-h"><b data-tip="Fixed-basket price index, 100 on day 0: what the same everyday basket (all goods and services people shop for, plus rent; not homes or mortgages) costs now. The basket is set from spending over the first 60 days. Hover for the past year's inflation.">Consumer prices (CPI)</b></div>
           <div class="cv-wrap"><canvas id="cvCpi"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Each business's market value: its share price × its shares. The five largest at the range's last day are in colour; every other business is a faint grey line. A closed business's line ends where it closed, at what its owners got on closing. Hover for the five.">Business market value</b></div>
+          <div class="cv-wrap"><canvas id="cvBizMv"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="What $100 put into each business on its first trading day would be worth now, with its dividends reinvested (the same day-to-day chain as the stock index). A closing counts at what its owners got a share. Same five businesses in colour as the market value chart; the scale fits them, so a grey line can run off it.">Business total return</b></div>
+          <div class="cv-wrap"><canvas id="cvBizTr"></canvas></div>
         </div>
       </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
