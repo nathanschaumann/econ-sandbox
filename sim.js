@@ -4156,6 +4156,12 @@ function divYear(f) {
   let s = 0; for (const d of f.divLog) if (d.day > S.day - 365) s += d.ps;
   const age = S.day - f.founded;
   if (age >= 365) return s;
+  // A business started after day 0, under a year old: what it is expected to earn its owners a year (ownersEarnY: its
+  // founder's forecast, with its own record taking over as it builds one), not its payouts or sales so far scaled to a year.
+  // (Nathan 2026-12-06.) Its first sales are lumpy: Kai H.'s Construction (seed 1) sold one home two days in, its sales
+  // scaled to a year valued its shares at $21,600 against the ~$140 its founder expected, and one trade moved the price from
+  // $12.72 to $3,415.
+  if (f.ev0 != null) return Math.max(0, ownersEarnY(f)) / f.shares;
   if (age >= 2 * params.payday && s > 0) return s * 365 / age;
   return f.revEma * 365 * OWNER_SHARE / f.shares;
 }
@@ -4341,6 +4347,24 @@ function forceSell(c, f, essDay, fund) {
   S.forcedSales++;
   return c.cash - cash0;
 }
+// Opening a new business's shares (Nathan 2026-12-06; replaces opening at what went into it, cost ÷ shares, which put Kai
+// H.'s Construction at $15.72 against the ~$140 its founder expected it to be worth): its founder asks a high price and
+// lowers it each day nobody buys, until someone does or it reaches what they think a share is worth themselves (below that
+// they'd rather keep it). Each day's ask is the one that brings them the most over keeping the share, (ask - their value) ×
+// the chance a buyer values it at least that much, with buyers' views spread evenly up to a top (as bestAsk). That is halfway
+// between the top and their own value. The top: on the first day the highest any buyer might value it; after a day with no
+// sale, yesterday's ask (nobody valued it above that). Seed 1: openings sell in 1-8 days. They offer the shares
+// they wouldn't want to hold at that price (wantStock). Its price is the ask until its first sale; only then does it count
+// in the index and its own charts (f.spPrev stays 0 and f.tr unset until then).
+function openingAsk(f, fund, essDay) {
+  const o = f.owners.length === 1 ? f.owners[0] : null, c = o && S.cit[o.ci];
+  if (!c || c.dead) { f.ipo = false; return null; }
+  const v = valueOf(c, f, fund), top = f.ipoAsk ?? v / (1 + opinion(c, f)) * (1 + OPINION_SD * Math.sqrt(3)), ask = (top + v) / 2;
+  if (!(ask - v >= 1)) { f.ipo = false; f.ipoAsk = null; f.sp = Math.max(1, Math.round(v)); return null; }   // down to their own value: an ordinary market from here
+  f.ipoAsk = ask; f.sp = Math.max(1, Math.round(ask));
+  const qty = Math.min(o.shares, Math.floor((o.shares * f.sp - wantStock(c, f, v, Math.max(0, investable(c, essDay)) + stocksOf(c))) / f.sp));
+  return qty > 0 ? { ci: o.ci, k: "open", lim: f.sp, qty } : null;
+}
 function stockFund() { const fund = {}; for (const f of S.firms) if (!f.closed) fund[f.id] = Math.max(1, fundPS(f)); return fund; }
 function stockDay(essDay) {
   const rng = S.rng, open = openFirms(), fund = stockFund();
@@ -4367,6 +4391,7 @@ function stockDay(essDay) {
       if (need > 0 && lim > 0) asks.get(f.id).push({ ci: -1, k: "issue", lim, qty: Math.ceil(need / lim) });
     }
   }
+  for (const f of open) if (f.ipo) { const a = openingAsk(f, fund, essDay); if (a) asks.get(f.id).push(a); }
   for (const i of shuffledOrder(S.cit.length, rng)) {
     const c = S.cit[i];
     if (c.dead || isMinor(c)) continue;
@@ -4388,6 +4413,7 @@ function stockDay(essDay) {
       const room = Math.max(0, spare + stocks), ws = c.hold.map(h => { const f = S.firms[h.f], v = valueOf(c, f, fund); return [h, f, v, wantStock(c, f, v, room)]; });
       const tot = ws.reduce((a, x) => a + x[3], 0), sc = tot > room ? room / tot : 1;
       for (const [h, f, v, w] of ws) {
+        if (f.ipo) continue;   // its founder is offering it at the opening ask
         const qty = Math.min(h.shares, Math.floor((h.shares * f.sp - w * sc) / Math.max(1, f.sp)));
         if (qty <= 0) continue;
         const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : bestAsk(c, f, v);   // (no floor under what they think it's worth: Nathan, 2026-12-06)
@@ -4413,7 +4439,8 @@ function stockDay(essDay) {
   trustTrade(bids, asks, open, fund);
   for (const f of open) {
     const a = asks.get(f.id), issuing = a.some(x => x.ci < 0), sh0 = f.shares;
-    auction(f, bids.get(f.id), a);
+    const sold = auction(f, bids.get(f.id), a);
+    if (f.ipo) { if (sold > 0) { f.ipo = false; f.ipoAsk = null; } else if (f.ipoAsk != null) f.sp = Math.max(1, Math.round(f.ipoAsk)); }   // first sale: trading from here
     if (issuing && f.shares > sh0) { f.lastIssue = S.day; S.issues++; }
   }
   // Index: total return, i.e. what $100 put in on day 0 and kept reinvested would be worth.
@@ -4433,10 +4460,10 @@ function stockDay(essDay) {
   if (den > 0) S.idx *= num / den;
   for (const f of open) {
     if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
-    else f.tr = 100;
+    else if (!f.ipo) f.tr = 100;
     if (f.fundPrev > 0) { const r = Math.log(fund[f.id] / f.fundPrev); f.fv = (f.fv ?? RV0) + (r * r - (f.fv ?? RV0)) / RV_DAYS; }   // its earnings value's day-to-day variance (wantStock)
     f.fundPrev = fund[f.id];
-    f.spPrev = f.sp; f.shPrev = f.shares;
+    f.spPrev = f.ipo ? 0 : f.sp; f.shPrev = f.shares;
   }
 }
 
@@ -4519,7 +4546,8 @@ function foundBusiness(c, g, t) {
   else { if (!buyLot(f, sp.lot)) throw new Error("startup lot"); orderBuildings(f, sp.cb, t.builder); }
   budgetMachines(f, cm); S.startCosts += t.cost;
   }
-  f.cost = t.cost; f.sp = Math.max(1, Math.round(t.cost / f.shares));   // first share price: what went into it
+  f.cost = t.cost; f.sp = Math.max(1, Math.round(t.cost / f.shares));   // (until its opening ask sets it: f.ipo, openingAsk)
+  f.ipo = true;
   f.ev0 = g === BANK ? null : bizProfitMonth(g, true);                // what its founder expected it to earn a month, before the track record's scaling
   f.wear0 = v ? v.wearE : 0;                                          // the wear on its starting capital it counted (cents a day; see suReal)
   if (c.job >= 0) { c.switches++; settleJob(c); }

@@ -2822,3 +2822,15 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   `momentum` (MOM_K, MOM_DAYS, `f.mom`) from `valueOf`: a citizen's value is fundamentals × market mood × their own view.
   Seeds 1, 4, 5 over 450 days: 4 one-day index moves past 1.4x / 0.7x, down from 8 with it. The biggest left (seed 1, day
   356, 85 -> 150) is a startup whose shares opened at $12.72 against a value of ~$6,200, catching up in one trade.
+
+## New businesses' shares: a falling opening ask; valued on expected earnings (Nathan, 2026-12-06)
+- **Opening (`openingAsk`, `f.ipo`).** Was: cost ÷ shares (Kai H.'s Construction, seed 1: $15.72 against the ~$140 its
+  founder expected). Now the founder asks high and lowers each day nobody buys, until a sale or their own value. Each day's
+  ask maximises (ask − their value) × chance a buyer pays it, buyers' views spread evenly up to a top: the first day the
+  highest any buyer might value it, after that yesterday's unsold ask. So each ask is halfway between the top and their
+  value. They offer what they wouldn't hold at that price (`wantStock`). Price = the ask until the first sale; the index
+  and its own charts start then. Seed 1: openings sell in 1-8 days, at 5-10x cost ÷ shares.
+- **Value under a year old (`divYear`).** A business started after day 0 is valued on `ownersEarnY` (founder's forecast,
+  its record taking over) instead of its payouts or sales so far scaled to a year: one home sale two days in had valued
+  Kai's shares at $21,600 and moved the price $12.72 -> $3,415. Day-0 businesses unchanged.
+- Seeds 1, 4, 5 over 450 days: 3 one-day index moves past 1.4x / 0.7x (4 before); none from a new business's opening.
