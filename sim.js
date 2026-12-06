@@ -4236,14 +4236,14 @@ function needSellP(c) {
 // much. They know others' views of a share spread around theirs as their own does (opinion, ±OPINION_SD), centred on
 // what it's worth without their own view.
 function bestAsk(c, f, v) {
-  const m = v / (1 + opinion(c, f)), wd = OPINION_SD * Math.sqrt(3), U = m * (1 + wd), L = m * (1 - wd), lo = f.sp, hi = Math.max(f.sp, v);
+  const m = v / (1 + opinion(c, f)), wd = OPINION_SD * Math.sqrt(3), U = m * (1 + wd), L = m * (1 - wd), lo = Math.min(f.sp, L), hi = Math.max(f.sp, v);   // (with the order book the last sale's price is no floor: 2026-12-06)
   const pBuy = a => Math.max(0, Math.min(1, (U - a) / Math.max(1e-9, U - L)));
   let best = lo, bv = lo * pBuy(lo);
   for (let k = 1; k <= 20; k++) { const a = lo + (hi - lo) * k / 20, e = a * pBuy(a); if (e > bv) { bv = e; best = a; } }
   return best;
 }
-function wantStock(c, f, v, room) {
-  const p = needSellP(c), rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v - f.sp) / Math.max(1, f.sp) - rf,
+function wantStock(c, f, v, room, px = f.sp) {   // px: what a share would cost them (a buyer: the best offer if under the last price)
+  const p = needSellP(c), rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v - px) / Math.max(1, px) - rf,
     var1 = 365 * ((1 - p) * (f.fv ?? f.rv ?? RV0) + p * (f.rv ?? RV0));
   return Math.max(0, Math.min(1, er / (riskAversion(c) * Math.max(1e-6, var1)))) * Math.max(0, room);
 }
@@ -4272,7 +4272,7 @@ function moveShares(f, from, to, n) {
 // Picks the price that trades the most shares (then the smallest imbalance, then nearest the
 // last price), fills highest bids and lowest asks first, and returns the shares traded.
 function auction(f, bids, asks) {
-  if (!bids.length || !asks.length) { quote(f, bids, asks); return 0; }
+  if (!bids.length || !asks.length) return 0;
   let best = null;
   for (const p of new Set(bids.map(b => b.lim).concat(asks.map(a => a.lim)))) {
     let d = 0, s = 0; for (const b of bids) if (b.lim >= p) d += b.qty; for (const a of asks) if (a.lim <= p) s += a.qty;
@@ -4280,7 +4280,7 @@ function auction(f, bids, asks) {
     if (!best || k[0] > best.k[0] || (k[0] === best.k[0] && (k[1] > best.k[1] || (k[1] === best.k[1] && k[2] > best.k[2])))) best = { p, k };
   }
   const vol = best.k[0], p = Math.max(1, Math.round(best.p));
-  if (vol <= 0) { quote(f, bids, asks); return 0; }
+  if (vol <= 0) return 0;
   const got = [];
   let left = vol;
   for (const b of bids.filter(b => b.lim >= best.p).sort((x, y) => y.lim - x.lim || x.ci - y.ci)) {
@@ -4301,10 +4301,72 @@ function auction(f, bids, asks) {
   f.sp = p; f.volDay += sold * p; f.tradesDay += n; S.trades += n; S.sharesTraded += sold; S.volume += sold * p; S.tradesDay += n; S.volDay += sold * p;
   return sold;
 }
-// No trade: the price moves halfway toward a bid above it or an ask below it.
-function quote(f, bids, asks) {
-  const hb = Math.max(0, ...bids.map(b => b.lim)), la = Math.min(Infinity, ...asks.map(a => a.lim));
-  if (hb > f.sp) f.sp = Math.round((f.sp + hb) / 2); else if (la < f.sp) f.sp = Math.max(1, Math.round((f.sp + la) / 2));
+/* ---- Standing order book (Nathan via a side chat, 2026-12-06: "share price should only move when there is an actual sale").
+   Replaces a daily call auction whose unfilled orders vanished overnight while still moving the shown price halfway toward
+   them (quote): on ~80% of business-days nobody bid, sellers' offers dragged prices down ~2.5% a day with no share sold,
+   and the first real sale "jumped" them back (the sawtooth; most of the index's slide).
+   - Each open business has resting bids and asks (S.book[id]: {b, a}); an order stays until filled or its owner cancels it.
+   - A new order trades at once against resting orders on the other side, best price first (then oldest), at the resting
+     order's price; what's left rests.
+   - The share price (f.sp) is the last trade's price. Orders that don't fill never move it.
+   - Whenever someone looks at the market they cancel and re-place their orders (stockDay); every day, someone short of cash
+     re-prices their sales and drops their bids, and anyone whose bids now cost more than their spare savings trims them
+     (the money for open bids is not spent twice). The dead's orders, and a closed business's book, are dropped.
+   - A buyer who can't pay, or a seller who no longer holds the shares, when their order is reached: that order is cancelled. */
+function obook(fid) { const B = S.book || (S.book = {}); return B[fid] || (B[fid] = { b: [], a: [] }); }
+// One trade: q shares of f from seller (citizen index, -1 = new shares from the business) to buyer at p. Returns shares moved.
+function shareTrade(f, buyer, seller, q, p, kind) {
+  if (seller >= 0) { const h = holdOf(S.cit[seller], f); q = Math.min(q, h ? h.shares : 0); }
+  const c = S.cit[buyer]; q = Math.min(q, Math.floor((c.cash + Math.min(c.dep, S.firms[c.bk].res)) / p));
+  if (q <= 0 || !payOut(c, q * p)) return 0;
+  if (seller < 0) { f.cash += q * p; f.fund += q * p; f.issued += q; S.issued += q * p; } else S.cit[seller].cash += q * p;
+  moveShares(f, seller, buyer, q);
+  S.soldBy[kind] = (S.soldBy[kind] || 0) + q * p;
+  f.sp = p; f.volDay += q * p; f.tradesDay++; S.trades++; S.sharesTraded += q; S.volume += q * p; S.tradesDay++; S.volDay += q * p;
+  return q;
+}
+// Place an order: side "b" (bid: ci buys) or "a" (ask: ci sells; ci -1 = the business issuing). Trades against the book
+// first; the rest rests unless noRest. Returns shares traded.
+function placeOrder(f, side, o, noRest) {
+  const B = obook(f.id), other = side === "b" ? B.a : B.b;
+  other.sort(side === "b" ? (x, y) => x.lim - y.lim || x.t - y.t : (x, y) => y.lim - x.lim || x.t - y.t);
+  let done = 0;
+  for (let k = 0; k < other.length && o.qty > 0;) {
+    const r = other[k];
+    if (side === "b" ? r.lim > o.lim : r.lim < o.lim) break;
+    if (r.ci === o.ci) { k++; continue; }
+    const want = Math.min(o.qty, r.qty), got = side === "b" ? shareTrade(f, o.ci, r.ci, want, r.lim, r.k) : shareTrade(f, r.ci, o.ci, want, r.lim, o.k);
+    if (got <= 0) {   // someone can't follow through: a seller holding none, or a buyer short of money
+      const sellerCi = side === "b" ? r.ci : o.ci, sellerOut = sellerCi >= 0 && !(holdOf(S.cit[sellerCi], f)?.shares > 0);
+      if (side === "b" ? !sellerOut : sellerOut) return done;   // the new order's own side failed: it neither trades nor rests
+      other.splice(k, 1); continue;                              // the resting order failed: cancelled
+    }
+    done += got; o.qty -= got; r.qty -= got;
+    if (r.qty <= 0) other.splice(k, 1);
+  }
+  if (o.qty > 0 && !noRest) { o.t = S.ordSeq = (S.ordSeq || 0) + 1; (side === "b" ? B.b : B.a).push(o); }
+  return done;
+}
+// Cancel ci's orders on f (or on every business when f is null), on one side ("b"/"a") or both.
+function cancelOrders(ci, f, side) {
+  for (const id of f ? [f.id] : Object.keys(S.book || {})) {
+    const B = (S.book || {})[id]; if (!B) continue;
+    if (side !== "a") B.b = B.b.filter(o => o.ci !== ci);
+    if (side !== "b") B.a = B.a.filter(o => o.ci !== ci);
+  }
+}
+// Trim ci's resting bids, oldest kept first, to at most `budget` cents.
+function trimBids(ci, budget) {
+  const mine = [];
+  for (const id of Object.keys(S.book || {})) for (const o of S.book[id].b) if (o.ci === ci) mine.push(o);
+  mine.sort((x, y) => x.t - y.t);
+  for (const o of mine) { const q = Math.max(0, Math.min(o.qty, Math.floor(budget / o.lim))); budget -= q * o.lim; o.qty = q; }
+  for (const id of Object.keys(S.book || {})) S.book[id].b = S.book[id].b.filter(o => o.qty > 0);
+}
+// Best resting bid and ask on f (cents; null if none).
+function bestQuotes(f) {
+  const B = (S.book || {})[f.id]; if (!B) return { bid: null, ask: null };
+  return { bid: B.b.length ? Math.max(...B.b.map(o => o.lim)) : null, ask: B.a.length ? Math.min(...B.a.map(o => o.lim)) : null };
 }
 // Selling right now (not waiting for the daily auction): qty shares of f, to the best bids anyone
 // with spare savings will make, down to `disc` of the price. Returns the cash raised.
@@ -4319,7 +4381,9 @@ function sellNow(c, f, qty, disc, kind, essDay, fund) {
       const q = Math.floor(amt / lim); if (q > 0) bids.push({ ci: b.id - 1, lim, qty: q });
     }
   }
-  auction(f, bids, [{ ci: c.id - 1, k: kind, lim: floor, qty }]);
+  // Resting bids at or above the floor first (the book), then anyone's bid made now.
+  const left = qty - placeOrder(f, "a", { ci: c.id - 1, k: kind, lim: floor, qty }, true);
+  if (left > 0) auction(f, bids, [{ ci: c.id - 1, k: kind, lim: floor, qty: left }]);
   return c.cash - cash0;
 }
 // Selling shares (biggest holdings first) to raise `amt` cents now, e.g. to buy a rental home.
@@ -4371,7 +4435,16 @@ function stockDay(essDay) {
   S.tradesDay = 0; S.volDay = 0;
   // Mood: a slow random walk shared by everyone (booms and busts), pulled back toward 0.
   S.mood = MOOD_KEEP * S.mood + MOOD_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
-  const bids = new Map(open.map(f => [f.id, []])), asks = new Map(open.map(f => [f.id, []]));
+  // The book: a closed business's goes; the dead's orders go (the retirement funds' holder counts as dead but trades); each
+  // person's money in open bids, for trimming.
+  const bidMoney = new Map();
+  for (const id of Object.keys(S.book || {})) {
+    if (S.firms[id].closed) { delete S.book[id]; continue; }
+    const B = S.book[id], live = o => o.ci < 0 || o.ci === S.trust || !S.cit[o.ci].dead;
+    B.b = B.b.filter(live); B.a = B.a.filter(live);
+    for (const o of B.b) bidMoney.set(o.ci, (bidMoney.get(o.ci) || 0) + o.lim * o.qty);
+  }
+  const sh0 = new Map(open.map(f => [f.id, f.shares]));
   for (const f of open) {
     f.volDay = 0; f.tradesDay = 0;
     // Its sales a day, a ~33-day average. A business opened after day 0 starts with no record: until it has 1/REV_EMA days it
@@ -4388,10 +4461,14 @@ function stockDay(essDay) {
     // wages over the next few paydays. Selling at or above what a share is worth costs its owners nothing.
     if (f.g !== BANK && f.shortRun >= SHORT_RUN && S.day - f.lastIssue >= ISSUE_GAP && f.sp >= fund[f.id] && S.cit.some(c => c.job === f.id)) {
       const lim = Math.round(f.sp * (1 - 3 * MOVE_CAP / 10)), need = f.short * margCost(f) * params.payday * FUND_PAYDAYS - Math.max(0, fLiq(f) - f.fund - f.pre - f.mBud);
-      if (need > 0 && lim > 0) asks.get(f.id).push({ ci: -1, k: "issue", lim, qty: Math.ceil(need / lim) });
-    }
+      cancelOrders(-1, f, "a");   // it decides afresh each day
+      if (need > 0 && lim > 0) placeOrder(f, "a", { ci: -1, k: "issue", lim, qty: Math.ceil(need / lim) });
+    } else cancelOrders(-1, f, "a");
   }
-  for (const f of open) if (f.ipo) { const a = openingAsk(f, fund, essDay); if (a) asks.get(f.id).push(a); }
+  for (const f of open) if (f.ipo) {
+    if (f.owners.length === 1) cancelOrders(f.owners[0].ci, f, "a");   // yesterday's opening ask, replaced by today's
+    const a = openingAsk(f, fund, essDay); if (a) placeOrder(f, "a", a);
+  }
   for (const i of shuffledOrder(S.cit.length, rng)) {
     const c = S.cit[i];
     if (c.dead || isMinor(c)) continue;
@@ -4400,13 +4477,19 @@ function stockDay(essDay) {
     // Sellers. Short of cash (or in debt): sell enough at a small discount to cover it.
     const need = owes(c) > 0 ? owes(c) : Math.max(0, 30 * essDay + housingCost(c) - c.cash - c.dep);
     if (need > 0 && c.hold.length) {
+      // Short of cash: no bids, and today's sales re-priced: a little under the last sale's price, or under their own unsold
+      // offer from before if that was lower (each day it goes unsold they cut it again).
+      const prev = new Map(); for (const id of Object.keys(S.book || {})) for (const o of S.book[id].a) if (o.ci === i) prev.set(+id, Math.min(prev.get(+id) ?? Infinity, o.lim));
+      cancelOrders(i, null);
       let left = need * 1.5;
       for (const h of c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares)) {
         if (left <= 0) break;
-        const f = S.firms[h.f], lim = Math.max(1, Math.round(f.sp * NEED_ASK)), qty = Math.min(h.shares, Math.ceil(left / lim));
-        asks.get(f.id).push({ ci: i, k: "need", lim, qty }); left -= qty * lim; selling = true;
+        const f = S.firms[h.f], lim = Math.max(1, Math.round(Math.min(f.sp, prev.get(f.id) ?? Infinity) * NEED_ASK)), qty = Math.min(h.shares, Math.ceil(left / lim));
+        if (f.closed) continue;
+        placeOrder(f, "a", { ci: i, k: "need", lim, qty }); left -= qty * lim; selling = true;
       }
     } else if (c.hold.length && rng() < lookChance(c)) {
+      cancelOrders(i, null, "a");   // looking at the market: their offers re-decided
       // Selling what they hold beyond what they want (wantStock; all of them together at most the money they can put at
       // risk): a holding they think overpriced ("profit"), at no less than what they think it is worth; one that is just
       // too big for its risk ("rebal"), a little under the price.
@@ -4417,35 +4500,39 @@ function stockDay(essDay) {
         const qty = Math.min(h.shares, Math.floor((h.shares * f.sp - w * sc) / Math.max(1, f.sp)));
         if (qty <= 0) continue;
         const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : bestAsk(c, f, v);   // (no floor under what they think it's worth: Nathan, 2026-12-06)
-        asks.get(f.id).push({ ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
+        placeOrder(f, "a", { ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
       }
     }
     // Buyers: anyone with spare savings, on the days they check (lookChance), looks at lookCount businesses and bids on every
     // one they think is worth more than its price, up to what they want to hold in it (wantStock less what they hold), most
     // wanted first, until their spare savings run out (Nathan via a side chat, 2026-12-06; before: only the one they wanted
     // most, so ~80% of business-days had no bid and unsold offers dragged prices down). They bid what they think it's worth.
-    if (selling || spare < MIN_ORDER || rng() >= lookChance(c)) continue;
+    if (selling) { cancelOrders(i, null, "b"); continue; }
+    if (spare < MIN_ORDER || rng() >= lookChance(c)) {   // not looking today: their bids wait, trimmed to their spare savings
+      if ((bidMoney.get(i) || 0) > Math.max(0, spare)) trimBids(i, Math.max(0, spare));
+      continue;
+    }
+    cancelOrders(i, null, "b");   // looking: their bids re-decided
     const nLook = lookCount(c, open.length), seen = nLook >= open.length ? open : [...new Set(Array.from({ length: nLook }, () => open[Math.floor(rng() * open.length)]))];
     const wants = [];
     for (const f of seen) {
-      const v = valueOf(c, f, fund);
-      if (v <= f.sp) continue;
-      const h = holdOf(c, f), a = wantStock(c, f, v, spare + stocks) - (h ? h.shares * f.sp : 0);
+      // Worth buying if they value it above what it would cost: the best resting offer, if under the last sale's price.
+      const v = valueOf(c, f, fund), px = Math.min(f.sp, bestQuotes(f).ask ?? Infinity);
+      if (v <= px) continue;
+      const h = holdOf(c, f), a = wantStock(c, f, v, spare + stocks, px) - (h ? h.shares * f.sp : 0);
       if (a >= MIN_ORDER) wants.push([f, v, a]);
     }
     let left = spare;
     for (const [f, v, a] of wants.sort((x, y) => y[2] - x[2] || x[0].id - y[0].id)) {
       const amt = Math.min(a, left); if (amt < MIN_ORDER) break;
       const lim = Math.round(v), qty = Math.floor(amt / lim);
-      if (qty > 0) { bids.get(f.id).push({ ci: i, lim, qty }); left -= qty * lim; }
+      if (qty > 0) { placeOrder(f, "b", { ci: i, lim, qty }); left -= qty * lim; }
     }
   }
-  trustTrade(bids, asks, open, fund);
+  trustTrade(open, fund);
   for (const f of open) {
-    const a = asks.get(f.id), issuing = a.some(x => x.ci < 0), sh0 = f.shares;
-    const sold = auction(f, bids.get(f.id), a);
-    if (f.ipo) { if (sold > 0) { f.ipo = false; f.ipoAsk = null; } else if (f.ipoAsk != null) f.sp = Math.max(1, Math.round(f.ipoAsk)); }   // first sale: trading from here
-    if (issuing && f.shares > sh0) { f.lastIssue = S.day; S.issues++; }
+    if (f.ipo) { if (f.tradesDay > 0) { f.ipo = false; f.ipoAsk = null; } else if (f.ipoAsk != null) f.sp = Math.max(1, Math.round(f.ipoAsk)); }   // first sale: trading from here
+    if (f.shares > sh0.get(f.id)) { f.lastIssue = S.day; S.issues++; }
   }
   // Index: total return, i.e. what $100 put in on day 0 and kept reinvested would be worth.
   // Market-cap weighted, chained day to day over businesses open both days, using yesterday's
@@ -5084,8 +5171,9 @@ function penClose(f) {
 // The pool's daily trading: cash above its reserve (a month of payouts, at least 0.2% of its value) buys shares across the
 // market by market value (half the excess a day, up to 5% over the price), skipping any priced over TRUST_MAXP× what its dividends and cash are worth;
 // below half the reserve, it sells a slice of every holding a little under the price.
-function trustTrade(bids, asks, open, fund) {
+function trustTrade(open, fund) {
   const t = trustC(), sv = stocksOf(t), T = Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + sv), S.penOutM));
+  cancelOrders(S.trust, null);   // it re-decides every day
   // Its cash sits in the bank (so the bank can lend it) and comes out for payouts and share purchases.
   if (t.cash > 0) deposit(t, t.cash);
   if (!open.length) return;
@@ -5095,13 +5183,13 @@ function trustTrade(bids, asks, open, fund) {
     for (const f of open) {
       if (f.sp > TRUST_MAXP * fund[f.id]) continue;
       const lim = Math.round(f.sp * (1 + TRUST_OVER)), q = Math.floor(spend * f.sp * f.shares / cap / lim);
-      if (q > 0) bids.get(f.id).push({ ci: S.trust, lim, qty: q });
+      if (q > 0) placeOrder(f, "b", { ci: S.trust, lim, qty: q });
     }
   } else if (avail < 0.5 * T && sv > 0) {
     const need = (T - avail) * 0.5;
     for (const h of t.hold) {
       const f = S.firms[h.f], lim = Math.max(1, Math.round(f.sp * (1 - MOVE_CAP / 5))), q = Math.min(h.shares, Math.ceil(need * f.sp * h.shares / sv / lim));
-      if (q > 0 && asks.has(f.id)) asks.get(f.id).push({ ci: S.trust, k: "trust", lim, qty: q });
+      if (q > 0 && !f.closed) placeOrder(f, "a", { ci: S.trust, k: "trust", lim, qty: q });
     }
   }
 }

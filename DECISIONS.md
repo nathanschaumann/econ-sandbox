@@ -2840,3 +2840,15 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   its price, up to what they want to hold, most wanted first, until their spare savings run out.
 - Seeds 1 and 3, 1,500 days: business-days with no bid 58-87% (was 54-86%). Few people have spare money and each wants
   only a little of any one share (wantStock), so the market stays thin.
+
+## Standing order book; price moves only on a sale (Nathan, 2026-12-06: "share price should only move when there is an actual sale of a share")
+- Replaced the daily call auction and `quote()` (unfilled orders vanished overnight but moved the shown price halfway to
+  them). Each business has resting bids/asks (`S.book`); a new order trades at once against the best resting ones, at
+  their price; the rest waits. `f.sp` = last trade. Someone looking at the market cancels and re-places their orders;
+  someone short of cash re-prices daily (5% under the last sale, or under their own unsold offer); bids beyond spare
+  savings are trimmed; the dead's orders and closed businesses' books are dropped. `sellNow` sells into resting bids first.
+- Follow-on: buyers compare their value with the best resting offer (not only the last sale); `bestAsk`'s range starts
+  at the lowest buyer view, not the last price (else offers never fell below a stale price and almost nothing traded:
+  3-5% of business-days, price/value 3-5x in seed 1).
+- Seeds 1 and 3, 1,500 days: money adds up; a sale on 8-19% of business-days; resting bids on 8-30%. The index still
+  swings (seed 1: 96, 22, 13, 80; seed 3: 22, 53, 13, 23): few buyers, each wanting little (wantStock).
