@@ -1688,7 +1688,8 @@ function renderTiles() {
    Each graph is one .sec cell; sections are full-row headings in #mid-card's 5-column grid. Hidden and deleted graphs are kept in
    localStorage ("econ.graphs") and skipped when drawing. Deleted ones never come back; hidden ones are listed under Settings.
    ========================================================================== */
-const graphState = Object.assign({ hidden: [], deleted: [], log: [] }, lsGet("econ.graphs") || {});
+const graphState = Object.assign({ hidden: [], deleted: [], log: [], collapsed: [] }, lsGet("econ.graphs") || {});
+if (!Array.isArray(graphState.collapsed)) graphState.collapsed = [];
 function graphShown(id) { return !graphState.hidden.includes(id) && !graphState.deleted.includes(id); }
 const cvSec = id => document.getElementById(id).closest(".sec");
 const GRAPHS = [
@@ -1730,7 +1731,11 @@ const GRAPH_SECTIONS = [
   const sections = GRAPH_SECTIONS.map(([title, ids]) => ({ title, graphs: ids.map(id => { placed.add(id); return byId[id]; }) }));
   for (const g of GRAPHS) if (!placed.has(g.id)) sections[sections.length - 1].graphs.push(g);   // a graph added later and not listed above
   for (const s of sections) {
-    s.head = document.createElement("div"); s.head.className = "g-sec-h"; s.head.textContent = s.title; card.appendChild(s.head);
+    // Each section collapses on its own (Nathan, 2026-12-06): click its title band; remembered with the other graph settings.
+    s.head = document.createElement("button"); s.head.type = "button"; s.head.className = "g-sec-h";
+    s.head.innerHTML = `<svg class="g-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg><span>${esc(s.title)}</span><span class="g-sec-n"></span>`;
+    s.head.addEventListener("click", () => { const c = graphState.collapsed; graphState.collapsed = c.includes(s.title) ? c.filter(x => x !== s.title) : [...c, s.title]; tip.classList.remove("show"); hideChartTip(); applyGraphs(); });
+    card.appendChild(s.head);
     for (const g of s.graphs) card.appendChild(g.sec);
   }
   card.querySelectorAll(":scope > .row2").forEach(r => r.remove());
@@ -1768,7 +1773,12 @@ function applyGraphs() {
   lsSet("econ.graphs", graphState);
   ui.logIds = graphState.log.slice();
   for (const g of GRAPHS) { g.sec.hidden = !graphShown(g.id); const on = graphState.log.includes(g.id); g.sec.classList.toggle("log-on", on); g.sec.querySelector(".g-log-l").textContent = on ? "Log scale: on" : "Log scale: off"; }
-  for (const s of graphSections) s.head.hidden = !s.graphs.some(g => graphShown(g.id));
+  for (const s of graphSections) {
+    const shown = s.graphs.filter(g => graphShown(g.id)), shut = graphState.collapsed.includes(s.title);
+    s.head.hidden = !shown.length; s.head.classList.toggle("shut", shut); s.head.setAttribute("aria-expanded", String(!shut));
+    s.head.querySelector(".g-sec-n").textContent = shut ? `${shown.length} graph${shown.length === 1 ? "" : "s"}` : "";
+    if (shut) for (const g of s.graphs) g.sec.hidden = true;
+  }
   const el = document.getElementById("hiddenGraphs"), hid = GRAPHS.filter(g => graphState.hidden.includes(g.id));
   el.innerHTML = `<div class="hg-h"><b>Hidden graphs</b><span class="spacer"></span>${hid.length > 1 ? `<button class="btn sm" data-show="all">Show all</button>` : ""}</div>`
     + (hid.length ? hid.map(g => `<div class="hg-row"><span>${esc(g.title)}</span><button class="btn sm" data-show="${g.id}">Show</button></div>`).join("")
@@ -1781,8 +1791,8 @@ document.getElementById("hiddenGraphs").addEventListener("click", e => {
   applyGraphs();
 });
 function drawGraphs() {
-  if (PANELS.some(P => graphShown(P.id))) drawPrices();
-  for (const g of GRAPHS) if (g.draw && graphShown(g.id)) g.draw();
+  if (GRAPHS.some(g => g.id.startsWith("price") && graphShown(g.id) && !g.sec.hidden)) drawPrices();
+  for (const g of GRAPHS) if (g.draw && graphShown(g.id) && !g.sec.hidden) g.draw();
 }
 
 let dirty = true, lastTable = 0;

@@ -285,3 +285,9 @@ body.graph-full { overflow: hidden; }
 #mid-card > .sec.g-wide { grid-column: span 2; }
 /* The top bar stays pinned while the page scrolls (Nathan, 2026-12-06). It spans the page's padding so nothing shows beside it. */
 header { position: sticky; top: 0; z-index: 50; background: var(--bg); margin: -12px -12px 0; padding: 12px 12px 8px; box-shadow: 0 1px 0 var(--border); }
+/* Collapsible sections: the title band is a button with a chevron; a shut one shows how many graphs it holds. */
+#mid-card .g-sec-h { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font-family: inherit; cursor: pointer; border-top: 0; border-right: 0; border-bottom: 0; }
+#mid-card .g-sec-h:hover { background: #e3ebff; }
+.g-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.g-sec-h.shut .g-chev { transform: rotate(-90deg); }
+.g-sec-n { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
