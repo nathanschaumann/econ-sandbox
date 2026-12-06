@@ -2816,3 +2816,9 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   share's value through `cashPS`; logging its release too counted it twice.) Seeds 1, 4, 5, 9: no bank jumps left.
 - **Still there:** young businesses jumping 10-500x in a day (startups priced far below their value, then momentum
   multiplies everyone's value by e^momentum with no limit; momentum 3-4 = x20-55). Index jumps of 1.4-2x. Not changed.
+
+## No momentum (Nathan, 2026-12-06)
+- "If earnings are growing, that's a useful signal, but if the stock price is going up, that tells you nothing." Removed
+  `momentum` (MOM_K, MOM_DAYS, `f.mom`) from `valueOf`: a citizen's value is fundamentals × market mood × their own view.
+  Seeds 1, 4, 5 over 450 days: 4 one-day index moves past 1.4x / 0.7x, down from 13 with it. The biggest left (seed 1, day
+  356, 85 -> 150) is a startup whose shares opened at $12.72 against a value of ~$6,200, catching up in one trade.

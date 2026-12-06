@@ -102,7 +102,7 @@ const BED_UNITS = [0.5, 0.7, 1, 1.3, 1.65], APT_MAX = 30, APT_SAVE = 0.1, APT_ST
   BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, LOC_K = 1.4, LOC_NB = 0.35,
   COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6, APT0], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
 // Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
-const REQ_PREMIUM = 0.05, MOVE_CAP = 0.05, MOM_DAYS = 20, MOM_K = 1, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
+const REQ_PREMIUM = 0.05, MOVE_CAP = 0.05, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
   ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
 // Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
@@ -204,7 +204,7 @@ const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 function newFirm(g, name, price, founder, foundedDay) {
   return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
     totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, lost: 0, qd: 0, qv: 0, laidOff: 0, pw: { q: 0, d: 0, out: 0, s: 0 }, px: null, yT: null, hireN: null, pxLaid: 0, res: 0,
-    shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, mom: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0,
+    shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0,
     ...techStart(g), rdExp: 0, rdVal: 0, rdHits: 0, rdEst: null,
     kb: 0, km: 0, kx: 1, onB: 0, bo: [], pre: 0, dep: 0, bk: null, mBud: 0, mDaily: 0, cls: [], invTot: 0, yEma: 0, revY: 0, hr: 0, hrDay: -1e9, unf: 0, quits: 0, tdw: 0, bids: 0, payShort: false, fired: 0 };   // capital: buildings, machines (units), output multiplier, units on order, orders to deliver, company loans
 }
@@ -4180,7 +4180,9 @@ function fundPS(f) {
   const earnY = f.flowN > 0 || f.ev0 != null ? ownersEarnY(f) : divYear(f) * f.shares;
   return earnY / reqYield() <= RESALE * capVal(f) ? closeValPS(f) : carry;
 }
-const momentum = f => MOM_K * f.mom * MOM_DAYS;  // ~ last month's price change (no longer held to ±30%, MOM_CAP)
+// No momentum (Nathan 2026-12-06): a rising share price tells a buyer nothing about what the business will pay them (growing
+// earnings would). It multiplied everyone's value by e^(last month's price change), with no limit: one startup trade 50x
+// over yesterday's price made the next buyers value it ~50x too (the index up 1.4-2x in a day, seeds 1, 4, 5).
 // Each citizen's own view of a business, a deterministic ±OPINION_SD that changes monthly (no rng draws).
 function opinion(c, f) {
   let x = (c.id * 73856093) ^ (f.id * 19349663) ^ (Math.floor((S.day + c.id * 7) / 30) * 83492791);
@@ -4198,8 +4200,8 @@ function investAct(c) {
 }
 const lookChance = c => Math.pow(LOOK_MAX_DAYS, -(1 - investAct(c)));          // chance of checking today: 1 (active) .. 1/90 (passive)
 const lookCount = (c, n) => Math.min(n, Math.round(LOOK_FEW + investAct(c) * Math.max(0, n - LOOK_FEW)));   // businesses looked at
-// What a citizen thinks a share is worth: fundamentals × market mood × momentum × their own view.
-const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + momentum(f) + opinion(c, f));
+// What a citizen thinks a share is worth: fundamentals × market mood × their own view.
+const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + opinion(c, f));
 const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
 const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);   // market value (cents)
 /* How much each investor holds in a business's shares (Nathan 2026-12-02, plan item 11; replaces putting half of spare
@@ -4430,7 +4432,7 @@ function stockDay(essDay) {
   for (const f of S.firms) f.dps = 0;
   if (den > 0) S.idx *= num / den;
   for (const f of open) {
-    if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.mom = (1 - 1 / MOM_DAYS) * f.mom + r / MOM_DAYS; f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
+    if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
     else f.tr = 100;
     if (f.fundPrev > 0) { const r = Math.log(fund[f.id] / f.fundPrev); f.fv = (f.fv ?? RV0) + (r * r - (f.fv ?? RV0)) / RV_DAYS; }   // its earnings value's day-to-day variance (wantStock)
     f.fundPrev = fund[f.id];

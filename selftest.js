@@ -58,7 +58,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     if (S.cit.some(c => !Number.isInteger(c.cash) || c.cash < 0 || !Number.isInteger(c.dep) || c.dep < 0)) valid = false;
     if (S.firms.some(f => f.res < 0) || S.houses.some(h => !h.gone && (!isFinite(h.cond) || (h.sale && !(h.sale.ask > 0))))) valid = false;
     if (!depositsBacked()) valid = false;
-    if (openFirms().some(f => !Number.isInteger(f.sp) || f.sp <= 0 || !isFinite(divYear(f)) || !isFinite(f.mom))) pricesOk = false;
+    if (openFirms().some(f => !Number.isInteger(f.sp) || f.sp <= 0 || !isFinite(divYear(f)))) pricesOk = false;
     if (d % 50 === 0 && !sharesConsistent()) sharesOk = false;
   }
   out.moneyConserved = conserved; out.valuesValid = valid; out.sharePricesValid = pricesOk;
