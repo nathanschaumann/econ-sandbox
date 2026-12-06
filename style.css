@@ -34,8 +34,10 @@ header { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
 #phoneNote button { background: #1F4E79; color: #fff; border: 0; }
 #phoneNote a { border: 1px solid #e2e5eb; color: #1F4E79; background: #fff; }
 h1 { font-size: 1.25rem; letter-spacing: -0.4px; white-space: nowrap; }
-.tiles { display: flex; gap: 6px; flex: 1; min-width: 0; }
-.tiles .tile { flex: 0 0 96px; }
+.tiles { display: flex; gap: 6px; flex: 0 0 auto; }
+.tiles .tile { flex: 0 0 auto; display: flex; align-items: baseline; gap: 6px; padding: 3px 10px; border-radius: 9px; }
+.tiles .tile .v { min-width: 5ch; }
+header .toolbar { flex: 1 1 auto; min-width: 0; margin-left: 4px; }
 .tile { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
   padding: 5px 7px; flex: 1 1 0; min-width: 0; }
 .tile .k { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -230,3 +232,11 @@ table.dt { border-collapse: separate; border-spacing: 0; table-layout: fixed; fo
   box-shadow: 0 3px 12px rgba(0,0,0,.22); pointer-events: none; opacity: 0; white-space: normal; }
 .app-tip.show { opacity: 1; }
 .dt th[data-tip] { cursor: pointer; }
+
+/* ---- One column (Nathan, 2026-12-06): the charts take the full width; the tables card sits below them. The page scrolls. */
+html, body { height: auto; }
+body { height: auto; overflow-y: auto; }
+.page-wrap { height: auto; }
+.grid { display: flex; flex-direction: column; }
+#mid-card { overflow: visible; }
+#right-card { height: calc(100dvh - 24px); min-height: 600px; }

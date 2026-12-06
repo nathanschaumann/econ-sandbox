@@ -19,20 +19,20 @@
     <nav class="home-link"><a href="https://nschaumann.com/economics/">← All Projects</a></nav>
     <h1>Econ Sandbox</h1>
     <div class="tiles" id="tiles"></div>
+    <div class="toolbar">
+      <button class="btn primary" id="bPlay" data-tip="Start or pause the clock (Space).">▶ Play</button>
+      <button class="btn" id="b100" data-tip="Jump ahead 100 days instantly.">+100 days</button>
+      <button class="btn" id="b1000" data-tip="Jump ahead 1,000 days instantly.">+1,000</button>
+      <button class="btn" id="bReset" data-tip="Start over from day 0 with this seed and the current settings.">Reset</button>
+      <span class="seed-row">
+        <label for="seed" data-tip="The seed fixes all the randomness. The same seed and settings replay exactly the same run.">Seed</label>
+        <input id="seed" type="number" min="1" step="1">
+        <button class="btn sm" id="bNewSeed" data-tip="Pick a random seed and reset.">New seed</button>
+      </span>
+      <span class="spacer"></span>
+      <button class="btn" id="bSettings" data-tip="Speed, prices, jobs, pay, ownership and other settings.">⚙ Settings</button>
+    </div>
   </header>
-  <div class="toolbar">
-    <button class="btn primary" id="bPlay" data-tip="Start or pause the clock (Space).">▶ Play</button>
-    <button class="btn" id="b100" data-tip="Jump ahead 100 days instantly.">+100 days</button>
-    <button class="btn" id="b1000" data-tip="Jump ahead 1,000 days instantly.">+1,000</button>
-    <button class="btn" id="bReset" data-tip="Start over from day 0 with this seed and the current settings.">Reset</button>
-    <span class="seed-row">
-      <label for="seed" data-tip="The seed fixes all the randomness. The same seed and settings replay exactly the same run.">Seed</label>
-      <input id="seed" type="number" min="1" step="1">
-      <button class="btn sm" id="bNewSeed" data-tip="Pick a random seed and reset.">New seed</button>
-    </span>
-    <span class="spacer"></span>
-    <button class="btn" id="bSettings" data-tip="Speed, prices, jobs, pay, ownership and other settings.">⚙ Settings</button>
-  </div>
   <div class="settings-pop" id="settingsPop" hidden>
     <div class="sp-h"><b>Settings</b><span class="spacer"></span><button class="btn sm" id="bDefaults" data-tip="Put every slider back where it started.">Restore defaults</button></div>
     <div class="controls" id="controls"></div>
