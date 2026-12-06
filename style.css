@@ -247,8 +247,9 @@ body { height: auto; overflow-y: auto; }
 /* Sections, hide and delete (Nathan, 2026-12-06): full-row section headings; each graph has quiet Hide/Delete icons on hover. */
 #mid-card .charts-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #mid-card .charts-bar .lbl { color: var(--muted); font-size: 12px; margin-left: 6px; }
-#mid-card .g-sec-h { grid-column: 1 / -1; font-weight: 700; font-size: 14px; white-space: nowrap; padding: 6px 0 4px; margin-bottom: -6px; border-bottom: 1px solid var(--grid); }
-#mid-card .charts-bar + .g-sec-h { padding-top: 0; }
+#mid-card .g-sec-h { grid-column: 1 / -1; font-weight: 700; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+  color: var(--accent); background: #eef3ff; border-left: 3px solid var(--accent); border-radius: 6px; padding: 7px 10px; margin: 8px 0 -2px; }
+#mid-card .charts-bar + .g-sec-h { margin-top: 0; }
 #mid-card .g-sec-h[hidden], #mid-card > .sec[hidden] { display: none; }
 #mid-card > .sec { position: relative; }
 .g-acts { position: absolute; top: -2px; right: 0; display: flex; gap: 2px; padding-left: 6px; background: var(--card); opacity: 0; transition: opacity .12s; }
