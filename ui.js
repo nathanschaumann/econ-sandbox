@@ -132,7 +132,19 @@ function niceTicks(min, max, n) {
   return { lo, hi, ticks };
 }
 // y-axis with recessive gridlines; returns a value->pixel mapper.
+// The graph a canvas belongs to, and whether its owner switched it to a log scale (the "log" button by Hide and Delete).
+const logOn = ctx => { const sec = ctx.canvas.closest(".sec"); if (sec) sec.classList.add("has-y"); return !!sec && !!ui.logIds && ui.logIds.includes(sec.dataset.graph); };   // (ui.logIds: set by applyGraphs)
 function yAxis(ctx, area, min, max, fmt, n = 4) {
+  if (logOn(ctx) && max > 0) {   // log scale: ticks at 1, 2, 5 × powers of ten (powers of ten only when that's too many)
+    const lo = min > 0 ? min : max / 1000, hi = Math.max(max, lo * 1.01), L0 = Math.log10(lo), L1 = Math.log10(hi);
+    let ticks = []; for (let k = Math.floor(L0); k <= Math.ceil(L1); k++) for (const m of [1, 2, 5]) { const t = m * Math.pow(10, k); if (t >= lo * 0.999 && t <= hi * 1.001) ticks.push(t); }
+    if (ticks.length > 6) ticks = ticks.filter(t => Math.abs(Math.log10(t) % 1) < 1e-9);
+    if (ticks.length < 2) ticks = [lo, hi];
+    const py = v => area.y1 - (Math.log10(Math.max(v, lo)) - L0) / (L1 - L0) * (area.y1 - area.y0);
+    ctx.textAlign = "right"; ctx.fillStyle = COL.muted; ctx.lineWidth = 1;
+    for (const t of ticks) { const y = Math.round(py(t)) + 0.5; ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.fillText(fmt(t), area.x0 - 4, y); }
+    return py;
+  }
   const { lo, hi, ticks } = niceTicks(min, max, n);
   const py = v => area.y1 - (v - lo) / (hi - lo) * (area.y1 - area.y0);
   ctx.textAlign = "right"; ctx.fillStyle = COL.muted; ctx.lineWidth = 1;
@@ -433,8 +445,8 @@ function bizHover(cv, key, geomKey, hoverKey, draw, fmt, what) {
   cv.addEventListener("mouseleave", () => { ui[hoverKey] = null; hideChartTip(); draw(); });
 }
 const cvBizMv = document.getElementById("cvBizMv"), cvBizTr = document.getElementById("cvBizTr");
-const fmtTr = v => String(Math.round(v));
-function drawBizMv() { bizChart(cvBizMv, "mv", "bizMvGeom", "hoverBizMv", { x0: 44, fmt: fmtBig }); }
+const fmtTr = v => Math.abs(v) >= 1e6 ? +(v / 1e6).toFixed(1) + "M" : Math.abs(v) >= 1e4 ? Math.round(v / 1e3) + "k" : String(Math.round(v));   // (short, so big returns fit the axis)
+function drawBizMv() { bizChart(cvBizMv, "mv", "bizMvGeom", "hoverBizMv", { x0: 54, fmt: fmtBig }); }
 function drawBizTr() { bizChart(cvBizTr, "tr", "bizTrGeom", "hoverBizTr", { x0: 36, fmt: fmtTr, base: 100, topScale: true }); }
 bizHover(cvBizMv, "mv", "bizMvGeom", "hoverBizMv", drawBizMv, v => fmtUSD(v), "market value (share price × shares)");
 bizHover(cvBizTr, "tr", "bizTrGeom", "hoverBizTr", drawBizTr, v => v.toFixed(1), "total return, 100 on its first trading day");
@@ -1676,7 +1688,7 @@ function renderTiles() {
    Each graph is one .sec cell; sections are full-row headings in #mid-card's 5-column grid. Hidden and deleted graphs are kept in
    localStorage ("econ.graphs") and skipped when drawing. Deleted ones never come back; hidden ones are listed under Settings.
    ========================================================================== */
-const graphState = Object.assign({ hidden: [], deleted: [] }, lsGet("econ.graphs") || {});
+const graphState = Object.assign({ hidden: [], deleted: [], log: [] }, lsGet("econ.graphs") || {});
 function graphShown(id) { return !graphState.hidden.includes(id) && !graphState.deleted.includes(id); }
 const cvSec = id => document.getElementById(id).closest(".sec");
 const GRAPHS = [
@@ -1688,6 +1700,9 @@ const GRAPHS = [
   ...MINIS.map(m => ({ id: "m_" + m.id, sec: m.cv.closest(".sec"), draw: () => drawMiniTip(m) })),
 ];
 for (const g of GRAPHS) { g.title = g.sec.querySelector(".sec-h b").textContent; g.sec.dataset.graph = g.id; }
+// Graphs with long legends or many labels take two of the five columns, so the plot itself isn't squeezed (Nathan, 2026-12-06).
+const WIDE_GRAPHS = ["money", "rate", "tech", "worth", "bizMv", "bizTr", "m_retsave", "m_retinc", "m_births", "m_ages", "m_capital", "m_gini"];
+for (const g of GRAPHS) if (WIDE_GRAPHS.includes(g.id)) g.sec.classList.add("g-wide");
 const GRAPH_SECTIONS = [
   ["Goods & services prices", PANELS.slice(0, 10).map(P => P.id)],
   ["Housing", ["homePrice", "bldPrice", "rent", "ratio", "m_own", "m_homeless"]],
@@ -1701,7 +1716,7 @@ const GRAPH_SECTIONS = [
 ];
 {
   const card = document.getElementById("mid-card"), byId = Object.fromEntries(GRAPHS.map(g => [g.id, g])), placed = new Set();
-  const acts = `<span class="g-acts"><button type="button" class="g-btn" data-act="hide" data-tip="Hide" aria-label="Hide"><svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5l11-11"/></svg></button>`
+  const acts = `<span class="g-acts"><button type="button" class="g-btn g-log" data-act="log" data-tip="Log scale on/off" aria-label="Log scale">log</button><button type="button" class="g-btn" data-act="hide" data-tip="Hide" aria-label="Hide"><svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5l11-11"/></svg></button>`
     + `<button type="button" class="g-btn" data-act="del" data-tip="Delete" aria-label="Delete"><svg viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/></svg></button></span>`;
   for (const g of GRAPHS) g.sec.insertAdjacentHTML("beforeend", acts);
   const sections = GRAPH_SECTIONS.map(([title, ids]) => ({ title, graphs: ids.map(id => { placed.add(id); return byId[id]; }) }));
@@ -1715,6 +1730,7 @@ const GRAPH_SECTIONS = [
   card.addEventListener("click", e => {
     const b = e.target.closest(".g-btn"); if (!b) return;
     const id = b.closest(".sec").dataset.graph;
+    if (b.dataset.act === "log") { graphState.log = graphState.log.includes(id) ? graphState.log.filter(x => x !== id) : [...graphState.log, id]; applyGraphs(); return; }
     if (b.dataset.act === "del" && !confirm("Delete this graph? It won't come back.")) return;
     graphState[b.dataset.act === "del" ? "deleted" : "hidden"].push(id);
     tip.classList.remove("show"); hideChartTip(); applyGraphs();
@@ -1724,7 +1740,8 @@ function applyGraphs() {
   graphState.hidden = [...new Set(graphState.hidden)].filter(id => !graphState.deleted.includes(id));
   graphState.deleted = [...new Set(graphState.deleted)];
   lsSet("econ.graphs", graphState);
-  for (const g of GRAPHS) g.sec.hidden = !graphShown(g.id);
+  ui.logIds = graphState.log.slice();
+  for (const g of GRAPHS) { g.sec.hidden = !graphShown(g.id); g.sec.classList.toggle("log-on", graphState.log.includes(g.id)); }
   for (const s of graphSections) s.head.hidden = !s.graphs.some(g => graphShown(g.id));
   const el = document.getElementById("hiddenGraphs"), hid = GRAPHS.filter(g => graphState.hidden.includes(g.id));
   el.innerHTML = `<div class="hg-h"><b>Hidden graphs</b><span class="spacer"></span>${hid.length > 1 ? `<button class="btn sm" data-show="all">Show all</button>` : ""}</div>`

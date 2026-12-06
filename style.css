@@ -265,3 +265,9 @@ body { height: auto; overflow-y: auto; }
 .hidden-graphs .hg-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hidden-graphs .hg-none { color: var(--muted); }
 #mid-card .sec-h .legend { flex-wrap: wrap; row-gap: 0; column-gap: 10px; min-width: 0; white-space: nowrap; }
+
+/* Log-scale toggle beside Hide and Delete: only on graphs with a value axis (yAxis marks them .has-y); blue while on. */
+.g-btn.g-log { width: auto; padding: 0 5px; font-size: 11px; font-weight: 600; display: none; }
+.sec.has-y .g-btn.g-log { display: grid; }
+.sec.log-on .g-btn.g-log { color: var(--accent); background: #eaf0ff; }
+#mid-card > .sec.g-wide { grid-column: span 2; }
