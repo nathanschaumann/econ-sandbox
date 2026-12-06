@@ -2834,3 +2834,9 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   its record taking over) instead of its payouts or sales so far scaled to a year: one home sale two days in had valued
   Kai's shares at $21,600 and moved the price $12.72 -> $3,415. Day-0 businesses unchanged.
 - Seeds 1, 4, 5 over 450 days: 3 one-day index moves past 1.4x / 0.7x (4 before); none from a new business's opening.
+
+## Buyers bid on every business they look at (Nathan via a side chat, 2026-12-06)
+- Was: one bid a day, on the business they wanted most. Now: a bid on each business they looked at whose value is above
+  its price, up to what they want to hold, most wanted first, until their spare savings run out.
+- Seeds 1 and 3, 1,500 days: business-days with no bid 58-87% (was 54-86%). Few people have spare money and each wants
+  only a little of any one share (wantStock), so the market stays thin.

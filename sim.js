@@ -4420,21 +4420,25 @@ function stockDay(essDay) {
         asks.get(f.id).push({ ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
       }
     }
-    // Buyers: anyone with spare savings, on the days they check (lookChance), looks at lookCount businesses and buys into
-    // the one they want most of (wantStock), up to what they want to hold in it, from their spare savings. They bid what
-    // they think it's worth (no cap over the price since 2026-12-06).
+    // Buyers: anyone with spare savings, on the days they check (lookChance), looks at lookCount businesses and bids on every
+    // one they think is worth more than its price, up to what they want to hold in it (wantStock less what they hold), most
+    // wanted first, until their spare savings run out (Nathan via a side chat, 2026-12-06; before: only the one they wanted
+    // most, so ~80% of business-days had no bid and unsold offers dragged prices down). They bid what they think it's worth.
     if (selling || spare < MIN_ORDER || rng() >= lookChance(c)) continue;
-    let pick = null, pv = 0, amt = 0;
-    const nLook = lookCount(c, open.length), seen = nLook >= open.length ? open : Array.from({ length: nLook }, () => open[Math.floor(rng() * open.length)]);
+    const nLook = lookCount(c, open.length), seen = nLook >= open.length ? open : [...new Set(Array.from({ length: nLook }, () => open[Math.floor(rng() * open.length)]))];
+    const wants = [];
     for (const f of seen) {
       const v = valueOf(c, f, fund);
       if (v <= f.sp) continue;
-      const h = holdOf(c, f), a = Math.min(spare, wantStock(c, f, v, spare + stocks) - (h ? h.shares * f.sp : 0));
-      if (a > amt) { pick = f; pv = v; amt = a; }
+      const h = holdOf(c, f), a = wantStock(c, f, v, spare + stocks) - (h ? h.shares * f.sp : 0);
+      if (a >= MIN_ORDER) wants.push([f, v, a]);
     }
-    if (!pick || amt < MIN_ORDER) continue;
-    const lim = Math.round(pv), qty = Math.floor(amt / lim);
-    if (qty > 0) bids.get(pick.id).push({ ci: i, lim, qty });
+    let left = spare;
+    for (const [f, v, a] of wants.sort((x, y) => y[2] - x[2] || x[0].id - y[0].id)) {
+      const amt = Math.min(a, left); if (amt < MIN_ORDER) break;
+      const lim = Math.round(v), qty = Math.floor(amt / lim);
+      if (qty > 0) { bids.get(f.id).push({ ci: i, lim, qty }); left -= qty * lim; }
+    }
   }
   trustTrade(bids, asks, open, fund);
   for (const f of open) {
