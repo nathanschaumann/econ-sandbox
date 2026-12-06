@@ -2793,3 +2793,14 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   daily sim has one market per day, so "several times a day" is the same as every day.
 - Seed 62076, 300 days: money adds up; stock index 104 / 47 / 38 at days 100 / 200 / 300 (was about 15 by day 300).
   Farming Co. still trades at $939 against $4,920 its owners' value rule gives: prices still sit far under value. Not traced.
+
+## Shares held on earnings risk; sellers pick their best ask (Nathan via a side chat, 2026-12-06)
+- Found (seed 62076, day 300): Farming Co. at $939 against ~$3,810 its holders' value; holders kept trimming ("rebal")
+  because wantStock measured risk only by the share price's own variance, and rebal asks sat 1% under the price, so the
+  price ratcheted down.
+- wantStock now weighs two risks by each owner's own chance of needing to sell within a year (needSellP: a year of their
+  bills against their cash and savings): the business's earnings-value variance (f.fv, from fundPS day to day) for
+  holding, the share price's variance (f.rv) for having to sell on a bad day.
+- A rebal seller asks, between today's price and their own value, whatever maximizes ask × the chance a buyer values it
+  that high (bestAsk; others' views spread around theirs by OPINION_SD). No fixed 1% under.
+- Seed 62076, 300 days: money adds up; stock index 126 / 141 / 96 at days 100 / 200 / 300 (was 104 / 47 / 38).

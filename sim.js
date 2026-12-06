@@ -4209,8 +4209,29 @@ const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0)
      all of it; risk aversion is each person's own, 2-6 (spread by id, like loyalty). */
 const RV0 = 0.0004, RV_DAYS = 90;
 const riskAversion = c => 2 + 4 * ((c.id * 0.7548776662466927) % 1);
+// Risk (2026-12-06, Nathan via a side chat): an owner who keeps the share bears the business's own ups and downs (the
+// variance of what a share is worth on its earnings, fundPS: f.fv); one who may have to sell soon bears the share
+// price's (f.rv), since they may sell on a bad day. Each weighs the two by their own chance of needing to sell within a
+// year: a year of their bills against what they have in cash and savings (needSellP). (Before: the price's variance
+// only, so a falling, jumpy price made holders want less, sell, and push it down further.)
+function needSellP(c) {
+  const bills = 365 * (cents(indPrice(0)) + cents(indPrice(1))) * (1 + depsOf(c)) + 12 * housingCost(c), liquid = Math.max(0, c.cash + c.dep);
+  return bills / (bills + liquid);
+}
+// A seller trimming a holding they don't think overpriced (2026-12-06; replaces 1% under the price): the ask between today's
+// price and their own value that brings the most expected money: ask × the chance a buyer values the share at least that
+// much. They know others' views of a share spread around theirs as their own does (opinion, ±OPINION_SD), centred on
+// what it's worth without their own view.
+function bestAsk(c, f, v) {
+  const m = v / (1 + opinion(c, f)), wd = OPINION_SD * Math.sqrt(3), U = m * (1 + wd), L = m * (1 - wd), lo = f.sp, hi = Math.max(f.sp, v);
+  const pBuy = a => Math.max(0, Math.min(1, (U - a) / Math.max(1e-9, U - L)));
+  let best = lo, bv = lo * pBuy(lo);
+  for (let k = 1; k <= 20; k++) { const a = lo + (hi - lo) * k / 20, e = a * pBuy(a); if (e > bv) { bv = e; best = a; } }
+  return best;
+}
 function wantStock(c, f, v, room) {
-  const rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v - f.sp) / Math.max(1, f.sp) - rf, var1 = 365 * (f.rv ?? RV0);
+  const p = needSellP(c), rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v - f.sp) / Math.max(1, f.sp) - rf,
+    var1 = 365 * ((1 - p) * (f.fv ?? f.rv ?? RV0) + p * (f.rv ?? RV0));
   return Math.max(0, Math.min(1, er / (riskAversion(c) * Math.max(1e-6, var1)))) * Math.max(0, room);
 }
 // Savings free to invest: beyond a cash cushion (their rainy-day fund, at least two months
@@ -4362,7 +4383,7 @@ function stockDay(essDay) {
       for (const [h, f, v, w] of ws) {
         const qty = Math.min(h.shares, Math.floor((h.shares * f.sp - w * sc) / Math.max(1, f.sp)));
         if (qty <= 0) continue;
-        const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : f.sp * (1 - MOVE_CAP / 5);   // (no floor under what they think it's worth: Nathan, 2026-12-06)
+        const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : bestAsk(c, f, v);   // (no floor under what they think it's worth: Nathan, 2026-12-06)
         asks.get(f.id).push({ ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
       }
     }
@@ -4406,6 +4427,8 @@ function stockDay(essDay) {
   for (const f of open) {
     if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.mom = (1 - 1 / MOM_DAYS) * f.mom + r / MOM_DAYS; f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
     else f.tr = 100;
+    if (f.fundPrev > 0) { const r = Math.log(fund[f.id] / f.fundPrev); f.fv = (f.fv ?? RV0) + (r * r - (f.fv ?? RV0)) / RV_DAYS; }   // its earnings value's day-to-day variance (wantStock)
+    f.fundPrev = fund[f.id];
     f.spPrev = f.sp; f.shPrev = f.shares;
   }
 }
