@@ -2852,3 +2852,11 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   3-5% of business-days, price/value 3-5x in seed 1).
 - Seeds 1 and 3, 1,500 days: money adds up; a sale on 8-19% of business-days; resting bids on 8-30%. The index still
   swings (seed 1: 96, 22, 13, 80; seed 3: 22, 53, 13, 23): few buyers, each wanting little (wantStock).
+
+## Jumpy prices deter buyers only a little (Nathan, 2026-12-06)
+- `needSellP` now counts income: the part of a year's bills their pay (past 28 days, at a year's rate, times the town's
+  chance of being in work) won't cover, against their cash and savings. Most workers: ~0, so the price's swings hardly
+  count; retirees on savings still weigh them. (Was ~0.7 for most buyers.)
+- Earnings risk (`f.fv`) is measured over 90-day changes (`FV_SPAN`), not daily changes scaled to a year.
+- Seeds 1 and 3, 1,500 days: no thicker market (a sale on 6-15% of business-days), price/value 0.44-0.83, index 7 and 33.
+  Earnings value still swings ~200% a year over 90-day spans.

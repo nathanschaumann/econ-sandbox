@@ -4220,16 +4220,25 @@ const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0)
      over a year;
    - they want to hold (excess return ÷ (risk aversion × variance)) of that money in it (mean-variance), between none and
      all of it; risk aversion is each person's own, 2-6 (spread by id, like loyalty). */
-const RV0 = 0.0004, RV_DAYS = 90;
+const RV0 = 0.0004, RV_DAYS = 90, FV_SPAN = 90;
 const riskAversion = c => 2 + 4 * ((c.id * 0.7548776662466927) % 1);
 // Risk (2026-12-06, Nathan via a side chat): an owner who keeps the share bears the business's own ups and downs (the
 // variance of what a share is worth on its earnings, fundPS: f.fv); one who may have to sell soon bears the share
 // price's (f.rv), since they may sell on a bad day. Each weighs the two by their own chance of needing to sell within a
 // year: a year of their bills against what they have in cash and savings (needSellP). (Before: the price's variance
 // only, so a falling, jumpy price made holders want less, sell, and push it down further.)
+// The chance of needing to sell (Nathan 2026-12-06: "jumpy prices shouldn't deter buyers very much. a little, but not
+// much"): the part of a year's bills their income won't cover, against what they have in cash and savings to cover it.
+// Their income is the past 28 days' at a year's rate, discounted by the town's chance of being out of work today. Someone
+// whose pay covers their bills seldom has to sell, so a jumpy price hardly matters to them; a retiree living on savings
+// still weighs it. (Before: a year of bills against their savings, ignoring income: ~0.7 for most buyers, so the price's
+// day-to-day swings, ~130-190% a year, counted almost fully and they wanted ~5% of their money in any one share.)
 function needSellP(c) {
   const bills = 365 * (cents(indPrice(0)) + cents(indPrice(1))) * (1 + depsOf(c)) + 12 * housingCost(c), liquid = Math.max(0, c.cash + c.dep);
-  return bills / (bills + liquid);
+  if (S.uDay !== S.day) { S.uDay = S.day; S.uRate = S.hist.unemp.length ? S.hist.unemp[S.hist.unemp.length - 1] / Math.max(1, S.cit.filter(x => inWorkforce(x)).length) : 0; }
+  const u = S.uRate;
+  const gap = Math.max(0, bills - Math.max(0, c.inc) * 365 / INC_DAYS * (1 - u));
+  return gap > 0 ? gap / (gap + liquid) : 0;
 }
 // A seller trimming a holding they don't think overpriced (2026-12-06; replaces 1% under the price): the ask between today's
 // price and their own value that brings the most expected money: ask × the chance a buyer values the share at least that
@@ -4552,7 +4561,11 @@ function stockDay(essDay) {
   for (const f of open) {
     if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
     else if (!f.ipo) f.tr = 100;
-    if (f.fundPrev > 0) { const r = Math.log(fund[f.id] / f.fundPrev); f.fv = (f.fv ?? RV0) + (r * r - (f.fv ?? RV0)) / RV_DAYS; }   // its earnings value's day-to-day variance (wantStock)
+    // Its earnings value's variance a day (wantStock), measured over FV_SPAN-day changes (2026-12-06): what a share is worth
+    // is re-estimated daily from lumpy dividends and sales, and those day-to-day wobbles mostly cancel out; counted day by
+    // day and scaled to a year they read as ~250% a year (seed 1) and buyers wanted ~1% of their money in any one share.
+    { const R = f.fRing || (f.fRing = []); R.push(fund[f.id]); if (R.length > FV_SPAN + 1) R.shift();
+      if (R.length === FV_SPAN + 1 && R[0] > 0) { const r = Math.log(fund[f.id] / R[0]), x = r * r / FV_SPAN; f.fv = (f.fv ?? RV0) + (x - (f.fv ?? RV0)) / RV_DAYS; } }
     f.fundPrev = fund[f.id];
     f.spPrev = f.ipo ? 0 : f.sp; f.shPrev = f.shares;
   }
