@@ -4128,12 +4128,17 @@ function prepayLoans(f, amt) {
   }
   return paid;
 }
-function payOwners(f, amount) {
+// capital: the part of it that hands back the owners' own money (a bank's released equity): theirs like any payout (and in
+// the index's total return), but kept out of divLog, the record buyers judge future dividends by. A bank's equity already
+// counts in what a share is worth (cashPS); logged too, its first payday handing back day 0's spare equity ($18 a share,
+// seed 1) read as $147 a share a year, valued First Bank's $127 shares at ~$2,100, and the first buyer to bid near that
+// moved its price 51x in a day (the index 208 -> 5,499); a year later it left the record and the price fell 95% in 4 days.
+function payOwners(f, amount, capital = 0) {
   let dpaid = 0;
   for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
   for (let r = 0; dpaid < amount; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
   f.divTotal += amount; f.dps = (f.dps || 0) + amount / f.shares;   // per share since the index last counted it
-  if (amount > 0) f.divLog.push({ day: S.day, ps: amount / f.shares });   // per share, for buyers' trailing yield
+  if (amount - capital > 0) f.divLog.push({ day: S.day, ps: (amount - capital) / f.shares });   // per share, for buyers' trailing yield
   while (f.divLog.length && f.divLog[0].day <= S.day - 365) f.divLog.shift();
 }
 
@@ -5560,6 +5565,7 @@ function tick() {
       if (f.closed) continue;
       if (f.g === BANK) {                                              // a bank first keeps some of its earnings as equity (staff or not);
         const rel = bankEquityPayday(f, S.cit.some(c => c.job === f.id));   // equity above what it chooses to keep goes back to its cash
+        f.capBack = (f.capBack || 0) + rel;   // owners' own money handed back when next paid out: not a dividend buyers can expect again (divYear)
         // What it earned this payday: its cash's growth, less the equity it just released (Eighteenth round). That is its owners'
         // own money coming back, not income: seed 5, day 799, a new bank lending $2,373 released $66,000 of its founder's
         // equity, read it as $4,740 a day of income, raised its one worker's rate to $93 an hour (the town's: $10.76), and
@@ -5682,7 +5688,8 @@ function tick() {
       const bk = f.g === BANK ? bankKeep(f, div) : 0;                  // a bank keeps the equity it chooses (bankEqNeed)
       const inv = invest(f, div - bk) + bk;                            // capital comes out of profit (retained earnings)
       const pre = f.g === BANK ? 0 : prepayLoans(f, div - inv);
-      payOwners(f, div - inv - pre); pay(div - inv - pre);
+      const capPart = Math.min(f.capBack || 0, Math.max(0, div - inv - pre)); if (capPart > 0) f.capBack -= capPart;
+      payOwners(f, div - inv - pre, capPart); pay(div - inv - pre);
       f.freeAfter = liq() - f.fund - f.pre - f.mBud;
       const now = S.cit.filter(c => c.job === f.id);
       f.weeklyWage = now.length ? now.reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK / now.length : f.weeklyWage;   // what a worker here earns a week at today's rate

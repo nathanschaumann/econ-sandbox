@@ -2804,3 +2804,15 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
 - A rebal seller asks, between today's price and their own value, whatever maximizes ask × the chance a buyer values it
   that high (bestAsk; others' views spread around theirs by OPINION_SD). No fixed 1% under.
 - Seed 62076, 300 days: money adds up; stock index 126 / 141 / 96 at days 100 / 200 / 300 (was 104 / 47 / 38).
+
+## A bank's handed-back equity is not a dividend record (Nathan: "investigate" the index spike, 2026-12-06)
+- **Cause.** On its first payday each day-0 bank releases the equity it doesn't need and pays it out ($18 a share, First
+  Bank, seed 1). `divYear` annualised it (age < 365) as $147 a share a year, so `fundPS` valued $127 shares at ~$2,100.
+  The first buyer to bid near that moved the price ~50x in a day (the index 208 -> 5,499; seen in 8 of 11 towns, days
+  45-74), then it slid back over weeks. When the payout left the 365-day record (day 379) value fell from ~$185 to ~$4 and
+  the price halved four days running (every town).
+- **Fix.** Released equity waits in `f.capBack` and the part of a payout that hands it back is passed to `payOwners` as
+  `capital`: paid to owners and counted in the index as usual, but kept out of `divLog`. (Equity already counts in a bank
+  share's value through `cashPS`; logging its release too counted it twice.) Seeds 1, 4, 5, 9: no bank jumps left.
+- **Still there:** young businesses jumping 10-500x in a day (startups priced far below their value, then momentum
+  multiplies everyone's value by e^momentum with no limit; momentum 3-4 = x20-55). Index jumps of 1.4-2x. Not changed.
