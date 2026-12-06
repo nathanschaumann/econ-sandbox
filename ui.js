@@ -175,7 +175,7 @@ PANELS.forEach((P, g) => {
   P.cv.addEventListener("mousemove", e => {
     const p = pricePanels.find(q => q.g === g); if (!p) return;
     const r = P.cv.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left - p.area.x0) / (p.area.x1 - p.area.x0)));
-    const day = Math.round(p.i0 + f * (p.i1 - p.i0)); ui.hoverDay = day;
+    const day = Math.round(p.i0 + f * (p.i1 - p.i0)); ui.hoverDay = day; ui.hoverPanel = P.id;   // (only this panel draws the line)
     const v = P.data()[day], ch = (v / P.base() - 1) * 100;
     showChartTip(`<b>${esc(P.label)}</b> · day ${day}<br>${P.fmt(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>${P.tip ? `<br><span style="opacity:.7">${esc(P.tip)}</span>` : ""}`, e.clientX, e.clientY);
     drawPrices();
@@ -202,7 +202,7 @@ function drawPrices() {   // every shown price chart (in "% of start" they share
     ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
     ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
     line(ctx, series.map((_, i) => val(P, i)), i0, i1, px, py, COL.s1);
-    if (ui.hoverDay != null && ui.hoverDay >= i0 && ui.hoverDay <= i1) {
+    if (ui.hoverDay != null && ui.hoverPanel === P.id && ui.hoverDay >= i0 && ui.hoverDay <= i1) {
       const hx = Math.round(px(ui.hoverDay)) + .5;
       ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
       const vy = py(val(P, ui.hoverDay));
@@ -611,7 +611,7 @@ function drawGdpChart(cv, key) {
   for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 13) labs[k][1] = labs[k - 1][1] + 13;
   ctx.textAlign = "left"; ctx.fillStyle = COL.text;
   for (const [v, y] of labs) ctx.fillText(shortUSD(v), area.x1 + 6, Math.min(y, area.y1 + 4));
-  const d = ui.hoverGdp;
+  const d = ui.hoverGdpKey === key ? ui.hoverGdp : null;   // (only the chart under the mouse)
   if (d != null && d >= i0 && d <= i1) {
     const hx = Math.round(px(d)) + .5;
     ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
@@ -625,7 +625,7 @@ for (const [cv, key] of [[cvGdp, "total"], [cvGdpPc, "pc"]]) {
     const g = gdpGeom[key]; if (!g || !g.area) return;
     const r = cv.getBoundingClientRect(), a = g.area;
     const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
-    const d = Math.round(g.i0 + f * (g.i1 - g.i0)); ui.hoverGdp = d;
+    const d = Math.round(g.i0 + f * (g.i1 - g.i0)); ui.hoverGdp = d; ui.hoverGdpKey = key;
     if (g.real[d] == null) hideChartTip();
     else {
       const unit = key === "pc" ? " a person a year" : " a year", yoy = d - 365 >= 1 && g.real[d - 365] > 0 ? (g.real[d] / g.real[d - 365] - 1) * 100 : null;
