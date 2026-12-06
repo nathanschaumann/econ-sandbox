@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Econ Sandbox</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F4E79'/%3E%3Cpath d='M7 23l6-7 5 4 7-10' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta name="description" content="A small town economy you can watch run: jobs, prices, homes, banks, businesses and inequality, all in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Econ Sandbox">
+<meta property="og:description" content="A small town economy you can watch run: jobs, prices, homes, banks, businesses and inequality.">
+<meta property="og:url" content="https://nschaumann.com/econ-sandbox/">
+<meta property="og:image" content="https://nschaumann.com/econ-sandbox/og.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page-wrap">
+  <header>
+    <nav class="home-link"><a href="https://nschaumann.com/economics/">← All Projects</a></nav>
+    <h1>Econ Sandbox</h1>
+    <div class="tiles" id="tiles"></div>
+    <div class="toolbar">
+      <button class="btn primary" id="bPlay" data-tip="Start or pause the clock (Space).">▶ Play</button>
+      <button class="btn" id="b100" data-tip="Jump ahead 100 days instantly.">+100 days</button>
+      <button class="btn" id="b1000" data-tip="Jump ahead 1,000 days instantly.">+1,000</button>
+      <button class="btn" id="bReset" data-tip="Start over from day 0 with this seed and the current settings.">Reset</button>
+      <span class="seed-row">
+        <label for="seed" data-tip="The seed fixes all the randomness. The same seed and settings replay exactly the same run.">Seed</label>
+        <input id="seed" type="number" min="1" step="1">
+        <button class="btn sm" id="bNewSeed" data-tip="Pick a random seed and reset.">New seed</button>
+      </span>
+      <span class="spacer"></span>
+      <button class="btn" id="bSettings" data-tip="Speed, prices, jobs, pay, ownership and other settings.">⚙ Settings</button>
+    </div>
+  </header>
+  <div class="settings-pop" id="settingsPop" hidden>
+    <div class="sp-h"><b>Settings</b><span class="spacer"></span><button class="btn sm" id="bDefaults" data-tip="Put every slider back where it started.">Restore defaults</button></div>
+    <div class="controls" id="controls"></div>
+    <div class="hidden-graphs" id="hiddenGraphs"></div>
+  </div>
+  <div class="grid">
+
+    <!-- MIDDLE: charts -->
+    <div class="card" id="mid-card">
+      <div class="charts-bar">
+        <span class="spacer"></span>
+        <span class="lbl" data-tip="The price charts (goods and services, and the housing prices) in dollars, or as a % of their day-0 price on one shared scale.">Prices in</span>
+        <span class="seg" id="segPriceMode"><button data-v="usd" class="on">$</button><button data-v="pct">% of start</button></span>
+        <span class="lbl">Show</span>
+        <span class="seg" id="segRange"><button data-v="all" class="on">All days</button><button data-v="100">Last 100</button></span>
+      </div>
+      <div class="row2" style="flex: 1.6 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Every dollar is in one of three places: citizens' pockets, businesses' tills, or the banks' vaults (savings not lent out). Averaged over each pay period.">Where the money is</b><span class="spacer"></span>
+            <span class="legend"><span><i style="background:var(--s1)"></i>Citizens</span><span><i style="background:var(--s2)"></i>Businesses</span><span><i style="background:var(--s3)"></i>Bank vaults</span></span></div>
+          <div class="cv-wrap"><canvas id="cvMoney"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Net worth is cash, savings, shares (at market price) and homes, minus what they owe on mortgages. Click a bar to open that citizen.">Richest 5 citizens</b></div>
+          <div class="cv-wrap"><canvas id="cvHist"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Share of citizens' income (wages, dividends, rent and interest received) that was not spent on goods, rent, mortgage or debt payments, over the last month (whole pay periods).">Saving rate</b></div>
+          <div class="cv-wrap"><canvas id="cvSave"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="How many times a year the average dollar is spent on goods, services and rent: yearly spending ÷ all money. Spending is what businesses sell plus rent paid; home sales, share trades and loans are left out because they only swap assets. All money is every dollar in the economy, which never changes.">Money velocity</b></div>
+          <div class="cv-wrap"><canvas id="cvVel"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="What $100 put into every business on day 0 (weighted by market value) would be worth now, with all dividends reinvested. New businesses and new shares don't move it; a business that closes counts for one last day, at what its owners got a share on closing. Hover for the day's trades.">Stock index</b></div>
+          <div class="cv-wrap"><canvas id="cvIndex"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Fixed-basket price index, 100 on day 0: what the same everyday basket (all goods and services people shop for, plus rent; not homes or mortgages) costs now. The basket is set from spending over the first 60 days. Hover for the past year's inflation.">Consumer prices (CPI)</b></div>
+          <div class="cv-wrap"><canvas id="cvCpi"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Each business's market value: its share price × its shares. The five largest at the range's last day are in colour; every other business is a faint grey line. A closed business's line ends where it closed, at what its owners got on closing. Hover for the five.">Business market value</b></div>
+          <div class="cv-wrap"><canvas id="cvBizMv"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="What $100 put into each business on its first trading day would be worth now, with its dividends reinvested (the same day-to-day chain as the stock index). A closing counts at what its owners got a share. Same five businesses in colour as the market value chart; the scale fits them, so a grey line can run off it.">Business total return</b></div>
+          <div class="cv-wrap"><canvas id="cvBizTr"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="A \"Big Mac index\": hours a 1.0× worker (the 1.00× in the Productivity column) must work to afford one week of the average household's goods and rent, in the day-0 quantities (the CPI basket) at today's prices. A 1.0× worker earns their business's posted hourly rate; hours = the basket's cost ÷ the average posted rate (weighted by workers, over the last week). Falling = people are richer in real terms.">Hours to buy the basket</b></div>
+          <div class="cv-wrap"><canvas id="cvBigMac"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Yearly rate of final spending (last 30 days): what people buy, rent (plus what owners would pay to rent their own home), new homes, and business buildings and machines. In day-0 dollars. Left out: resales, land, shares, loans and bank interest.">GDP</b></div>
+          <div class="cv-wrap"><canvas id="cvGdp"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="GDP divided by everyone alive that day, children included. In day-0 dollars (CPI price rises taken out). Hover for that day's dollars and growth over the past year.">GDP per capita</b></div>
+          <div class="cv-wrap"><canvas id="cvGdpPc"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
+        <div class="sec">
+          <div class="sec-h"><b id="techTitle" data-tip="Output per worker from research, 1.0 on day 0, for the three industries furthest ahead and the average of all 11 (banking does no research). Businesses spend some of their workers' time on research; breakthroughs raise output per worker 5-15% for good, and rivals copy them over a few years. Hover for every industry.">Technology by industry</b></div>
+          <div class="cv-wrap"><canvas id="cvTech"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Each bank's own yearly rate: what it charges a borrower who can't default, set for the most profit, and higher while it has little money left to lend. Each borrower pays that plus their own risk (income, savings, debts, record, down payment); loans keep the rate they were made at, and borrowers take the lowest offer. Dashed: the overnight rate banks charge each other for reserves. Grey: banks that failed. Hover for savings rates and the average business-loan offer.">Mortgage rate</b></div>
+          <div class="cv-wrap"><canvas id="cvRate"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.2 1 0; margin-top: 10px; grid-template-columns: 1fr">
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Total market value of every standing home (value in its current condition) and of every open business (share price × shares), plus all citizens' net worth added up (cash, savings, shares at market price and homes, minus mortgages and debt). Citizens own most of the homes and businesses, so the net worth line overlaps them.">Total wealth</b></div>
+          <div class="cv-wrap"><canvas id="cvWorth"></canvas></div>
+        </div>
+      </div>
+      <div class="row2" style="flex: 1.7 1 0; margin-top: 10px">
+        <div class="sec">
+          <div class="sec-h"><b>Workers per industry</b></div>
+          <div class="cv-wrap bars"><canvas id="cvWorkers"></canvas></div>
+        </div>
+        <div class="sec">
+          <div class="sec-h"><b data-tip="Average hourly pay of the workers in each industry: each business pays its hourly rate × the worker's productivity there, for a 40-hour week.">Hourly pay per worker</b></div>
+          <div class="cv-wrap bars"><canvas id="cvWages"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: tables -->
+    <div class="card" id="right-card">
+      <div class="tabs">
+        <button class="tab" data-tab="ind">Businesses</button>
+        <button class="tab" data-tab="cit">Citizens</button>
+        <button class="tab" data-tab="home">Homes</button>
+        <button class="tab" data-tab="map">Map</button>
+      </div>
+      <div class="toolbar" id="tableBar">
+        <button class="btn sm" id="bCols">Columns</button>
+        <button class="btn sm" id="bClear">Clear filters</button>
+        <button class="btn sm" id="bCsv">Export CSV</button>
+        <span class="spacer"></span>
+        <span class="count" id="count"></span>
+      </div>
+      <div class="table-host" id="hostInd"></div>
+      <div class="table-host" id="hostCit" hidden></div>
+      <div class="table-host" id="hostHome" hidden></div>
+      <div class="map-host" id="hostMap" hidden>
+        <div class="map-bar">
+          <span class="seg" id="segMapLabel"><button data-v="value" class="on">Property value</button><button data-v="rent">Rent</button></span>
+          <span class="key"><i style="background:#d92d5b"></i>For sale</span>
+          <span class="key"><i style="background:#2a78d6"></i>Rented</span>
+          <span class="key"><i style="background:#3f4a5c"></i>Owner lives here</span>
+          <span class="key"><i style="background:#b9c0cc"></i>Empty</span>
+          <span class="key"><i style="background:#8a4b2a"></i>Destroyed lot</span>
+          <span class="key" data-tip="An apartment building: its number of apartments in the corner, their average value (or rent) on the tag. Each apartment is its own home, sold or let on its own. Hover to list them."><i class="sq" style="background:#0f7f7e"></i>Apartments</span>
+          <span class="key" data-tip="A business building: owned by the business or leased from a landlord. Its size follows the business's buildings. Hover for details."><i class="sq" style="background:#8b5cc4"></i>Business</span>
+          <span class="key" data-tip="An empty business building, for lease (and for sale after 60 days). Any business can move in; empty a year, it's sold to builders for homes."><i class="sq" style="background:#fff;border:1.5px solid #8b5cc4"></i>Business space empty</span>
+          <span class="spacer"></span><span id="mapCount"></span>
+        </div>
+        <div class="map-wrap"><canvas id="cvMap"></canvas></div>
+        <div class="dis-log" id="disLog"></div>
+      </div>
+
+      <div class="detail" id="detail" hidden>
+        <div class="detail-h">
+          <b id="dName"></b><span class="sub" id="dSub"></span><span class="spacer"></span>
+          <button class="btn sm" id="dClose">Close</button>
+        </div>
+        <div id="dFam" style="color: var(--muted); font-size: 12px; margin: 0 0 8px"></div>
+        <div class="detail-stats" id="dStats"></div>
+        <div class="sub-h">Cash over time</div>
+        <div class="cv-wrap" style="flex: 0 0 150px; margin-bottom: 10px"><canvas id="cvCit"></canvas></div>
+        <div class="detail-body">
+          <div><div class="sub-h" data-tip="0 = fully satisfied. They shop for anything at 40 or more.">Wants right now</div><div class="wants" id="dWants"></div></div>
+          <div><div class="sub-h" data-tip="Their stake in each business: shares, share of the business, and value at today's share price.">Shares owned</div><div class="buys" id="dHold" style="flex: 0 1 auto; max-height: 96px; margin-bottom: 8px"></div>
+            <div class="sub-h">Recent purchases</div><div class="buys" id="dBuys"></div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+<div class="chart-tip" id="chartTip"></div>
+<pre id="selftest" hidden></pre>
+
+<script>
+if (location.hash.includes("selftest")) addEventListener("error", e => { document.getElementById("selftest").textContent += "ERROR " + e.message + " @" + e.lineno + "\n"; });
+</script>
+<script src="sim.js"></script>
+<script src="ui.js"></script>
+<script>/* phones: this is a dense desktop dashboard, so say so first (once per visit) */(function(){if(innerWidth>=700||sessionStorage.getItem('econPhoneOk'))return;var d=document.createElement('div');d.id='phoneNote';d.innerHTML='<div><h2>Econ Sandbox</h2><p>This simulation is a big dashboard of tables and charts. It works best on a computer.</p><button type="button">Open it anyway</button><a href="https://nschaumann.com/economics/">← All Projects</a></div>';var w=document.querySelector('.page-wrap');if(w)w.style.display='none';d.querySelector('button').onclick=function(){sessionStorage.setItem('econPhoneOk','1');d.remove();if(w)w.style.display=''};document.body.appendChild(d)})();</script>
+<script>/* visitor counter: one anonymous ping per page, no cookies (stats at cities-game.up.railway.app/stats) */(function(){try{if(location.protocol==='file:'||/^(localhost|127\.|\[::1\])/.test(location.hostname))return;var k='ns_vid',v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}var s=location.host,p=location.pathname;if(s==='nschaumann.com'){var f=p.split('/')[1];if(f)s+='/'+f}navigator.sendBeacon('https://cities-game.up.railway.app/api/hit',new Blob([JSON.stringify({site:s,path:p,vid:v,ref:document.referrer})],{type:'text/plain'}))}catch(e){}})();</script>
+</body>
+</html>
+<script>window.onerror = m => { document.title = "ERR " + m; };
+window.addEventListener("load", () => setTimeout(() => { for (const b of document.querySelectorAll("button")) if (b.textContent.trim() === "+100 days") { b.click(); b.click(); }
+ setTimeout(() => { const t = document.querySelector('.sec[data-graph="m_techAll"]'); t.scrollIntoView(); window.scrollBy(0, -200); document.title += " ok"; }, 3000); }, 4000));</script>

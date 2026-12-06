@@ -6057,6 +6057,12 @@ function recordHistory() {
     S.penDay = 0; S.raDay = 0; }
   h.bmPay.push(S.bmP); h.bmHead.push(S.bmH); S.bmP = 0; S.bmH = 0;
   for (let g = 0; g < NG; g++) h.tech[g].push(indTech(g));   // technology per industry (1 = day 0)
+  // Overall technology (Nathan 2026-12-06): each industry's, weighted by how many people work in it today, so it reads as the
+  // whole town's output per worker against day 0 (banks have none). A save from before it existed starts it blank.
+  { const n = IND.map(() => 0); for (const c of S.cit) if (!c.dead && c.job >= 0) n[S.firms[c.job].g]++;
+    let sw = 0, st = 0; for (let g = 0; g < NG; g++) if (g !== BANK && n[g] > 0) { const v = h.tech[g][h.tech[g].length - 1]; if (v > 0) { sw += n[g]; st += n[g] * v; } }
+    if (!h.techAll) h.techAll = Array(h.tech[0].length - 1).fill(null);
+    h.techAll.push(sw > 0 ? st / sw : null); }
   h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());
   h.rate.push(S.rate); h.bizRate.push(bizRateAvg());
   // Each bank's mortgage and savings rates (null while it isn't open), and the interbank rate.
