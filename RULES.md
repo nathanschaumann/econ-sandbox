@@ -31,6 +31,13 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 ## Starting town
 - **One simple start** (Nathan: "the starting situation can be simplistic"). Equal cash for adults, random owners
   ("Industry owners" each), new homes, no mortgages, share prices from expected dividends. No calibrated start.
+- **Two market makers and their funds** (Nathan, 2026-12-07: "town should start with a couple of market makers, and
+  townspeople should not start with shares of anything besides shares in the market makers themselves"; "bank owners can
+  keep their stakes"). The `MM_START` (2) working-age adults with the most savings leave their jobs to run funds
+  (`startMMs`). After the first payroll is paid in, every business splits its shares to about `SHARE_PX0` ($10) each, and
+  every stake in a business other than a bank goes into a fund for units worth the same at the opening price (a market
+  maker's own into their fund, everyone else's, biggest first, into the smaller fund; `startFunds`). Bank owners keep
+  their bank shares.
 - **Starting prices** (Nathan approved, 2026 US): groceries $12/day, power & water $5, doctor visit $170, clothing $40,
   rides $10, meals out $15, household goods $25, classes $100, shows $15; homes $90,000, rent $600/month; $10,000 an
   adult; payday 14 days. `IND` holds each trade's weights, output, spoilage, skill ceiling and startup weeks.
@@ -192,6 +199,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   expected profit covers cost, interest and the expected loss from defaulting (`defaultCost`). **Refused founders save
   up** to the smallest stake at which a bank would lend, spending at the pace that maximises their own gain (`goalShare`),
   asking every 30 days, giving up after their horizon.
+- **Shares**: a new business issues its startup cost ÷ `SHARE_PX0` shares ($10 each), all the founder's; they sell them
+  to the funds (`openingAsk`).
 - **New banks** (Nathan: "someone can start a new bank just like any other business"): opened when an equal share of what
   the town's banks earn on loans (at the rate of loans signed in the last 90 days, less the loss record) beats over its
   horizon the equity it must put in (`S.bankEq`). No yearly limit, no count limit.
@@ -245,33 +254,76 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   exceeds a year's income or hasn't fallen in a year; it's priced into later loans, not barred.
 
 ## Shares and the order book
-- **Stock market** (Nathan asked for one): 1,000 shares per new business. Each business has a **standing order book**
-  (`S.book`, Nathan, 2026-12-06): a new order trades at once against the best resting ones at their price; the rest
-  waits. `f.sp` = last trade.
+- **Stock market** (Nathan asked for one): a business issues as many shares as make one worth about `SHARE_PX0` ($10;
+  a constant, so it can become $1) when it's founded (its startup cost ÷ $10) and on day 0. Each business has a
+  **standing order book** (`S.book`, Nathan, 2026-12-06): a new order trades at once against the best resting ones at
+  their price; the rest waits. `f.sp` = last trade (a bank's new-share sale and a forced sale's last resort count too).
+- **Nobody picks their own stocks** (Nathan, 2026-12-07: "if someone wants to invest in the market, they must do so
+  through a market maker"). People buy no shares. The only people holding shares themselves are founders (and their
+  heirs) in their own business and banks' owners ("founders keep their own shares, and sell directly to the market
+  makers"); they sell into waiting bids when short of cash and, on their look days, what they hold beyond what they want
+  (`wantStock`, `bestAsk`). The bidders are the funds and the retirement pool, so founders sell only to them.
 - **What a share is worth** (`fundPS`, Nathan, 2026-12-06: what the owner will actually get): cash per share + expected
   dividends ÷ the yield buyers want (`reqYield`: savings rate + 5%, at least 7%); if closing is the owners' better choice,
   what closing pays (`closeValPS`). A business under a year old is valued on `ownersEarnY` (its founder's forecast, its
-  record taking over), not early payouts scaled up. Each citizen's value = fundamentals × market mood × their own view
+  record taking over), not early payouts scaled up. Each person's value = fundamentals × market mood × their own view
   (`valueOf`, `OPINION_SD`). No momentum.
-- **How much each holds is their own choice** (Nathan, 2026-12-02; `wantStock`): mean-variance on money at risk (shares +
-  savings free to invest, `investable`), risk aversion 2-6 by person; risk = earnings-value spread around its own trend
-  (`f.fv`, 90-day spans) weighed with the share price's spread by their own chance of needing to sell within a year
-  (`needSellP`, counting their income).
-- **Trading activity** (Nathan, 2026-12-06): each citizen has a fixed activity 0..1 (`investAct`): the most active look
-  daily at every business, the most passive every 90 days at 3 (`LOOK_MAX_DAYS`, `LOOK_FEW`). Buyers bid their full value
-  on every business they look at that is under it, most wanted first, until spare savings run out (bids uncapped).
-  Sellers trimming a holding ask what maximises (ask − what keeping it is worth to them) × chance of a sale (`bestAsk`,
-  `keepPrice`). Someone who needs cash sells into waiting bids the same day until covered (`sellIntoBids`; Nathan:
-  "waiting buy orders only").
-- **New businesses' shares** (`openingAsk`, Nathan, 2026-12-06): the founder asks high and lowers each day nobody buys.
+- **Trading activity** (Nathan, 2026-12-06): each person has a fixed activity 0..1 (`investAct`): the most active look
+  daily, the most passive every 90 days (`LOOK_MAX_DAYS`, `lookChance`), at funds and (holders) at their own shares.
+- **New businesses' shares** (`openingAsk`, Nathan, 2026-12-06): the founder asks high and lowers each day nobody buys;
+  the funds' bids take them.
 - **New shares**: a business turning shoppers away 7+ days, priced at or above value, may issue enough to pay the extra
-  wages (at most every 90 days, `ISSUE_GAP`).
-- **Market makers** (Nathan, 2026-12-06: "townspeople choose it", "learn it for profit"; `mmDay`): a debt-free adult
-  looking for work takes it up when the expected take beats their pay; they trade their own savings, bid at value ×
-  (1 − spread) and offer at value × (1 + spread), learn the spread every 30 days, and quit after 60 days if it earns less
-  than pay plus a return on savings.
+  wages (at most every 90 days, `ISSUE_GAP`); the funds buy them.
 - **Stock index**: total return chained daily over businesses open both days; a closing business counts one last day at
-  what its owners got (`f.closePS`).
+  what its owners got (`f.closePS`). Its daily variance (`S.idxV`) is the market's common swing the funds count.
+
+## Market makers and their funds
+(Nathan, 2026-12-06: "townspeople choose it", "learn it for profit"; 2026-12-07: "people should be able to park their
+money with a market maker", "market makers can compete for clients by charging lower fees or posting larger returns",
+"market makers shouldn't divide their money evenly across all businesses, they should be profit seeking".)
+- **A fund** per market maker (`makeFund`): a non-person record in `S.cit` (`F.fund`, like the retirement pool) holding
+  cash (clients' money, counted with pocket cash in the money check), shares, and loans in its own name. Clients own units
+  (`p.fu`); a unit is worth (cash + shares at their last price − loans) ÷ units (`navOf`), so gains and losses are
+  shared pro rata. Money in buys units at that value; money asked back is paid from the fund's cash, the fund selling
+  into waiting bids only at or above its own reservation price for that business; what can't be paid waits (`s.out`).
+- **Fee**: a yearly share of clients' money (not the market maker's own stake), taken daily as new units for the market
+  maker. Learned for profit like the spread: `MM_FEE_WIN` days `MM_FEE_STEP` higher, then lower; keep what earned more.
+- **What it holds** (`fundPlan`, `fundWant`): each business that beats the savings rate gets er ÷ (risk aversion ×
+  variance) of the fund's money, at most all of it (the market maker's own value and risk aversion; er = a year's
+  dividends plus closing the gap to its value, over the price; variance = earnings risk `f.fv`, else price risk `f.rv`).
+  The plan is sized to at least all the fund's money (clients put it in to hold shares and sized their stakes by their
+  own risk aversion), more when its expected return over a loan's rate is worth its risk (its own spread plus the
+  index's swings on every dollar). The fund's money is counted at the market maker's own values (`fundEq`), so its own
+  sales don't mark it down and push its asks lower. **Quotes**: the reservation price (where it wants exactly what it
+  holds; `fundResPx`, closed form) ± its learned spread, sized toward the target at those prices; bids within spare cash
+  (beyond money asked back and the next loan payment), best expected return first.
+- **Borrowing** (`fundBorrow`, on the market maker's look days): when the plan at a loan's rate wants more than the
+  fund's money, it asks the banks for all, half or a quarter of the gap, priced like any loan (`fundQ`, `offerFrom`):
+  default = the fund's equity running out within a year (`ruinP`) on its record's drift and swings (before a month of
+  record, its holdings' price swings and the index's), loss = what the shares fetch in a hurry. The term is the one whose
+  payments are worth least at the offered rate (the odds don't depend on it). Repaid from cash once the plan at the
+  loan's rate no longer needs the money. Three missed payments, or a fund owing more than it has at its market maker's
+  own values, makes the rest its market maker's own debt (`bizDefault`), collected or written off as any.
+- **Clients** (any adult, in funds other than their own) look at their own pace (`lookChance`): each fund's expected
+  return over their savings rate after its posted fee, forward-looking from what it holds at their own values (no
+  momentum), plus how its record has beaten the funds' average (skill), and its variance (holdings' risk blended with its
+  record's swings as the record grows, `MM_REC` days weighing as much; `fundOutlook`). They pick the fund with the best
+  return for its risk, hold E ÷ (risk aversion × variance) of what they could put at risk (investable savings plus
+  stakes) there, ask back what's in any other fund, and hold nothing if no fund beats savings. Anyone short of a month's
+  costs or in debt asks back what they need; buying a home, they ask back the down payment first (`raiseCash`).
+- **Joining**: someone in the workforce with at least `MIN_ORDER` to put in, on their look days, when an equal share of
+  the fees the funds' clients pay plus their own money's share of the gaps between prices and values (`S.gapEma`) beats
+  their pay (out of work: what they'd take, `askShare`); one a day. **Quitting**: after `MM_TRY` days, when the last
+  month's take (fees plus their own stake's part of the fund's spread earnings) is under the town's average pay; also on
+  retiring or dying. Market makers are out of the workforce.
+- **Closing a fund** (`closeFund`): clients, holdings, loans and business property move to the largest other fund at both
+  funds' unit values (nobody gains or loses); with no other fund, loans become the market maker's own and everything is
+  shared out in kind by claim; a broke fund pays the banks its cash and the rest is its market maker's debt.
+- **Banks raising equity** sell new shares to the funds (what each plan wants at that price, from spare cash) and the
+  retirement pool (`bankRaise`); a forced sale's last resort is the fund with the most cash that values the share at
+  the price.
+- **Estates and bankruptcy**: stakes pay estate debts and bankruptcy as far as the funds can pay today; the rest of the
+  units pass to the heirs in equal parts.
 
 ## Housing
 ### Values
@@ -388,8 +440,11 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
 - **Market rent from a few leases** still drives `essDay` (and so `investable` and other cushions), landlords' yardstick
   and owners' keep/repair sums; "Price ÷ yearly rent" reads oddly.
 - **Home glut**: asks fall to `HZ_LO` and each sale pulls the level down; builders mostly put up Basic studios.
-- **Shares**: thin market; holders are almost all-in on shares so they trim at ~0.75 of value; values switch between the
-  carrying-on and closing figures.
+- **Shares**: at the start people want far fewer shares than they hold (all money is ~$1M against ~$9.7M of shares), so
+  they ask money back from the funds and prices settle at ~0.35-0.5 of value (index ~25-40 in the first two years); the
+  funds borrow heavily against those discounts; values switch between the carrying-on and closing figures, and a share
+  that hasn't traded keeps a stale price in a fund's unit value. More businesses open than before the funds (~50 vs ~30
+  by year 2, seed 1); not traced.
 - **Fixed numbers left**: `reqYield`'s 7% floor (`INVEST_YIELD`), investors' 7% test for business buildings, `MOVE_CAP`
   still limiting new-share issue and forced-sale prices.
 - **Price level**: the first-year surge from the start's spare money; some towns drift down as money piles into vaults.

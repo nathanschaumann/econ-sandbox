@@ -99,7 +99,9 @@ const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30
 const BED_UNITS = [0.5, 0.7, 1, 1.3, 1.65], APT_MAX = 30, APT_SAVE = 0.1, APT_STEP = 0.02, APT0 = -0.15, QUAL_UNITS = [0.75, 1, 1.25, 1.6], QUAL_NAMES = ["Basic", "Standard", "Good", "Luxury"],
   BED_MIX = [0.15, 0.3, 0.4, 0.15], QUAL_MIX = [0.25, 0.4, 0.25, 0.1], BLD_SHARE0 = 0.55, LOC_K = 1.4, LOC_NB = 0.35,
   COMP_DAYS = 730, COMP_TAU = 180, COMP_GAIN = 0.15, COMP_RIDGE = [1, 10, 10, 10, 10], COMP0 = [0.55, 0.45, 0.6, APT0], COMP_SIG0 = 0.1, LOT_BID_W = 2, BIZ_Q_W = 2, BUILD_T = 180;
-// Stock market (see stockDay). SHARES above is a new business's share count; f.shares grows when it issues more.
+// Stock market (see stockDay). A business issues shares worth about SHARE_PX0 (cents) each when it's founded (and on day 0,
+// after the starting stakes are dealt out in SHARES shares each); f.shares grows when it issues more.
+const SHARE_PX0 = 1000;
 const REQ_PREMIUM = 0.05, MOVE_CAP = 0.05, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
   ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
@@ -220,9 +222,11 @@ function newSim(seed) {
   coldStart(seed);
   splitBanks();
   countDeps();
+  startMMs();
   makeTrust();
   initRates();
   startTills();
+  startFunds();
   recordHistory();
 }
 // Day 0: each business's owners put in its first payroll as working capital, by their shares, as far
@@ -234,6 +238,40 @@ function startTills() {
     const need = Math.ceil(f.payPerWorker * crew[f.id]);
     for (const o of f.owners) { const c = S.cit[o.ci], x = Math.min(Math.floor(need * o.shares / f.shares), Math.max(0, cashAvail(c))); if (x > 0 && payOut(c, x)) f.cash += x; }
   }
+}
+// Day 0 (Nathan, 2026-12-07: "town should start with a couple of market makers"): the MM_START adults of working age with
+// the most savings leave their jobs to run funds.
+function startMMs() {
+  const mms = S.live.filter(inWorkforce).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id).slice(0, MM_START);
+  for (const c of mms) { c.job = -1; makeFund(c); }
+}
+// Split f's shares into n2 (owners' stakes in proportion, largest remainders first); per-share figures follow.
+function splitShares(f, n2) {
+  const n = f.shares, k = n2 / n; if (n2 === n) return;
+  const ex = f.owners.map(o => o.shares * k), fl = ex.map(Math.floor);
+  const ord = ex.map((x, j) => [x - fl[j], j]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let r = 0, left = n2 - fl.reduce((a, b) => a + b, 0); left > 0; r++, left--) fl[ord[r % ord.length][1]]++;
+  f.owners.forEach((o, j) => { o.shares = fl[j]; holdOf(S.cit[o.ci], f).shares = fl[j]; });
+  for (const o of f.owners) if (o.shares <= 0) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
+  f.owners = f.owners.filter(o => o.shares > 0);
+  f.shares = n2; f.sp = Math.max(1, Math.round(f.sp / k)); f.dps = (f.dps || 0) / k;
+  for (const d of f.divLog) d.ps /= k;
+}
+// Day 0 (Nathan, 2026-12-07: "townspeople should not start with shares of anything besides shares in the market makers
+// themselves"; "bank owners can keep their stakes"): every business splits its shares to about SHARE_PX0 each; every
+// stake in a business other than a bank goes into a fund, for units worth the same at the opening price. A market
+// maker's own stakes go into their own fund; everyone else's, biggest first, into the fund with less in it so far.
+function startFunds() {
+  for (const f of S.firms) if (!f.closed) splitShares(f, Math.max(1, Math.round(f.shares * f.sp / SHARE_PX0)));
+  const funds = fundRows(), val = c => c.hold.reduce((a, h) => a + (S.firms[h.f].g === BANK ? 0 : S.firms[h.f].sp * h.shares), 0);
+  const people = S.cit.filter(c => !c.dead && val(c) > 0).sort((a, b) => b.mm - a.mm || val(b) - val(a) || a.id - b.id);
+  for (const c of people) {
+    const F = c.mm ? S.cit[c.mmF] : funds.slice().sort((a, b) => fundAssets(a) - fundAssets(b) || a.id - b.id)[0], nav = navOf(F);
+    let x = 0;
+    for (const h of c.hold.slice()) { const f = S.firms[h.f]; if (f.g === BANK) continue; x += f.sp * h.shares; moveShares(f, c.id - 1, F.id - 1, h.shares); }
+    addUnits(c, F, x / nav);
+  }
+  for (const F of funds) F.nav = navOf(F);
 }
 // A bank's sales, for its hourly rate: a day's interest on its loans (mortgages, business and company loans) less a day's
 // interest on its savers' savings, in cents.
@@ -2107,9 +2145,9 @@ function banksDay() {
 }
 // Raising equity (monthly): a bank whose equity is under the level it chooses (bankEqNeed) (or under half BANK_EQ0 of all money, so
 // it could lend) while lending pays (its rate above what its money costs) sells new shares at book value (equity and cash
-// per share, at least a cent) to the people with the most money to invest (investable; the retirement pool counts with
-// what it holds in savings beyond its cash target, as in trustTrade), each putting in up to half of it, until it reaches
-// that level. The money comes out of their savings (through the banks if theirs is another) and becomes
+// per share, at least a cent) to the market makers' funds (what each fund's plan wants of it at that price, from its spare
+// cash) and the retirement pool (up to half what it holds in savings beyond its cash target, as in trustTrade), the most
+// wanted first, until it reaches that level. The money (the funds' cash, the pool's savings through the banks) becomes
 // equity in its vault, so all money still adds up. Without it a bank whose losses took its equity to zero could never
 // lend again (its income, and so its retained equity, come only from lending).
 // The level also counts the loans it turned away this month for want of equity, as far as its vault could
@@ -2122,16 +2160,23 @@ function bankRaise(b, books, essDay) {
   const p = Math.max(1, Math.floor((b.eq + b.cash) / b.shares));
   let need = target - b.eq, raised = 0;
   const t = trustC(), tSpare = t ? Math.min(t.dep, t.cash + t.dep - Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + stocksOf(t)), S.penOutM || 0))) : 0;
-  const buyers = S.live.filter(c => !isMinor(c) && c.dep > 0).map(c => [c, investable(c, essDay)]);
-  if (t && tSpare > 0) buyers.push([t, tSpare]);
+  // Buyers: the funds, each for what its plan wants of the bank at that price beyond what it holds, from its spare cash;
+  // and the retirement pool.
+  const fund = stockFund(), fs = openFirms().filter(f => fund[f.id] > 1), buyers = [];
+  for (const F of fundRows()) {
+    const P = fundPlan(F, fund, fundRf(F), f => f === b ? p : f.sp, fs.includes(b) ? fs : fs.concat([b])), hd = holdOf(F, b);
+    buyers.push([F, Math.min(F.cash - outAsked(F) - nextLoanPay(F), fundWant(F, b, fund, P.k, fundEq(F), p) - (hd ? hd.shares * p : 0))]);
+  }
+  if (t && tSpare > 0) buyers.push([t, tSpare / 2]);
   for (const c of buyers.filter(x => x[1] > 0).sort((x, y) => y[1] - x[1] || x[0].id - y[0].id)) {
     if (need <= 0) break;
-    const n = Math.floor(Math.min(need, c[1] / 2, c[0].dep) / p); if (n <= 0) continue;
-    const x = n * p, c0 = c[0];
-    c0.dep -= x; ibPay(S.firms[c0.bk], b, x); b.eq += x; moveShares(b, -1, c0.id - 1, n);
+    const c0 = c[0], n = Math.floor(Math.min(need, c[1], c0.fund ? c0.cash : c0.dep) / p); if (n <= 0) continue;
+    const x = n * p;
+    if (c0.fund) { c0.cash -= x; b.res += x; } else { c0.dep -= x; ibPay(S.firms[c0.bk], b, x); }
+    b.eq += x; moveShares(b, -1, c0.id - 1, n);
     need -= x; raised += x;
   }
-  if (raised > 0) { S.bankRaised = (S.bankRaised || 0) + raised; S.bankRaises = (S.bankRaises || 0) + 1; }
+  if (raised > 0) { b.sp = p; S.bankRaised = (S.bankRaised || 0) + raised; S.bankRaises = (S.bankRaises || 0) + 1; }   // (a sale: the share price)
   return raised;
 }
 /* Bank equity is the bank's own profit choice (Nathan, 2026-12-02). The law still requires equity of CAP_REQ of its
@@ -2325,10 +2370,10 @@ function depositsBacked(each = true) {
 function fileBankruptcy(c, essDay) {
   for (const l of S.bl) if (!l.closed && l.ci === c.id - 1) bizDefault(l);   // a business loan is personally guaranteed: it goes in too
   collect(c, c.cash + Math.min(c.dep, S.firms[c.bk].res) - BK_EXEMPT);
-  const fund = c.hold.length ? stockFund() : null;
+  if (owes(c) > 0 && stakesOf(c).length) collect(c, cashFromStakes(c, owes(c)));   // their stakes in funds, as far as the funds can pay today
   for (const st of c.hold.slice()) {                                   // shares are sold on the market (see forceSell)
     if (owes(c) <= 0) break;
-    const raised = forceSell(c, S.firms[st.f], essDay, fund);
+    const raised = forceSell(c, S.firms[st.f]);
     if (raised > 0) collect(c, raised);
   }
   if (c.debt > 0) {                                                    // uncollected interest was never money, so it just goes
@@ -2396,11 +2441,12 @@ const bizRate = (g, kind) => Math.round((S.rate + bizPremium(g, kind)) * 100) / 
 const STARTABLE = IND.map((g, k) => k).filter(k => k !== BANK);
 const bizRateAvg = () => STARTABLE.reduce((a, g) => a + bizRate(g), 0) / STARTABLE.length;
 function bizDefault(l) {
+  if (S.cit[l.ci].fund) l.ci = S.cit[l.ci].mgr;                        // a fund's loan: its market maker's debt
   const c = S.cit[l.ci];
-  if (l.bal > 0) { addDebt(c, l.bal, l.bk); c.debtBiz += l.bal; c.bizDefAmt += l.bal; bizDefaultRate(l.g, "b"); S.bb.fdef[l.g]++; S.bb.n++; S.bizDefaults++; l.defBal = l.bal; }
+  if (l.bal > 0) { addDebt(c, l.bal, l.bk); c.debtBiz += l.bal; c.bizDefAmt += l.bal; if (!l.mm) { bizDefaultRate(l.g, "b"); S.bb.fdef[l.g]++; S.bizDefaults++; } S.bb.n++; l.defBal = l.bal; }   // (a market maker's loan: no industry record)
   endBizLoan(l);
 }
-function endBizLoan(l) { l.bal = 0; l.closed = true; l.end = S.day; const f = S.firms[l.f]; if (f.loan === l.id) f.loan = null; }
+function endBizLoan(l) { l.bal = 0; l.closed = true; l.end = S.day; const f = l.f != null ? S.firms[l.f] : null; if (f && f.loan === l.id) f.loan = null; }
 function callBizLoan(l, essDay) {                                      // the bank wants it all now: savings above a month of costs, then debt
   const c = S.cit[l.ci], bank = S.firms[l.bk];
   const x = Math.max(0, Math.min(l.bal, c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay - housingCost(c)));
@@ -2420,7 +2466,7 @@ function bizLoanDay() {
   }
   for (const l of S.bl) {
     if (l.closed) continue;
-    x.fexp[l.g] += (l.m || 1) / 365; x.fy[l.g] += 1 / 365;                                    // weighted by the risk it was expected to carry (see riskAt)
+    if (!l.mm) { x.fexp[l.g] += (l.m || 1) / 365; x.fy[l.g] += 1 / 365; }                    // weighted by the risk it was expected to carry (see riskAt)
     if (l.due !== S.day) continue;
     l.due += 30;
     const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
@@ -2574,7 +2620,7 @@ const backlog = f => f.bo.reduce((a, o) => a + (S.firms[o.f].closed ? 0 : o.u), 
 function walkAway(c, h, l) {
   const v = houseValue(h); if (!(l.bal > v)) return false;
   const short = l.bal - (1 - FORE_COST) * v, incY = c.inc / INC_DAYS * 365;
-  const paid = (c.debt || 0) + short <= incY ? short : Math.min(short, Math.max(0, cashAvail(c) - BK_EXEMPT) + stocksOf(c));
+  const paid = (c.debt || 0) + short <= incY ? short : Math.min(short, Math.max(0, cashAvail(c) - BK_EXEMPT) + stocksOf(c) + stakeOf(c));
   return -paid - 12 * rentTarget(h) > v - l.bal - 12 * l.pay;
 }
 // Holding a let home pays its landlord o when a year of its rent, less a year of keeping it (keepMonth: repairs or running it down),
@@ -2919,7 +2965,7 @@ function sellCapital(f, share) {                                       // machin
 }
 // Closing: its machines are sold secondhand if a rival will buy them, the rest scrapped (its buildings and land: closeProps); the proceeds repay company loans
 // first (anything still owed is written off) and the rest goes to the owners with its cash.
-const bizHeir = f => { const o = f.owners.find(o => !S.cit[o.ci].dead); return o ? o.ci : S.live.filter(c => !isMinor(c)).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id)[0].id - 1; };   // its biggest living owner (not the retirement funds' pool)
+const bizHeir = f => { const o = f.owners.find(o => !S.cit[o.ci].dead || (S.cit[o.ci].fund && S.cit[o.ci].open)); return o ? o.ci : S.live.filter(c => !isMinor(c)).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id)[0].id - 1; };   // its biggest living owner (not the retirement funds' pool)
 function closeCapital(f, heir = bizHeir(f)) {
   for (const o of f.bo) S.firms[o.f].onB = Math.max(0, S.firms[o.f].onB - o.u);
   f.bo = []; f.pre = 0; mCancel(f, f.mBud);                                    // a builder that closes never builds what it was paid for
@@ -3954,9 +4000,9 @@ function housingDay(essDay) {
     for (let k = 0; k < bs.length; k++) {
       const b = bs[k], price = Math.min(b.max, Math.max(h.sale.ask, k + 1 < bs.length ? bs[k + 1].max : 0));
       let c = S.cit[b.i], avail = c.cash + Math.min(c.dep, S.firms[c.bk].res);
-      if (!b.moveIn && avail - 60 * essDay < price * P.downPct / 100 && c.hold.length) {   // short of the down payment: sell shares, at most one try a month
+      if (!b.moveIn && avail - 60 * essDay < price * P.downPct / 100 && (c.hold.length || stakesOf(c).length)) {   // short of the down payment: take money out of their funds and sell shares, at most one try a month
         if (S.day < c.raiseBlock) continue;
-        c.raiseBlock = S.day + 30; raiseCash(c, price * P.downPct / 100 + 60 * essDay - avail, essDay); avail = c.cash + Math.min(c.dep, S.firms[c.bk].res);
+        c.raiseBlock = S.day + 30; raiseCash(c, price * P.downPct / 100 + 60 * essDay - avail); avail = c.cash + Math.min(c.dep, S.firms[c.bk].res);
       }
       const own = Math.min(price, avail - (b.moveIn ? 30 * (1 + depsOf(c)) : 60) * essDay);
       const loan = price - Math.max(0, own);
@@ -4153,7 +4199,7 @@ function prepayLoans(f, amt) {
 // huge yearly dividend and send the price far up.
 function payOwners(f, amount, capital = 0) {
   let dpaid = 0;
-  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
+  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust && !c.fund) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
   for (let r = 0; dpaid < amount; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
   f.divTotal += amount; f.dps = (f.dps || 0) + amount / f.shares;   // per share since the index last counted it
   if (amount - capital > 0) f.divLog.push({ day: S.day, ps: (amount - capital) / f.shares });   // per share, for buyers' trailing yield
@@ -4258,7 +4304,7 @@ const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0)
    - they want to hold (excess return ÷ (risk aversion × variance)) of that money in it (mean-variance), between none and
      all of it; risk aversion is each person's own, 2-6 (spread by id, like loyalty). */
 const RV0 = 0.0004, RV_DAYS = 90, FV_SPAN = 90;
-const riskAversion = c => 2 + 4 * ((c.id * 0.7548776662466927) % 1);
+const riskAversion = c => c.fund ? riskAversion(S.cit[c.mgr]) : 2 + 4 * ((c.id * 0.7548776662466927) % 1);   // (a fund: its market maker's)
 // Risk (Nathan, 2026-12-06): an owner who keeps the share bears the business's own ups and downs (the
 // variance of what a share is worth on its earnings, fundPS: f.fv); one who may have to sell soon bears the share
 // price's (f.rv), since they may sell on a bad day. Each weighs the two by their own chance of needing to sell within a
@@ -4375,8 +4421,10 @@ function shareTrade(f, buyer, seller, q, p, kind) {
   moveShares(f, seller, buyer, q);
   S.soldBy[kind] = (S.soldBy[kind] || 0) + q * p;
   if (f.fundPrev > 0) S.gapToday = (S.gapToday || 0) + Math.abs(f.fundPrev - p) * q;   // money left on the table vs what it's worth (mmJoin)
-  if (S.cit[buyer].mm) S.cit[buyer].mmFlow = (S.cit[buyer].mmFlow || 0) - q * p;
-  if (seller >= 0 && S.cit[seller].mm) S.cit[seller].mmFlow = (S.cit[seller].mmFlow || 0) + q * p;
+  // What the trade earned a fund against what the share is worth (its spread earnings).
+  const sv = f.fundPrev > 0 ? f.fundPrev : p;
+  if (S.cit[buyer].fund) S.cit[buyer].sprDay += (sv - p) * q;
+  if (seller >= 0 && S.cit[seller].fund) S.cit[seller].sprDay += (p - sv) * q;
   f.sp = p; f.volDay += q * p; f.tradesDay++; S.trades++; S.sharesTraded += q; S.volume += q * p; S.tradesDay++; S.volDay += q * p;
   return q;
 }
@@ -4436,107 +4484,432 @@ function bestQuotes(f) {
   const B = (S.book || {})[f.id]; if (!B) return { bid: null, ask: null };
   return { bid: B.b.length ? Math.max(...B.b.map(o => o.lim)) : null, ask: B.a.length ? Math.min(...B.a.map(o => o.lim)) : null };
 }
-// Selling right now (not leaving an order to rest): qty shares of f, to the best bids anyone
-// with spare savings will make, down to `disc` of the price. Returns the cash raised.
-function sellNow(c, f, qty, disc, kind, essDay, fund) {
+// Selling right now (not leaving an order to rest): qty shares of f into the waiting bids (the funds', the retirement
+// pool's), down to `disc` of the price. Returns the cash raised.
+function sellNow(c, f, qty, disc, kind) {
   // The floor is set from yesterday's closing price, so several sales in one day can't keep knocking it down.
-  const cash0 = c.cash, floor = Math.max(1, Math.round((f.spPrev || f.sp) * disc)), bids = [];
-  for (const b of S.cit) {
-    if (b === c) continue;
-    const spare = investable(b, essDay), v = Math.min(valueOf(b, f, fund), f.sp);
-    if (spare >= MIN_ORDER && v >= floor) {
-      const lim = Math.round(v), h = holdOf(b, f), amt = Math.min(spare, wantStock(b, f, valueOf(b, f, fund), spare + stocksOf(b)) - (h ? h.shares * f.sp : 0));
-      const q = Math.floor(amt / lim); if (q > 0) bids.push({ ci: b.id - 1, lim, qty: q });
-    }
-  }
-  // Resting bids at or above the floor first (the book), then anyone's bid made now.
-  const left = qty - placeOrder(f, "a", { ci: c.id - 1, k: kind, lim: floor, qty }, true);
-  if (left > 0) auction(f, bids, [{ ci: c.id - 1, k: kind, lim: floor, qty: left }]);
+  const cash0 = c.cash, floor = Math.max(1, Math.round((f.spPrev || f.sp) * disc));
+  placeOrder(f, "a", { ci: c.id - 1, k: kind, lim: floor, qty }, true);
   return c.cash - cash0;
 }
 // Selling shares (biggest holdings first) to raise `amt` cents now, e.g. to buy a rental home.
-function raiseCash(c, amt, essDay) {
-  const fund = stockFund(); let got = 0;
+function raiseCash(c, amt) {
+  let got = cashFromStakes(c, amt);                                     // their funds first
   for (const h of c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares)) {
     if (got >= amt) break;
-    const f = S.firms[h.f]; got += sellNow(c, f, Math.min(h.shares, Math.ceil((amt - got) / Math.max(1, f.sp * HOME_DISC))), HOME_DISC, "home", essDay, fund);
+    const f = S.firms[h.f]; got += sellNow(c, f, Math.min(h.shares, Math.ceil((amt - got) / Math.max(1, f.sp * HOME_DISC))), HOME_DISC, "home");
   }
   return got;
 }
-// A forced sale (bankruptcy): all their shares of f, at the best bids down to FORCED_DISC of the
-// price; whatever's left goes to the richest citizen not in debt at that discount.
-function forceSell(c, f, essDay, fund) {
+// A forced sale (bankruptcy): all their shares of f, at the waiting bids down to FORCED_DISC of the price; whatever's left
+// goes at that discount to the fund with the most cash that can pay for it.
+function forceSell(c, f) {
   const h = holdOf(c, f); if (!h) return 0;
   const cash0 = c.cash;
-  sellNow(c, f, h.shares, FORCED_DISC, "forced", essDay, fund);
+  sellNow(c, f, h.shares, FORCED_DISC, "forced");
   const floor = Math.max(1, Math.round((f.spPrev || f.sp) * FORCED_DISC)), rest = holdOf(c, f);
   if (rest) {
     const val = rest.shares * floor;
     let buyer = null;
-    for (const b of S.cit) if (b !== c && isAdult(b) && owes(b) <= 0 && b.cash + Math.min(b.dep, S.firms[b.bk].res) >= val && (!buyer || b.cash + b.dep > buyer.cash + buyer.dep)) buyer = b;
-    if (buyer && payOut(buyer, val)) { c.cash += val; moveShares(f, c.id - 1, buyer.id - 1, rest.shares); }
+    for (const b of fundRows()) if (b !== c && b.cash >= val && floor <= valueOf(mgrOf(b), f, { [f.id]: fundPS(f) }) && (!buyer || b.cash > buyer.cash)) buyer = b;   // a fund that thinks it worth the price
+    if (buyer && payOut(buyer, val)) { c.cash += val; moveShares(f, c.id - 1, buyer.id - 1, rest.shares); f.sp = floor; }
   }
   S.forcedSales++;
   return c.cash - cash0;
 }
-/* ---- Market makers (Nathan, 2026-12-06): townspeople whose whole job is trading shares for a profit. Each day a market
-   maker puts a buy order on every open business at a little under what it's worth (fundPS) and a sell order for what
-   they hold at a little over: the gap (their spread, c.mmH, each side) is what they earn when someone trades with them.
-   - Joining: someone in the workforce takes it up when they expect it to pay more than their job plus what their money
-     would earn as savings. What they expect: the money left on the table each day by trades far from what shares are worth
-     (S.gapEma: |value - price| × shares, the last month), their share of it by trading money against the market makers
-     already at it. It shrinks as market makers trade those gaps away, so entry stops by itself. They quit their job.
-   - Their trading money: their cash and savings beyond two months of costs, spread evenly over the businesses; a buy order
-     only for what that business's share of it doesn't already hold. Sell orders: everything they hold of it.
-   - Spread: learned for profit, as banks learn their rates. Each MM_WIN days they trade at their spread plus MM_STEP, then
-     minus it, add up what each earned and move toward the better (at least MM_STEP).
-   - Earnings: each day, what they got from sales less what they paid, plus dividends, plus the change in what they hold
-     at today's prices; counted as income when positive. Quitting: after MM_TRY days, when the last month's earnings a day
-     fall short of the town's average pay plus what their money would earn saved; they go back to looking for work and keep
-     what they hold as an ordinary investor. They're out of the workforce while at it (not unemployed, not job hunting). */
-const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60;
-function mmMoney(c, essDay) { return Math.max(0, cashAvail(c) - (60 * essDay + 2 * housingCost(c)) * (1 + depsOf(c))); }
+/* ---- Market makers and their funds (Nathan, 2026-12-06: townspeople whose whole job is trading shares for a profit;
+   2026-12-07: people invest in shares only through them; they run other people's money and may borrow).
+   - A fund: each market maker runs one (a non-person record in S.cit, F.fund, like the retirement pool; F.mgr = its
+     market maker's index). It holds cash (its clients' money, counted with everyone's pocket cash in the money check) and
+     shares, and may owe banks (S.bl loans in its own name, l.ci = its index). Clients own units (p.fu: [{m: fund index, u:
+     units, out: cents asked back}]); a unit is worth (cash + shares at their last price − loans) ÷ units (navOf), so gains
+     and losses are shared pro rata. Money put in buys units at that value; money asked back is paid from the fund's cash,
+     selling shares into waiting bids when it's short; what can't be paid today waits (s.out) and is paid as cash comes in.
+   - The fee: a yearly share of the clients' money (not the market maker's own stake), taken daily as new units for the
+     market maker. Learned for its own profit like the spread: each MM_FEE_WIN days it's posted MM_FEE_STEP higher, then
+     lower, and it keeps whichever brought in more fees.
+   - What it holds (mean-variance, as people weighed their own shares): for each business, the market maker's own value
+     (valueOf), the dividends, the business's earnings risk (f.fv, else its price's f.rv) and its own risk aversion give the
+     share of the fund's money it wants there at a price (er ÷ (risk aversion × variance), er = a year's dividends plus
+     closing the gap to its value, over the price, less what money costs: its savings rate, or a loan's rate); the whole
+     book is then scaled down if the market's common swings (the index's record, S.idxV, on every dollar held) make the
+     total riskier than that (fundPlan). Its reservation price for a business is where it wants exactly what it holds; it
+     bids under it and offers over it by its spread (learned for profit as before), sized toward the target at those
+     prices: bids within its spare cash (beyond money asked back and the next loan payment), best expected return first.
+   - Borrowing (on its market maker's look days): when the target at a loan's rate is more than the fund's money, it asks
+     the banks for a quarter, half or all of the gap, priced like any loan (fundQ, offerFrom): default is the fund's
+     equity running out within a year (ruinP) on its record's drift and swings (before a month of record, its holdings'
+     risk), the loss what the shares fetch sold in a hurry. Taken only if the target at the offered rate still wants it;
+     repaid from cash once the target at the loan's rate no longer needs the money. A default (three missed payments, or
+     the fund closing broke) becomes its market maker's own debt (bizDefault).
+   - Clients (any adult, for funds other than their own) look at the funds at their own investing pace (lookChance): each
+     fund's expected return over their savings rate, net of its posted fee, and its variance, from its public record (daily
+     return per unit before fees, ~MM_REC days) blended with what it holds (fundOutlook, at their own values) while the
+     record is short. They pick the fund with the best return for its risk and hold E ÷ (risk aversion × variance) of the
+     money they could put at risk (investable savings plus their stakes) there, asking back what's in any other fund; nothing
+     if no fund beats savings. Anyone short of a month's costs, or in debt, asks back what they need.
+   - Joining: someone in the workforce, on their look days, when an equal share of the fees the funds' clients pay (public:
+     funds' sizes and fees) plus their own money's share of the gaps between share prices and values (S.gapEma) beats
+     their pay (out of work: what they'd take, askShare). They quit their job, open a fund and put their spare savings in.
+     Quitting: after MM_TRY days, when the last month's take (fees plus their own stake's part of the fund's spread
+     earnings) falls short of the town's average pay; also on retiring or dying.
+   - Closing a fund (closeFund): its clients, holdings, loans and property move to the largest other fund at both funds'
+     unit values (nobody gains or loses). With no other fund, each loan's balance becomes its market maker's own loan and
+     everything is shared out in kind (cash and shares) by claim, the market maker taking the loans' share. A fund worth
+     less than its loans pays the banks what its cash and waiting bids raise; the rest is its market maker's debt, and
+     anything left over is theirs.
+   - Market makers are out of the workforce (not unemployed, not job hunting). */
+const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60, MM_FEE0 = 0.01, MM_FEE_STEP = 0.0025, MM_FEE_WIN = 90, MM_REC = 180, MM_START = 2;
+const fundRows = () => (S.funds || []).map(i => S.cit[i]).filter(F => F.open);
+const fundLoans = F => S.bl.filter(l => !l.closed && l.ci === F.id - 1);
+const fundAssets = F => F.cash + stocksOf(F) - bizLoanOf(F);           // what it's worth to its unit holders (cents)
+const navOf = F => F.U > 1e-9 ? fundAssets(F) / F.U : 1;              // a unit, at market prices
+const navBookOf = F => F.U > 1e-9 ? (F.cash + shareBook(F) - bizLoanOf(F)) / F.U : 0;   // a unit, shares at book value (finWorth)
+const stakesOf = p => p.fu || [];
+const stakeIn = (p, F) => stakesOf(p).find(s => s.m === F.id - 1) || null;
+const stakeOf = p => stakesOf(p).reduce((a, s) => a + s.u * navOf(S.cit[s.m]), 0);       // their money in funds (cents)
+const stakeBook = p => stakesOf(p).reduce((a, s) => a + s.u * navBookOf(S.cit[s.m]), 0);
+const mgrOf = F => S.cit[F.mgr];
+const ownUnits = F => { const s = stakeIn(mgrOf(F), F); return s ? s.u : 0; };
+const clientMoney = F => Math.max(0, F.U - ownUnits(F)) * navOf(F);   // other people's money in it (cents)
+const feeNow = m => Math.max(0, (m.mmFee ?? MM_FEE0) + (!m.mmFT || m.mmFT.k === 0 ? MM_FEE_STEP : -MM_FEE_STEP));   // posted yearly fee (its test step)
+const sprNow = m => Math.max(MM_STEP / 2, (m.mmH ?? MM_H0) + (!m.mmT || m.mmT.k === 0 ? MM_STEP : -MM_STEP));
+// What its clients have asked back and not yet been paid (cents), counted once after the day's asks (countAsked).
+const outAsked = F => F.asked || 0;
+function countAsked() {
+  const fs = fundRows(), nav = new Map(fs.map(F => [F.id - 1, navOf(F)])); for (const F of fs) F.asked = 0;
+  for (const p of S.cit) for (const s of stakesOf(p)) if (s.out > 0 && nav.has(s.m)) S.cit[s.m].asked += Math.min(s.out, s.u * nav.get(s.m));
+}
+// A person's draw for the day (salt: what for), a hash: its own stream, no rng draws.
+function mmDraw(c, salt) {
+  let x = Math.imul((c.id * 2654435761) ^ (S.day * 40503) ^ (salt * 0x9e3779b1), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+function makeFund(m) {
+  const F = newCitizen(S.cit.length, `${m.name}'s fund`, -1, 0);
+  F.dead = true; F.fund = true; F.open = true; F.retired = true; F.born = -1e7; F.incRing.fill(0); F.inc = 0; F.cashHist = [0];
+  F.bk = F.debtBk = m.bk; F.mgr = m.id - 1; F.U = 0; F.nav = 1; F.rn = 0; F.rR = 0; F.rV = 0; F.spr = 0; F.sprDay = 0; F.since = S.day;
+  S.cit.push(F); (S.funds || (S.funds = [])).push(F.id - 1);
+  Object.assign(m, { mm: true, mmF: F.id - 1, mmSince: S.day, mmH: m.mmH ?? MM_H0, mmT: null, mmFee: m.mmFee ?? MM_FEE0, mmFT: null, mmPnl: null });
+  return F;
+}
+// Units for p worth x cents of F's book (the book has already grown by x: its unit value doesn't move).
+function addUnits(p, F, u) {
+  if (!(u > 0)) return;
+  let s = stakeIn(p, F); if (!s) (p.fu || (p.fu = [])).push(s = { m: F.id - 1, u: 0, out: 0 });
+  s.u += u; F.U += u;
+}
+function dropStake(p, s) { p.fu = stakesOf(p).filter(x => x !== s); }
+// p puts x cents into F.
+function fundIn(p, F, x) {
+  x = Math.floor(x); const nav = navOf(F); if (!(x > 0) || !(nav > 0) || !payOut(p, x)) return false;
+  F.cash += x; addUnits(p, F, x / nav); S.mmPutIn = (S.mmPutIn || 0) + x;
+  return true;
+}
+// What shares are worth today (stockFund), worked out once a day for the funds' own sales.
+let FUND_CACHE = null;
+const fundToday = () => (FUND_CACHE && FUND_CACHE.S === S && FUND_CACHE.day === S.day ? FUND_CACHE : (FUND_CACHE = { S, day: S.day, v: stockFund() })).v;
+// Sell F's shares into waiting bids until its cash reaches amt: only bids at or above its reservation price for that business
+// with the money it has left once what's asked back is paid (it doesn't sell for less than holding the share is worth to
+// it); the business it holds most of beyond what it wants first. What can't be raised today waits.
+function fundRaise(F, amt, fund = fundToday()) {
+  if (F.rpDay !== S.day) {   // (its reservation prices, worked out once a day)
+    const fs = F.hold.map(h => S.firms[h.f]).filter(f => !f.closed && fund[f.id] > 1);
+    const P = fundPlan(F, fund, fundRf(F), f => f.sp, fs), E = fundEq(F, fund);
+    F.rpDay = S.day; F.rp = fs.map(f => { const h = holdOf(F, f); return [f.id, fundResPx(F, f, fund, P.k, E, h.shares), h.shares * f.sp - fundWant(F, f, fund, P.k, E, f.sp)]; }).sort((a, b) => b[2] - a[2] || a[0] - b[0]);
+  }
+  for (const [fid, rp] of F.rp) {
+    const f = S.firms[fid]; if (f.closed) continue;
+    const short = amt - F.cash; if (short <= 0) break;
+    const B = obook(f.id); B.b.sort((x, y) => y.lim - x.lim || x.t - y.t);
+    for (let k = 0; k < B.b.length && F.cash < amt;) {
+      const h = holdOf(F, f), r = B.b[k]; if (!h || r.lim < rp) break;
+      if (r.ci === F.id - 1) { k++; continue; }
+      const q = shareTrade(f, r.ci, F.id - 1, Math.min(r.qty, h.shares, Math.ceil((amt - F.cash) / r.lim)), r.lim, "fund");
+      if (q <= 0) { B.b.splice(k, 1); continue; }
+      r.qty -= q; if (r.qty <= 0) B.b.splice(k, 1);
+    }
+  }
+}
+// Pay p up to amt cents of stake s from its fund's cash (selling shares into waiting bids when short). Returns cents paid.
+function fundOut(p, s, amt) {
+  const F = S.cit[s.m];
+  if (!(amt > 0) || !(s.u > 0)) return 0;
+  if (F.cash < amt) fundRaise(F, Math.min(amt, Math.floor(s.u * Math.max(0, navOf(F)))));
+  const nav = navOf(F); if (!(nav > 0)) return 0;
+  const all = Math.floor(s.u * nav), x = Math.max(0, Math.floor(Math.min(amt, all, F.cash)));
+  if (x <= 0) return 0;
+  F.cash -= x; p.cash += x; S.mmTakeOut = (S.mmTakeOut || 0) + x;
+  const du = x >= all ? s.u : Math.min(s.u, x / nav); s.u -= du; F.U -= du;
+  if (s.u <= 1e-9) { F.U -= s.u; dropStake(p, s); }
+  if (F.U < 1e-9) F.U = 0;
+  return x;
+}
+// Ask back amt cents (Infinity: all) from p's stakes, largest first; what can be paid today is.
+function askBack(p, amt) {
+  for (const s of stakesOf(p).slice().sort((a, b) => b.u * navOf(S.cit[b.m]) - a.u * navOf(S.cit[a.m]) || a.m - b.m)) {
+    if (!(amt > 0)) break;
+    const v = s.u * navOf(S.cit[s.m]), x = Math.min(amt, v);
+    s.out = Math.max(s.out || 0, x >= v - 1 ? Infinity : x); amt -= x;
+  }
+  payAsked(p);
+}
+function payAsked(p) {
+  for (const s of stakesOf(p).slice()) if (s.out > 0) { const paid = fundOut(p, s, s.out); if (stakesOf(p).includes(s)) s.out = s.out === Infinity ? Infinity : Math.max(0, s.out - paid); }
+}
+// Cash raised from p's stakes now (an estate, bankruptcy): up to amt, what the funds can pay today.
+function cashFromStakes(p, amt) {
+  const c0 = p.cash;
+  for (const s of stakesOf(p).slice()) { if (p.cash - c0 >= amt) break; fundOut(p, s, amt - (p.cash - c0)); }
+  return p.cash - c0;
+}
+// The market's common swings: the index's daily variance (RV0 until it has a record), a year.
+const mktVarY = () => 365 * (S.idxV ?? RV0);
+const assetVar = f => f.fv ?? f.rv ?? RV0;
+// A fund's plan at given prices (pxOf(f): the price to judge each business at). Each business that beats its savings rate
+// gets er ÷ (risk aversion × variance) of the fund's money, at most all of it (its market maker's own values and risk aversion; er = a year's
+// dividends plus closing the gap to its value, over the price, less the savings rate), as people weighed their own
+// shares. The whole plan is then sized: at least all the fund's money (its clients put it in to hold shares and sized
+// their stakes by their own risk aversion), more when the plan's expected return over r (the cost of the extra money: a
+// loan's rate) is worth its risk (its own spread plus the market's common swings on every dollar, S.idxV) to its market
+// maker. Returns { k: what each business's share is multiplied by, w: Map(f.id -> share before k) }.
+function fundPlan(F, fund, r, pxOf, fs) {
+  const m = mgrOf(F), ra = riskAversion(m), rf = fundRf(F), w = new Map(); let S0 = 0, eX = 0, vX = 0;
+  for (const f of fs) {
+    const px = pxOf(f), ret = (divYear(f) + valueOf(m, f, fund) - px) / Math.max(1, px), vr = 365 * assetVar(f);
+    const x = Math.max(0, (ret - rf) / (ra * Math.max(1e-6, vr)));
+    if (x > 0) { w.set(f.id, x); S0 += x; eX += x * ret; vX += x * x * vr; }
+  }
+  if (!(S0 > 0)) return { k: 0, w, kAt: () => 0 };
+  const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), kAt = r => Math.max(1, (e - r) / (ra * Math.max(1e-6, v))) / S0;
+  return { k: kAt(r), w, kAt };
+}
+// What F wants to hold of f (cents) at price px, the plan's size k as it stands; E: the fund's money.
+function fundWant(F, f, fund, k, E, px) {
+  const m = mgrOf(F), er = (divYear(f) + valueOf(m, f, fund) - px) / Math.max(1, px) - fundRf(F);
+  return Math.min(1, k * Math.max(0, er / (riskAversion(m) * Math.max(1e-6, 365 * assetVar(f))))) * Math.max(0, E);
+}
+// Its reservation price: where it wants exactly what it holds (holding none: the highest price at which it wants any).
+// fundWant is k·E·((d + v)/px − 1 − rf)/(ra·var), at most E: equal to held·px where the quadratic
+// held·ra·var·px² + k·E·(1 + rf)·px − k·E·(d + v) = 0 has its root, or at E ÷ held if that comes first.
+function fundResPx(F, f, fund, k, E, held) {
+  const m = mgrOf(F), rf = fundRf(F), dv = divYear(f) + valueOf(m, f, fund), a = held * riskAversion(m) * Math.max(1e-6, 365 * assetVar(f)), b = k * E * (1 + rf), c = k * E * dv;
+  if (!(E > 0) || !(k > 0)) return 1;
+  const px = a > 0 ? (-b + Math.sqrt(b * b + 4 * a * c)) / (2 * a) : dv / (1 + rf);
+  return Math.max(1, held > 0 ? Math.min(px, E / held) : px);
+}
+const quotable = (open, fund) => open.filter(f => fund[f.id] > 1);
+const fundRf = F => (S.firms[mgrOf(F).bk]?.sav || 0) / 100;
+// Its money to invest, as its market maker sees it: cash, and shares at its own values (not the last sale's price: its own
+// sales would otherwise mark its money down and push its next asks lower), less loans and what clients asked back.
+function fundEq(F, fund = fundToday()) {
+  const m = mgrOf(F); let x = F.cash - bizLoanOf(F) - outAsked(F);
+  for (const h of F.hold) { const f = S.firms[h.f]; if (!f.closed) x += h.shares * (fund[f.id] > 1 ? valueOf(m, f, fund) : f.sp); }
+  return x;
+}
+const nextLoanPay = F => fundLoans(F).reduce((a, l) => a + (l.due - S.day <= 1 ? l.pay : 0), 0);
+// The total it wants in shares at today's prices (cents), as a function of the extra money's rate r.
+function fundTarget(F, fund, fs) {
+  const P = fundPlan(F, fund, fundRf(F), f => f.sp, fs), E = Math.max(0, fundEq(F, fund));
+  return r => { const k = P.kAt(r); let T = 0; for (const x of P.w.values()) T += Math.min(1, k * x) * E; return T; };
+}
+// What a client expects of fund F (a year): { E: return over their savings rate after its fee, V: variance }. The return
+// is forward-looking, from what it holds at the client's own values (as people judged their own shares; no momentum: a
+// past rise in prices says nothing); its public record (daily return per unit before fees, ~MM_REC days) adds how it has
+// done against the funds' average (its market maker's skill: Nathan, 2026-12-07, "posting larger returns") and its swings,
+// weighed by how long the record is against the holdings view (MM_REC days weigh as much).
+function fundOutlook(p, F, fund, rf, avgR) {
+  const A = fundAssets(F), fee = feeNow(mgrOf(F)); if (!(A > 0)) return null;
+  let e = 0, vI = 0;
+  for (const h of F.hold) {
+    const f = S.firms[h.f]; if (f.closed) continue;
+    const wt = h.shares * f.sp / A, px = Math.max(1, f.sp), v = fund[f.id] > 1 ? valueOf(p, f, fund) : px;
+    e += wt * ((divYear(f) + v - px) / px); vI += wt * wt * 365 * assetVar(f);
+  }
+  const loans = fundLoans(F), debt = loans.reduce((a, l) => a + l.bal, 0), intY = loans.reduce((a, l) => a + l.bal * l.rate / 100, 0);
+  const n = F.rn || 0, a = n / (n + MM_REC);
+  const E = e - intY / A - rf * (1 - (F.cash - debt) / A) - fee + a * 365 * ((F.rR || 0) - avgR);   // (cash earns nothing: it lags savings by rf)
+  return { E, V: Math.max(1e-6, a * 365 * (F.rV || 0) + (1 - a) * vI) };
+}
+// A loan of amt to fund F over n months, as a bank sees it.
+function fundQ(F, amt, n) {
+  const E = Math.max(1, fundAssets(F)), M = F.cash + stocksOf(F), A1 = M + amt, rec = (F.rn || 0) >= MM_WIN;
+  let vd;   // daily variance per dollar of the book
+  if (rec) vd = (F.rV || 0) * (E / Math.max(1, M)) ** 2;
+  else { let v = 0, x = 0; for (const h of F.hold) { const f = S.firms[h.f], wt = h.shares * f.sp / Math.max(1, M); v += wt * wt * (f.rv ?? RV0); x += wt; } vd = v + x * x * (S.idxV ?? RV0); }   // (the shares' price swings: what they'd fetch)
+  const int = fundLoans(F).reduce((a, l) => a + l.bal * l.rate / 1200, 0) + amt * (S.rate || 5) / 1200;
+  const drift = rec ? 30 * (F.rR || 0) * E - int : -int;
+  const pd = ruinP(E, drift, A1 * Math.sqrt(30 * vd), 12);
+  return { kind: "mm", who: "c" + (F.id - 1), amt, n, flat: true, Y: 0, O: 0, buf: 0, hist: histOf(mgrOf(F)), base: -Math.log(Math.max(1e-9, 1 - pd)), biz: true, lgd: (1 - FORCED_DISC) * bizLGD() };
+}
+function fundBorrow(F, fund, fs) {
+  const M = F.cash + stocksOf(F) - outAsked(F), ls = fundLoans(F).sort((a, b) => b.rate - a.rate || a.id - b.id);
+  // Repay the dearest loan once the plan at its rate no longer needs the money.
+  if (ls.length) {
+    const l = ls[0], spare = M - fundTarget(F, fund, fs)(l.rate / 100);
+    if (spare > 0) {
+      const x = Math.min(l.bal, Math.floor(spare), F.cash - outAsked(F) - nextLoanPay(F));
+      if (x > 0) { F.cash -= x; S.firms[l.bk].res += x; l.bal -= x; if (l.bal <= 0) endBizLoan(l); }
+      return;
+    }
+  }
+  const T = fundTarget(F, fund, fs), r0 = (S.rate || 5) / 100, gap = T(r0) - M;
+  if (!(gap >= MIN_ORDER)) return;
+  const rho = Math.max(fundRf(F), r0);
+  for (const amt of [gap, gap / 2, gap / 4].map(Math.round)) {
+    // (Its default odds don't depend on the term: the term is the one whose payments are worth least to it at the offered rate.)
+    const pays = o => T(o.r / 100) - M >= amt, q0 = fundQ(F, amt, 12);
+    let o0 = null; for (const b of bankList()) { const x = offerFrom(b, q0); if (x && pays(x) && (!o0 || x.r < o0.r)) o0 = x; }
+    if (!o0) continue;
+    const tm = { n: termFor(o0.r, rho) }; tm.q = fundQ(F, amt, tm.n);
+    const o = bestOffer(tm.q, bookMap(), null, 0, pays); if (!o) continue;
+    const bank = o.b;
+    S.bl.push({ id: S.bl.length, f: null, g: null, mm: true, ci: F.id - 1, bk: bank.id, bal: amt, amt, rate: o.r, pay: o.pay, n: tm.n, pd: o.pd, lgd: o.lgd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day });
+    bank.res -= amt; F.cash += amt; signLoan(bank, o, amt, tm.n); S.mmLent = (S.mmLent || 0) + amt;
+    return;
+  }
+}
+// Close fund F (its market maker quits, retires or dies, or it's broke).
+function closeFund(F) {
+  const fi = F.id - 1, m = mgrOf(F); cancelOrders(fi, null);
+  F.open = false; S.mmClosed = (S.mmClosed || 0) + 1;
+  m.mm = false; m.mmF = null;
+  const holders = S.cit.filter(p => stakeIn(p, F));
+  const props = () => S.lots.forEach(L => { if (L.biz && L.biz.oc === fi) L.biz.oc = to.id - 1; });
+  let to = null;
+  if (fundEq(F) + outAsked(F) <= 0) {
+    // Broke: the banks get its cash; the rest of each loan is its market maker's debt (collected as any), and its shares are theirs.
+    const loans = fundLoans(F).length;
+    for (const l of fundLoans(F)) {
+      const x = Math.min(l.bal, F.cash); if (x > 0) { F.cash -= x; S.firms[l.bk].res += x; l.bal -= x; }
+      if (l.bal > 0) bizDefault(l); else endBizLoan(l);
+    }
+    for (const p of holders) { const s = stakeIn(p, F); F.U -= s.u; dropStake(p, s); }
+    to = m; m.cash += F.cash; F.cash = 0;
+    for (const h of F.hold.slice()) moveShares(S.firms[h.f], fi, m.id - 1, h.shares);
+    props(); F.U = 0; if (loans) S.mmBroke = (S.mmBroke || 0) + 1;
+    return;
+  }
+  const others = fundRows().filter(G => G !== F && fundAssets(G) > 0 && navOf(F) > 0).sort((a, b) => fundAssets(b) - fundAssets(a) || a.id - b.id);
+  if (others.length) {
+    // Into the largest other fund: its unit value doesn't move; each holder's stake keeps its value.
+    const G = others[0], navF = navOf(F), navG = navOf(G); to = G;
+    G.cash += F.cash; F.cash = 0;
+    for (const h of F.hold.slice()) moveShares(S.firms[h.f], fi, G.id - 1, h.shares);
+    for (const l of fundLoans(F)) l.ci = G.id - 1;
+    for (const p of holders) { const s = stakeIn(p, F), out = s.out, u = s.u * navF / navG; dropStake(p, s); if (!(u > 0)) continue; addUnits(p, G, u); if (out > 0) { const t = stakeIn(p, G); t.out = Math.max(t.out || 0, out); } }
+    props(); F.U = 0; S.mmMerged = (S.mmMerged || 0) + 1;
+    return;
+  }
+  // The last fund: shared out in kind by claim (each holder's stake; its market maker also the loans, which become theirs).
+  const debt = bizLoanOf(F), claims = holders.map(p => [p, stakeIn(p, F).u * navOf(F)]);
+  for (const l of fundLoans(F)) l.ci = m.id - 1;
+  if (debt > 0) claims.push([m, debt]);
+  const tot = claims.reduce((a, c) => a + c[1], 0) || 1;
+  const cash0 = F.cash;
+  for (const [p, c] of claims) { const x = Math.floor(cash0 * c / tot); F.cash -= x; p.cash += x; }
+  for (const h of F.hold.slice()) {
+    const f = S.firms[h.f], n0 = h.shares;
+    for (const [p, c] of claims) { const q = Math.floor(n0 * c / tot); if (q > 0) moveShares(f, fi, p.id - 1, q); }
+    const left = holdOf(F, f); if (left) moveShares(f, fi, m.id - 1, left.shares);
+  }
+  m.cash += F.cash; F.cash = 0; to = m; props();
+  for (const p of holders) dropStake(p, stakeIn(p, F));
+  F.U = 0;
+}
+// One fund's day: yesterday's return for its record, the fee, its market maker's spread and fee tests and take.
+function fundDay(F, avgPay) {
+  const m = mgrOf(F), A = fundAssets(F);
+  if (fundLoans(F).length && fundEq(F) + outAsked(F) <= 0) { closeFund(F); return false; }   // owes more than it has, at its market maker's own values
+  const navG = F.U > 1e-9 ? A / F.U : F.nav, r = F.nav > 0 && navG > 0 ? navG / F.nav - 1 : 0;
+  const n = F.rn = (F.rn || 0) + 1, a = Math.max(1 / MM_REC, 1 / n), m0 = F.rR || 0;
+  F.rR = m0 + a * (r - m0); F.rV = (1 - a) * (F.rV || 0) + a * (r - m0) ** 2;
+  const mine = ownUnits(F), fee = feeNow(m), v = F.U > 1e-9 ? Math.max(0, (F.U - mine) * navG * fee / 365) : 0;
+  if (v > 0 && A > 2 * v) { addUnits(m, F, v * F.U / (A - v)); addInc(m, v); S.mmFees = (S.mmFees || 0) + v; }
+  F.nav = F.U > 1e-9 ? Math.max(0, fundAssets(F)) / F.U : 1;
+  const take = v + (F.U > 1e-9 ? F.sprDay * mine / F.U : 0);
+  F.spr = F.spr + a * (F.sprDay - F.spr); F.feeDay = v;
+  m.mmPnl = (m.mmPnl ?? take) * (29 / 30) + take / 30;
+  const t = m.mmT || (m.mmT = { k: 0, days: 0, w: [0, 0] });
+  t.w[t.k] += F.sprDay; F.sprDay = 0;
+  if (++t.days >= MM_WIN) { t.days = 0; if (++t.k === 2) { if (t.w[0] !== t.w[1]) m.mmH = Math.max(MM_STEP, (m.mmH ?? MM_H0) + Math.sign(t.w[0] - t.w[1]) * MM_STEP); t.k = 0; t.w = [0, 0]; } }
+  const ft = m.mmFT || (m.mmFT = { k: 0, days: 0, w: [0, 0] });
+  ft.w[ft.k] += v;
+  if (++ft.days >= MM_FEE_WIN) { ft.days = 0; if (++ft.k === 2) { if (ft.w[0] !== ft.w[1]) m.mmFee = Math.max(0, (m.mmFee ?? MM_FEE0) + Math.sign(ft.w[0] - ft.w[1]) * MM_FEE_STEP); ft.k = 0; ft.w = [0, 0]; } }
+  if (m.dead || m.retired || (S.day - m.mmSince >= MM_TRY && m.mmPnl < avgPay)) { S.mmQuit = (S.mmQuit || 0) + 1; closeFund(F); return false; }
+  // A loan payment due tomorrow: cash for it.
+  const due = nextLoanPay(F); if (due > F.cash) fundRaise(F, due);
+  return true;
+}
 function mmDay(open, fund, essDay) {
   S.gapEma = (S.gapEma ?? 0) * (29 / 30) + (S.gapToday || 0) / 30; S.gapToday = 0;
-  const mms = S.cit.filter(c => c.mm && !c.dead), avgPay = (S.avgWk || 0) / 7;
-  const mmCap = c => mmMoney(c, essDay) + stocksOf(c);
-  // Their earnings yesterday, the spread test, and quitting.
-  for (const c of mms) {
-    const i = c.id - 1, inv = c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);
-    const divs = c.lastDivDay === S.day - 1 ? c.lastDiv || 0 : 0, pnl = (c.mmFlow || 0) + divs + inv - (c.mmInv ?? inv);
-    c.mmFlow = 0; c.mmInv = inv; c.mmPnl = (c.mmPnl ?? pnl) * (29 / 30) + pnl / 30;
-    if (pnl > 0) { c.incRing[S.day % INC_DAYS] += pnl - divs > 0 ? pnl - divs : 0; c.inc += pnl - divs > 0 ? pnl - divs : 0; }
-    const t = c.mmT || (c.mmT = { k: 0, days: 0, w: [0, 0] });
-    t.w[t.k] += pnl;
-    if (++t.days >= MM_WIN) { t.days = 0; if (++t.k === 2) { if (t.w[0] !== t.w[1]) c.mmH = Math.max(MM_STEP, (c.mmH ?? MM_H0) + Math.sign(t.w[0] - t.w[1]) * MM_STEP); t.k = 0; t.w = [0, 0]; } }
-    const sav = (S.firms[c.bk]?.sav || 0) / 100 / 365;
-    if (S.day - c.mmSince >= MM_TRY && c.mmPnl < avgPay + mmCap(c) * sav) { c.mm = false; cancelOrders(i, null); S.mmQuit = (S.mmQuit || 0) + 1; }
+  const avgPay = (S.avgWk || 0) / 7;
+  for (const F of fundRows()) fundDay(F, avgPay);
+  let funds = fundRows();
+  const avgR = (() => { let a = 0, w = 0; for (const F of funds) { const x = Math.max(0, fundAssets(F)); a += x * (F.rR || 0); w += x; } return w > 0 ? a / w : 0; })();   // the funds' average record, by size
+  // Clients: money asked back for want of cash, then whoever looks today; then what was asked back is paid as far as it can be.
+  for (const p of S.live) {
+    if (isMinor(p)) continue;
+    const st = stakesOf(p).filter(s => !(p.mm && s.m === p.mmF));
+    if (st.length) {
+      const need = owes(p) > 0 ? owes(p) : Math.max(0, 30 * essDay + housingCost(p) - p.cash - p.dep);
+      if (need > 0) { askBack(p, need * 1.5); continue; }
+    }
+    if (p.mm && p.mmF != null && stakesOf(p).length && p.cash + p.dep < 30 * essDay + housingCost(p)) { askBack(p, 30 * essDay + housingCost(p) - p.cash - p.dep); continue; }   // a market maker lives on what its own stake pays out
+    if ((!funds.length && !st.length) || mmDraw(p, 1) >= lookChance(p)) continue;
+    const rf = (S.firms[p.bk]?.sav || 0) / 100, ra = riskAversion(p), spare = Math.max(0, investable(p, essDay)), room = spare + st.reduce((a, s) => a + s.u * navOf(S.cit[s.m]), 0);
+    let best = null;
+    for (const F of funds) {
+      if (p.mmF === F.id - 1) continue;
+      const o = fundOutlook(p, F, fund, rf, avgR); if (!o || !(o.E > 0)) continue;
+      const sc = o.E * o.E / o.V; if (!best || sc > best.sc) best = { F, sc, want: Math.max(0, Math.min(1, o.E / (ra * o.V))) * room };
+    }
+    for (const s of st) if (!best || s.m !== best.F.id - 1) s.out = Infinity;   // money in any other fund comes out
+    if (!best) continue;
+    const s = stakeIn(p, best.F), cur = s ? s.u * navOf(best.F) : 0;
+    if (best.want - cur >= MIN_ORDER && spare >= MIN_ORDER) { if (s) s.out = 0; fundIn(p, best.F, Math.floor(Math.min(best.want - cur, spare))); }
+    else if (s && cur - best.want >= MIN_ORDER) s.out = best.want <= 0 ? Infinity : cur - best.want;
+    else if (s) s.out = 0;
   }
-  // Joining: someone in the workforce who expects more from it than their job pays plus their money's savings interest.
-  const capAll = mms.filter(c => c.mm).reduce((a, c) => a + mmCap(c), 0);
-  for (const c of S.live) {
-    if (c.mm || !inWorkforce(c) || owes(c) > 0 || S.rng() >= lookChance(c)) continue;
-    const cap = mmCap(c); if (!(cap > 0)) continue;
-    const expect = S.gapEma * cap / (cap + capAll), pay = c.job >= 0 ? (S.firms[c.job].weeklyWage || 0) / 7 : 0, sav = (S.firms[c.bk]?.sav || 0) / 100 / 365;
-    if (expect > pay + cap * sav && expect > avgPay * 0.5) {
-      if (c.job >= 0) { settleJob(c); c.job = -1; }
-      Object.assign(c, { mm: true, mmSince: S.day, mmH: c.mmH ?? MM_H0, mmFlow: 0, mmInv: c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0), mmPnl: expect, mmT: null });
-      S.mmJoined = (S.mmJoined || 0) + 1; break;   // one a day: the next one sees this one's share
+  countAsked();
+  for (const p of S.cit) if (stakesOf(p).some(s => s.out > 0)) payAsked(p);
+  countAsked();
+  // Loans, on the days each market maker looks.
+  funds = fundRows();
+  const fs = quotable(open, fund);
+  for (const F of funds) if (mmDraw(mgrOf(F), 2) < lookChance(mgrOf(F))) fundBorrow(F, fund, fs);
+  // Joining: one a day (the next one sees this one's share).
+  {
+    let feeY = 0, books = 0; for (const F of funds) { feeY += clientMoney(F) * feeNow(mgrOf(F)); books += F.cash + stocksOf(F); }
+    for (const c of S.live) {
+      if (c.mm || !inWorkforce(c) || owes(c) > 0 || mmDraw(c, 3) >= lookChance(c)) continue;
+      const cap = Math.max(0, investable(c, essDay)); if (cap < MIN_ORDER) continue;   // (a fund needs a book to start trading)
+      const expect = feeY / 365 / (funds.length + 1) + S.gapEma * cap / Math.max(1, cap + books);
+      const pay = c.job >= 0 ? (S.firms[c.job].weeklyWage || 0) / 7 : avgPay * askShare(c);
+      if (expect > pay) {
+        if (c.job >= 0) { settleJob(c); c.job = -1; }
+        const F = makeFund(c); fundIn(c, F, cap);
+        S.mmJoined = (S.mmJoined || 0) + 1; funds.push(F); break;
+      }
     }
   }
   // Quotes.
-  const quoted = open.filter(f => !f.ipo && fund[f.id] > 1);
-  for (const c of S.cit) {
-    if (!c.mm || c.dead) continue;
-    const i = c.id - 1, t = c.mmT || { k: 0 }, h = Math.max(MM_STEP / 2, (c.mmH ?? MM_H0) + (t.k === 0 ? MM_STEP : -MM_STEP));
+  for (const F of funds) {
+    const i = F.id - 1, m = mgrOf(F), h = sprNow(m), r = fundRf(F), E = fundEq(F, fund);
     cancelOrders(i, null);
-    const per = mmMoney(c, essDay) / Math.max(1, quoted.length);
-    for (const f of quoted) {
-      const v = fund[f.id], hd = holdOf(c, f), held = hd ? hd.shares : 0;
-      const bid = Math.max(1, Math.round(v * (1 - h))), ask = Math.max(bid + 1, Math.round(v * (1 + h)));
-      const bq = Math.floor(Math.max(0, per - held * v) / bid);
-      if (bq > 0) placeOrder(f, "b", { ci: i, lim: bid, qty: bq });
-      if (held > 0 && holdOf(c, f)) placeOrder(f, "a", { ci: i, k: "mm", lim: ask, qty: holdOf(c, f).shares });
+    if (!(E > 0)) continue;
+    const P = fundPlan(F, fund, r, f => f.sp, fs), bids = [];
+    for (const f of fs) {
+      const hd = holdOf(F, f), held = hd ? hd.shares : 0;
+      const rp = fundResPx(F, f, fund, P.k, E, held), bid = Math.max(1, Math.round(rp * (1 - h))), ask = Math.max(bid + 1, Math.round(rp * (1 + h)));
+      const bq = Math.floor((fundWant(F, f, fund, P.k, E, bid) - held * bid) / bid), aq = Math.min(held, held - Math.ceil(fundWant(F, f, fund, P.k, E, ask) / ask));
+      if (aq > 0 && !f.ipo) placeOrder(f, "a", { ci: i, k: "fund", lim: ask, qty: aq });
+      if (bq > 0) bids.push({ f, bid, bq, er: (divYear(f) + valueOf(m, f, fund) - bid) / bid });
+    }
+    let budget = F.cash - outAsked(F) - nextLoanPay(F);
+    for (const b of bids.sort((x, y) => y.er - x.er || x.f.id - y.f.id)) {
+      const q = Math.min(b.bq, Math.floor(budget / b.bid)); if (q <= 0) continue;
+      placeOrder(b.f, "b", { ci: i, lim: b.bid, qty: q }); budget -= q * b.bid;
     }
   }
 }
@@ -4563,14 +4936,11 @@ function stockDay(essDay) {
   S.tradesDay = 0; S.volDay = 0;
   // Mood: a slow random walk shared by everyone (booms and busts), pulled back toward 0.
   S.mood = MOOD_KEEP * S.mood + MOOD_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
-  // The book: a closed business's goes; the dead's orders go (the retirement funds' holder counts as dead but trades); each
-  // person's money in open bids, for trimming.
-  const bidMoney = new Map();
+  // The book: a closed business's goes; the dead's orders go (the retirement pool and the funds count as dead but trade).
   for (const id of Object.keys(S.book || {})) {
     if (S.firms[id].closed) { delete S.book[id]; continue; }
-    const B = S.book[id], live = o => o.ci < 0 || o.ci === S.trust || !S.cit[o.ci].dead;
+    const B = S.book[id], live = o => o.ci < 0 || o.ci === S.trust || S.cit[o.ci].fund || !S.cit[o.ci].dead;
     B.b = B.b.filter(live); B.a = B.a.filter(live);
-    for (const o of B.b) bidMoney.set(o.ci, (bidMoney.get(o.ci) || 0) + o.lim * o.qty);
   }
   const sh0 = new Map(open.map(f => [f.id, f.shares]));
   for (const f of open) {
@@ -4597,15 +4967,17 @@ function stockDay(essDay) {
     const a = openingAsk(f, fund, essDay); if (a) placeOrder(f, "a", a);
   }
   mmDay(open, fund, essDay);
+  // People hold shares of their own only as founders (and their heirs) or bank owners (Nathan, 2026-12-07: everyone else
+  // invests through a market maker's fund, see mmDay). They buy none; they sell to whoever bids (the funds, the retirement
+  // pool): when short of cash after asking their funds, and on their look days what they hold beyond what they want.
   for (const i of shuffledOrder(S.cit.length, rng)) {
     const c = S.cit[i];
-    if (c.dead || isMinor(c) || c.mm) continue;   // (market makers trade by their own rules: mmDay)
+    if (c.dead || isMinor(c) || !c.hold.length) continue;
     const spare = investable(c, essDay), stocks = stocksOf(c);
-    let selling = false;
-    // Sellers. Short of cash (or in debt): sell enough into waiting bids to cover it.
+    // Short of cash (or in debt): sell enough into waiting bids to cover it.
     const need = owes(c) > 0 ? owes(c) : Math.max(0, 30 * essDay + housingCost(c) - c.cash - c.dep);
-    if (need > 0 && c.hold.length) {
-      // Short of cash: no bids; they sell today into the waiting buy orders, best price first, as low as it takes, until
+    if (need > 0) {
+      // Short of cash: they sell today into the waiting buy orders, best price first, as low as it takes, until
       // they've raised what they need (Nathan, 2026-12-06: cut the price all the way until it sells, within the same day;
       // waiting orders only). What doesn't sell they try again tomorrow.
       cancelOrders(i, null);
@@ -4613,9 +4985,9 @@ function stockDay(essDay) {
       for (const h of c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares)) {
         if (left <= 0) break;
         const f = S.firms[h.f]; if (f.closed) continue;
-        const cash0 = c.cash; sellIntoBids(c, f, left, "need"); left -= c.cash - cash0; selling = true;
+        const cash0 = c.cash; sellIntoBids(c, f, left, "need"); left -= c.cash - cash0;
       }
-    } else if (c.hold.length && rng() < lookChance(c)) {
+    } else if (rng() < lookChance(c)) {
       cancelOrders(i, null, "a");   // looking at the market: their offers re-decided
       // Selling what they hold beyond what they want (wantStock; all of them together at most the money they can put at
       // risk): a holding they think overpriced ("profit"), at no less than what they think it is worth; one that is just
@@ -4623,37 +4995,12 @@ function stockDay(essDay) {
       const room = Math.max(0, spare + stocks), ws = c.hold.map(h => { const f = S.firms[h.f], v = valueOf(c, f, fund); return [h, f, v, wantStock(c, f, v, room)]; });
       const tot = ws.reduce((a, x) => a + x[3], 0), sc = tot > room ? room / tot : 1;
       for (const [h, f, v, w] of ws) {
-        if (f.ipo) continue;   // its founder is offering it at the opening ask
+        if (f.ipo || f.closed) continue;   // its founder is offering it at the opening ask
         const qty = Math.min(h.shares, Math.floor((h.shares * f.sp - w * sc) / Math.max(1, f.sp)));
         if (qty <= 0) continue;
         const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : bestAsk(c, f, v, keepPrice(c, f, v, room, h.shares, sc));   // (no floor under what they think it's worth: Nathan, 2026-12-06)
-        placeOrder(f, "a", { ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
+        placeOrder(f, "a", { ci: i, k, lim: Math.max(1, Math.round(lim)), qty });
       }
-    }
-    // Buyers: anyone with spare savings, on the days they check (lookChance), looks at lookCount businesses and bids on every
-    // one they think is worth more than its price, up to what they want to hold in it (wantStock less what they hold), most
-    // wanted first, until their spare savings run out (Nathan, 2026-12-06).
-    // They bid what they think it's worth.
-    if (selling) { cancelOrders(i, null, "b"); continue; }
-    if (spare < MIN_ORDER || rng() >= lookChance(c)) {   // not looking today: their bids wait, trimmed to their spare savings
-      if ((bidMoney.get(i) || 0) > Math.max(0, spare)) trimBids(i, Math.max(0, spare));
-      continue;
-    }
-    cancelOrders(i, null, "b");   // looking: their bids re-decided
-    const nLook = lookCount(c, open.length), seen = nLook >= open.length ? open : [...new Set(Array.from({ length: nLook }, () => open[Math.floor(rng() * open.length)]))];
-    const wants = [];
-    for (const f of seen) {
-      // Worth buying if they value it above what it would cost: the best resting offer, if under the last sale's price.
-      const v = valueOf(c, f, fund), px = Math.min(f.sp, bestQuotes(f).ask ?? Infinity);
-      if (v <= px) continue;
-      const h = holdOf(c, f), a = wantStock(c, f, v, spare + stocks, px) - (h ? h.shares * f.sp : 0);
-      if (a >= MIN_ORDER) wants.push([f, v, a]);
-    }
-    let left = spare;
-    for (const [f, v, a] of wants.sort((x, y) => y[2] - x[2] || x[0].id - y[0].id)) {
-      const amt = Math.min(a, left); if (amt < MIN_ORDER) break;
-      const lim = Math.round(v), qty = Math.floor(amt / lim);
-      if (qty > 0) { placeOrder(f, "b", { ci: i, lim, qty }); left -= qty * lim; }
     }
   }
   trustTrade(open, fund);
@@ -4675,7 +5022,7 @@ function stockDay(essDay) {
     if (f.spPrev > 0) { const g = ((f.dps || 0) + (f.closeDepPS || 0)) / f.spPrev; num += f.shPrev * f.spPrev * g; den += f.shPrev * f.spPrev; f.tr = (f.tr || 100) * g; }
   }
   for (const f of S.firms) f.dps = 0;
-  if (den > 0) S.idx *= num / den;
+  if (den > 0) { S.idx *= num / den; const x = Math.log(num / den); S.idxV = (S.idxV ?? RV0) + (x * x - (S.idxV ?? RV0)) / RV_DAYS; }   // the market's common swings (fundPlan)
   for (const f of open) {
     if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
     else if (!f.ipo) f.tr = 100;
@@ -4745,6 +5092,7 @@ function foundBusiness(c, g, t) {
   const cheapest = Math.min(...openFirms(g).map(f => f.price)), v = g === BANK ? null : entryView(g);   // its most-profit price, at most a cent under the cheapest
   const fi = addFirm(newFirm(g, `${c.name}'s ${g === BANK ? "Bank" : IND[g].ind}`, v ? v.entP(cheapest) : cheapest, c.id, S.day));
   const f = S.firms[fi]; if (v) { f.planL = v.LE; f.planQ = v.qE; }                        // the crew it plans (the next founders count it as taken: entryViewNow's Lmax)
+  f.shares = Math.max(1, Math.round(t.cost / SHARE_PX0));              // shares worth about SHARE_PX0 each
   f.owners = [{ ci: c.id - 1, shares: f.shares }]; c.hold.push({ f: fi, shares: f.shares });
   if (!payOut(c, t.own)) throw new Error("founder short");
   if (g === BANK) {
@@ -4959,7 +5307,8 @@ function spendPlan(p, essDay) {
   const age = ageOf(p), r = savRate(p), T = lifeLeft(age);
   const fixed = (planHousing(p) + bizPayOf(p)) / 30;                  // a day's housing (the homeless: the rent they'll need) and loan payments
   const liq = cashAvail(p) - (p.repFund || 0), goal = p.goal && S.day < p.goal.until ? p.goal.amt : 0;   // (money saved for a startup also backs the rainy-day fund)
-  const B = rainyFund(p, essDay), M = Math.max(0, liq - goal) + stocksOf(p) + raValue(p), W = Math.max(0, liq - goal - B) + stocksOf(p) + raValue(p);
+  const fnd = stakeOf(p);                                              // their money in funds
+  const B = rainyFund(p, essDay), M = Math.max(0, liq - goal) + stocksOf(p) + raValue(p) + fnd, W = Math.max(0, liq - goal - B) + stocksOf(p) + raValue(p) + fnd;
   if (p.retired || !inWorkforce(p)) {
     const pv = W + (p.inc / INC_DAYS - fixed) * 365 * ann(T, r);   // (income short of housing counts against their money)
     return Math.max(0, Math.floor(pv / ann(T, r) / 365));
@@ -5049,7 +5398,7 @@ function retPlanAge(c) {
 }
 function retireDue(c) {
   const age = ageOf(c), r = savRate(c), T = lifeLeft(age), A = ann(T, r);
-  const W = Math.max(0, cashAvail(c) - (c.repFund || 0)) + stocksOf(c) + raValue(c), d = Math.max(0, PEN_AGE - age);
+  const W = Math.max(0, cashAvail(c) - (c.repFund || 0)) + stocksOf(c) + raValue(c) + stakeOf(c), d = Math.max(0, PEN_AGE - age);
   return W + penYear(c) * ann(T - d, r) * Math.pow(1 + r, -d) >= retireNeed(c) * A;
 }
 // Who takes in a child whose guardian died: an adult brother or sister (one already in the same home first, then the
@@ -5094,6 +5443,8 @@ function die(d, essDay) {
   d.home = -1;
   for (const x of grown) if (x !== newHead) x.with = newHead ? newHead.id - 1 : d.with;
   for (const m of members) if (isMinor(m)) { const g = guardianFor(m, d); m.with = g ? g.id - 1 : -1; }
+  // A market maker's fund closes (its clients move to another fund; see closeFund).
+  if (d.mm && d.mmF != null) closeFund(S.cit[d.mmF]);
   // Debts, from the estate.
   for (const l of S.bl) if (!l.closed && l.ci === di) {
     const x = Math.min(l.bal, d.cash + Math.min(d.dep, S.firms[d.bk].res));
@@ -5101,7 +5452,8 @@ function die(d, essDay) {
     if (l.bal > 0) bizDefault(l); else endBizLoan(l);
   }
   if (owes(d) > 0) collect(d, d.cash + Math.min(d.dep, S.firms[d.bk].res));
-  if (owes(d) > 0 && d.hold.length) { const fund = stockFund(); for (const st of d.hold.slice()) { if (owes(d) <= 0) break; const got = forceSell(d, S.firms[st.f], essDay, fund); if (got > 0) collect(d, got); } }
+  if (owes(d) > 0 && stakesOf(d).length) collect(d, cashFromStakes(d, owes(d)));   // their stakes in funds, as far as the funds can pay today
+  if (owes(d) > 0 && d.hold.length) { for (const st of d.hold.slice()) { if (owes(d) <= 0) break; const got = forceSell(d, S.firms[st.f]); if (got > 0) collect(d, got); } }
   if (d.debt > 0) { const prin = d.debt - d.debtInt, biz = Math.min(d.debtBiz, prin); if (biz > 0) { S.bb.wo += Math.min(1, biz / Math.max(1, d.bizDefAmt)); S.bizWritten += biz; } bankLoss(S.firms[d.debtBk], prin, biz); S.estateLoss += prin; }
   wipeRentDebt(d); d.debt = 0; d.debtInt = 0; d.debtBiz = 0; d.bizDefAmt = 0;
   // Heirs; a child's share goes to whoever looks after them.
@@ -5119,6 +5471,8 @@ function die(d, essDay) {
     split(d.dep).forEach((x, j) => moveDep(d, to[j], x));   // savings go to each heir's own bank (through the banks if it's another)
     if (d.ra > 0) { for (const r of to) r.ra += d.ra / n; d.ra = 0; }   // retirement account: into each heir's own (locked until they retire)
     for (const st of d.hold.slice()) { const f = S.firms[st.f]; split(st.shares).forEach((q, j) => moveShares(f, di, to[j].id - 1, q)); }
+    for (const s of stakesOf(d).slice()) { const F = S.cit[s.m]; F.U -= s.u; for (const r of to) addUnits(r, F, s.u / n); }   // stakes in funds: split evenly
+    d.fu = [];
     for (const t of S.cit) for (const e of t.rentTo.slice()) if (e.ci === di) {   // rent owed to them
       t.rentTo = t.rentTo.filter(x => x !== e); d.rentClaim -= e.amt;
       split(e.amt).forEach((q, j) => { if (!q) return; const r = to[j], x = t.rentTo.find(y => y.ci === r.id - 1); if (x) x.amt += q; else t.rentTo.push({ ci: r.id - 1, amt: q }); r.rentClaim += q; });
@@ -6136,8 +6490,13 @@ function homeValue(c) { return homesOf(c).reduce((a, h) => a + houseValue(h), 0)
 const realEstate = c => homeValue(c) + propsOfC(c);                    // plus business property they own
 // Money they hold or are owed (cash, savings, shares at book value, unpaid rent owed to them) minus what they owe
 // (mortgages, business loans, leftover debt, unpaid rent to a past landlord). Rent claims cancel out across citizens.
-function finWorth(c) { return c.trust ? penUnits() * navBook() : c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - bizLoanOf(c) - c.debt - c.rentDebt + c.ra * navBook(); }
-function netWorth(c) { return c.trust ? penUnits() * navMkt() : finWorth(c) - shareBook(c) + shareValue(c) + realEstate(c) + c.ra * (navMkt() - navBook()); }   // shares and retirement accounts at market price
+// A fund's record: its book less what its unit holders own (nothing while it has any); theirs: their units at book value.
+function finWorth(c) {
+  if (c.trust) return penUnits() * navBook();
+  if (c.fund) return c.cash + shareBook(c) - bizLoanOf(c) - c.U * navBookOf(c);
+  return c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - bizLoanOf(c) - c.debt - c.rentDebt + c.ra * navBook() + stakeBook(c);
+}
+function netWorth(c) { return c.trust ? penUnits() * navMkt() : c.fund ? 0 : finWorth(c) - shareBook(c) + shareValue(c) + realEstate(c) + c.ra * (navMkt() - navBook()) + stakeOf(c) - stakeBook(c); }   // shares, funds and retirement accounts at market price
 // The pool's row (S.cit[S.trust]) stands for the employer pension funds: their units, so the totals still add up.
 const stakePct = (f, n) => { const p = n / f.shares * 100; return p >= 10 ? Math.round(p) : +p.toFixed(1); };
 function ownsText(c) { return c.hold.length ? c.hold.slice().sort((a, b) => b.shares / S.firms[b.f].shares - a.shares / S.firms[a.f].shares).map(h => `${S.firms[h.f].name} ${stakePct(S.firms[h.f], h.shares)}%`).join(", ") : null; }
@@ -6237,6 +6596,10 @@ function recordHistory() {
     h.m1.push(m1 / 100); h.m2.push(m2 / 100); }
   if (!h.mmN) h.mmN = Array(h.rsAvg.length).fill(null);
   h.mmN.push(S.cit.filter(c => c.mm && !c.dead).length);   // market makers at work
+  // Money in market makers' funds (dollars, unit holders' money at market prices) and what the funds owe banks.
+  { let a = 0, l = 0; for (const F of fundRows()) { a += fundAssets(F); l += bizLoanOf(F); }
+    for (const k of ["mmFund", "mmBor"]) if (!h[k]) h[k] = Array(h.rsAvg.length).fill(null);
+    h.mmFund.push(a / 100); h.mmBor.push(l / 100); }
   if (!h.homesN) h.homesN = Array(h.rsAvg.length).fill(null);
   h.homesN.push(liveHouses().length);   // homes standing (each apartment counts as one)
   h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());

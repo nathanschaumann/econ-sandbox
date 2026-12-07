@@ -3141,3 +3141,14 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
   (`h.rentUpDay`, for a lease) or who are behind on rent. The day's draw is a hash of person and day (no rng draws).
 - quick.sh (4 towns × 5 years) after: no collapses, money adds up, mortgages 9.6%, homeless 0.32, owners 79.8%, 118 s
   (308 s before the same day's bank-offer speedup and this).
+
+## 2026-12-07 — Market makers run funds; no stock picking
+- Nathan: people invest only through market makers, who compete on fees and returns; founders and bank owners keep their
+  own shares and sell to the funds; the town starts with two market makers; shares split to about $10.
+- Each market maker runs a pooled fund (units at the fund's value per unit, a learned yearly fee, holdings by expected
+  return for risk, borrowing from banks like a business). Clients pick funds by return for risk at their own pace.
+  Citizens no longer buy shares; estates pass fund units; closing funds merge into the largest other fund.
+- 2-year traces: seed 1 index 30/40/34/27 at days 125/250/375/500 (main: 69/47/60/64), 4-18 market makers, $3-4M in
+  funds, $0.3-1.2M borrowed, fees ~1.2%, share trade days 65-84%, price/value 0.4-0.5; money adds up every day.
+  Prices sit well under values because people start holding far more shares than they want. More startups (~50 firms vs
+  ~30). Runs 2x+ slower than main: quick.sh (5 years) timed out on all 4 seeds at its 10-minute limit.
