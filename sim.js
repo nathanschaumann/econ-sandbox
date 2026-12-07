@@ -271,6 +271,16 @@ function startFunds() {
     for (const h of c.hold.slice()) { const f = S.firms[h.f]; if (f.g === BANK) continue; x += f.sp * h.shares; moveShares(f, c.id - 1, F.id - 1, h.shares); }
     addUnits(c, F, x / nav);
   }
+  // Funds start with cash too (Nathan, 2026-12-07: "the funds should start with a mix of cash and shares"): each adult also
+  // puts their savings free to invest (investable: beyond their rainy-day fund and a down payment) into their fund, or the
+  // smallest fund if they have none.
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
+  for (const c of S.cit) {
+    if (c.dead || isMinor(c) || c.mm) continue;
+    const x = investable(c, essDay); if (!(x > 0)) continue;
+    const s = stakesOf(c)[0], F = s ? S.cit[s.m] : funds.slice().sort((a, b) => fundAssets(a) - fundAssets(b) || a.id - b.id)[0];
+    fundIn(c, F, x);
+  }
   for (const F of funds) F.nav = navOf(F);
 }
 // A bank's sales, for its hourly rate: a day's interest on its loans (mortgages, business and company loans) less a day's

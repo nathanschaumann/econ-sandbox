@@ -36,8 +36,9 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   keep their stakes"). The `MM_START` (2) working-age adults with the most savings leave their jobs to run funds
   (`startMMs`). After the first payroll is paid in, every business splits its shares to about `SHARE_PX0` ($10) each, and
   every stake in a business other than a bank goes into a fund for units worth the same at the opening price (a market
-  maker's own into their fund, everyone else's, biggest first, into the smaller fund; `startFunds`). Bank owners keep
-  their bank shares.
+  maker's own into their fund, everyone else's, biggest first, into the smaller fund; `startFunds`). Funds also start
+  with cash: each adult puts their savings free to invest (`investable`) into their fund (Nathan, 2026-12-07: "a mix of
+  cash and shares"). Bank owners keep their bank shares.
 - **Starting prices** (Nathan approved, 2026 US): groceries $12/day, power & water $5, doctor visit $170, clothing $40,
   rides $10, meals out $15, household goods $25, classes $100, shows $15; homes $90,000, rent $600/month; $10,000 an
   adult; payday 14 days. `IND` holds each trade's weights, output, spoilage, skill ceiling and startup weeks.
