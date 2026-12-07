@@ -5,7 +5,7 @@
 const IND = [
   { id: "farm",    ind: "Farming",       good: "Groceries",       kind: "Essential",  w: 3,   rate: 69, price: 12,   per: 5.5 , spoil: 0.15, top: 2.2, master: 2, capWk: 16, rd: 1, aB: 0.1, aM: 0.2 },
   { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40, rd: 0.75, aB: 0.15, aM: 0.15 },
-  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.002 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0, aM: 0.06 },   // aB 0 (seventh round): builders and repairers work on their customers' lots, not in a building of their own
+  { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.002 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0, aM: 0.06 },   // aB 0: builders and repairers work on their customers' lots, not in a building of their own
   { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30, rd: 0.3, aB: 0.08, aM: 0.12 },
   { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8, rd: 0.8, aB: 0.08, aM: 0.17 },
   { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7, aB: 0.05, aM: 0.25 },
@@ -47,7 +47,7 @@ const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20,
 //   of its sales at the entry price. It picks the larger. P (the threat of entry, from real barriers): 0 if startups are
 //   off or there's no builder or manufacturer to fit out premises; 1 if someone among the would-be founders could pay for
 //   it today (own money, plus a bank loan if a bank would lend); otherwise how often someone could on the days the town
-//   looked (S.cf). No limit on how many businesses an industry has, or how many open a day (2026-12-04).
+//   looked (S.cf). No limit on how many businesses an industry has, or how many open a day.
 // - Sold nothing all week (nobody even asked): it learns nothing about its customers, and cuts a step (not below its
 //   marginal cost).
 const PX_TEST = 0.03, PX_KEEP = 0.85, PX_PRIOR = 0.003, PX_E0 = -3, PX_ELASTIC = 1.05, PX_WEEKS = 4, PX_OUT = 2, PX_LIMIT = 0.99, ENTRY_POOL = 20, PX_EXCESS = 2, PX_SLACK = 0.1,
@@ -60,8 +60,7 @@ const HOP_PTS = [[0, 0], [0.05, 0.01], [0.25, 0.25], [0.5, 0.75], [0.6, 1]], HOP
 // Loyalty: each worker's own pay bonus a new job must beat, 0-LOY_MAX of pay, plus LOY_YEAR a year in the same job
 // (back to their own base on switching).
 const LOY_MAX = 0.10, LOY_YEAR = 0.01;
-// Undercutting (Nathan 2026-12-02, plan item 9: each side weighs it; replaces the 7-day wait, 5% opening discount, 1%-a-week
-// steps, the business's 5% gain, the 30-day protection and the one-year end of the discount). See undercutDay.
+// Undercutting (Nathan, 2026-12-02): each side weighs it. See undercutDay.
 // Grid of shares of a rate a person out of work considers asking (1 = the full rate).
 const UC_GRID = 0.01;
 // Hourly pay (see "5. Payday" and "Hourly rates" in tick). Each business posts one hourly rate, f.hr, in cents for a 1.0×
@@ -86,7 +85,6 @@ const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30
 // Sizes and qualities: BED_UNITS × QUAL_UNITS is the builder output a home takes (a standard 2-bedroom = 1). On day 0 a
 // standard home's building is priced at BLD_SHARE0 of its price (each builder's starting quote; then builders price for
 // profit, see "Construction prices").
-// IND[B].per was 0.001: a builder makes 1/0.55 as many building units a day, each worth 0.55 as much.
 // Comparables: each arm's-length sale moves the price level COMP_GAIN of the way to what it says (and the spread, S.mkt.sig);
 // the size, location and condition adjustments are fitted on the last COMP_DAYS of sales (weighted e^(−age/COMP_TAU)),
 // with COMP_RIDGE sales' worth of pull toward COMP0, the usual adjustments (a thin market can't swing them; years of sales
@@ -124,7 +122,7 @@ const BL_TERMS = [12, 24, 36, 60, 84, 120, 180, 240, 300, 360], BL_MARGIN = 1.5,
 // best a year. Once a year each business estimates what its research has earned (each breakthrough's gain × RD_HORIZON years
 // of output) per unit of effort, over a memory of ~RD_MEM years, shrunk toward its industry's record (as if RD_SHRINK_F more
 // years of full effort), which is shrunk toward a guess of RD_PRIOR (RD_SHRINK_I years), and moves its share to
-// the one that earns the most net of the output it gives up (no 30% ceiling or 2-point yearly step since 2026-12-04).
+// the one that earns the most net of the output it gives up.
 const RS_MAX = 0.3, RS_START = 0.05, RD_P = 0.5, RD_GAIN_LO = 0.05, RD_GAIN_HI = 0.15, RD_DIFFUSE = 0.1, RD_HORIZON = 10,
   RD_MEM = 10, RD_SHRINK_F = 3, RD_SHRINK_I = 5, RD_PRIOR = 0.3;
 // Ages, births and deaths (see lifeDay). Citizens are born, grow up in their parent's home, work from 18, choose when to
@@ -134,7 +132,7 @@ const RS_MAX = 0.3, RS_START = 0.05, RD_P = 0.5, RD_GAIN_LO = 0.05, RD_GAIN_HI =
 // (classes in full), bought by whoever they live with. N_CIT is the starting population.
 const ADULT = 18, RETIRE0 = 65, FERT_LO = 20, FERT_HI = 40, REPLACE = 2.1, CHILD_NEED = 0.5, TALENT_RHO = 0.5,
   MORT_M = 0.0005, MORT_A = 3.8e-5, MORT_B = 0.09, HOME_SHARE = 0.35, GROWTH0 = 0.0058;
-// Sickness by age (Nathan 2026-12-03: "a 95-year-old ... should get sick a lot more than a 15-year-old"). SICK_AGE: sick
+// Sickness by age (Nathan, 2026-12-03). SICK_AGE: sick
 // doctor visits a person makes a year at 1× ("Sickness"), at each age group's middle, straight lines between, flat past
 // the ends. Source: NAMCS 2019 National Summary Tables (Santo & Kang, CDC/NCHS) Table 3 visits per 100 people × Table 10
 // share NOT for preventive care (checkups are modelled separately, ~1 a year); 75+ split into 75-84 and 85+ by HCUP
@@ -147,7 +145,7 @@ function sickVisits(age) {
   const [a0, v0] = T[i - 1], [a1, v1] = T[i]; return v0 + (v1 - v0) * (age - a0) / (a1 - a0);
 }
 const sickChance = (age, mult) => mult * sickVisits(age) / 365 / (SICK_WANT / RELIEF);   // daily chance of falling sick
-// Retirement (Nathan 2026-12-02, plan item 13: no forced age). Output falls with age: OUT_DROP of a worker's output a year
+// Retirement (Nathan, 2026-12-02: no forced age). Output falls with age: OUT_DROP of a worker's output a year
 // past OUT_AGE (at least OUT_MIN of it; studies of older workers find small, steady declines), and their pay with it.
 // Each working adult plans their own retirement age (retPlanAge) and saves for it (spendPlan); once a year on their
 // birthday they re-plan, and at the planned age retire if they can afford to (retireDue). PEN_AGE: employer pensions are
@@ -187,7 +185,7 @@ const params = {};
 const savedParams = lsGet("econ.params") || {};
 for (const d of PARAM_DEFS) params[d.id] = d.stops.includes(savedParams[d.id]) ? savedParams[d.id] : d.def;
 if (!lsGet("econ.migr3")) { Object.assign(params, { payday: 14, owners: 10, startCash: 10000 }); lsSet("econ.params", params); lsSet("econ.migr3", 1); }   // one-time: realistic 2026 US defaults
-if (!lsGet("econ.migr4")) { params.sick = 1; lsSet("econ.params", params); lsSet("econ.migr4", 1); }   // one-time: sickness became a multiple of US rates by age (old value was a flat %/day)
+if (!lsGet("econ.migr4")) { params.sick = 1; lsSet("econ.params", params); lsSet("econ.migr4", 1); }   // one-time: sickness became a multiple of US rates by age
 
 function mulberry32(a) {
   return function () {
@@ -227,10 +225,8 @@ function newSim(seed) {
   startTills();
   recordHistory();
 }
-// (Thirteenth round) Day 0: each business's owners put in its first payroll as working capital, by their shares, as far
-// as their money goes (money only moves). Every day-0 business started with an empty till and met its first payday on
-// 13 days of sales less what it spent on machines: seed 2's manufacturer and school paid 78% and 48% and let 8 of their
-// 13 workers go on day 14 (27% of the town out of work on its first payday).
+// Day 0: each business's owners put in its first payroll as working capital, by their shares, as far
+// as their money goes (money only moves), so no business meets its first payday with an empty till.
 function startTills() {
   const crew = S.firms.map(() => 0); for (const c of S.cit) if (c.job >= 0) crew[c.job]++;
   for (const f of S.firms) {
@@ -255,11 +251,8 @@ function initRates() {
     if (f.closed) continue;
     const units = crew[f.id].reduce((a, c) => a + prodRel(c, f.g), 0), rev = f.g === BANK ? bankNet(f) : f.revEma;
     if (units > 0 && rev > 0) f.hr = (1 - OWNER_SHARE) * rev * 7 / (units * HOURS_WEEK);
-    // (Seventeenth round) A seller then pays the rate at which the crew it has is the crew it would choose at its price: its
+    // A seller then pays the rate at which the crew it has is the crew it would choose at its price: its
     // marginal cost at the price ÷ its markup on the elasticity it starts out assuming (PX_E0, as its first review would).
-    // Paying workers 70% of sales put every day-0 business's marginal cost at or above its price (seed 1: transit $15.30 on
-    // $10, manufacturing $30.80 on $25, utilities $5.79 on $5): each then raised its price for months (part of the
-    // first-year surge) and its first reviews found no unit of capacity worth its cost (days 14-21: 59% out of work).
     if (units > 0 && rev > 0 && f.g !== BANK) { const mc = margCost(f), el = -PX_E0; if (mc > 0 && isFinite(mc)) f.hr *= f.price * 100 * (el - 1) / el / mc; }
   }
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
@@ -387,65 +380,57 @@ function settleJob(c) {
 }
 // Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
 function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
-// A business's hourly rate (Nathan 2026-12-02, plan item 10; replaces 5% weekly steps on 4+ short days or 3+ turned-away
-// applicants and the 1.2× cap). Pay is a bargain over the value of one more worker: one more 1.0× worker's work is worth
+// A business's hourly rate (Nathan, 2026-12-02). Pay is a bargain over the value of one more worker: one more 1.0× worker's work is worth
 // v an hour to it (outVal, at today's price); the worker it wants could get o elsewhere; the rate splits the difference
 // evenly, (v + o) ÷ 2 (the Nash bargain with equal bargaining power), never above v.
 //  - Short of workers most days of the week, or losing them to better jobs: the worker it wants is employed or courted
 //    elsewhere, so o = the best rate another business hiring in its industry posts (none: the industry's or town's rate).
 //    It raises to the bargain if that is higher; repeated, rates climb toward the value of a worker.
 //  - Turning applicants away, or offered work for less: the worker it wants is out of work, so o = what they would take
-//    while looking on (their asking share of the going rate; twelfth round, was 0). It cuts to that bargain if lower.
+//    while looking on (their asking share of the going rate). It cuts to that bargain if lower.
 //  - Otherwise it holds. Losing money is never a reason to cut.
 function rateChoice(f, st, units, hiringNow, U, E, town) {
   const v = outVal(f, units) * labShare(f);
   if (!(v > 0)) return f.hr > 0 ? f.hr : (avgHr(f.g) || town || 1);
   const rivals = hiringNow.filter(o => o !== f && o.g === f.g), Rb = rivals.length ? Math.max(...rivals.map(o => o.hr)) : (avgHr(f.g, f) || avgHr(null, f) || town || f.hr);
   const short = 2 * f.unf > 7, plenty = !short && (f.tdw > 0 || f.bids > 0);
-  // (Ninth round) Short of hands, it raises toward the worth of one more worker, but its rate is everyone's rate: a raise of
+  // Short of hands, it raises toward the worth of one more worker, but its rate is everyone's rate: a raise of
   // Δ to fill one more place costs it Δ on each of its n workers as well, so the most a raise can take it to is where that
   // hire still pays, x = (worth + n × rate) ÷ (n + 1): a business with one or two workers raises most of the way, one with
-  // 28 hardly at all. (Seed 1, day 694: a farm startup with 28 workers kept raising to fill its crew, its cost a unit went
-  // $194 → $380 while the incumbent cut to $290, and it closed.)
-  // (Twelfth round) And the raise must still sell the hire's output. A business that sells to shoppers prices at a markup on
+  // 28 hardly at all.
+  // And the raise must still sell the hire's output. A business that sells to shoppers prices at a markup on
   // its cost, which is mostly pay, so a raise of r (x ÷ rate) lifts its price by r and its customers buy r^(−e) as much
   // (its learned elasticity e): the raise pays only while the demand at that price still takes its crew's output plus the
   // hire's, r ≤ (output it wants ÷ (output now + a worker's))^(1/e). With no unmet demand for a hire's output, the hire's
   // output only sells at a lower price: it is worth its marginal revenue, price × (1 − 1/e). Demand that reads inelastic
-  // (e ≤ 1): more output brings in less money, so it raises its price instead of its pay. (Seed 1, days 60-210: 40-100
-  // raises a month at +12-16%, each lifting the raiser's price, which lifted the worth of the next hire; pay ×6 and prices
-  // ×11 in seven months with the same money.)
+  // (e ≤ 1): more output brings in less money, so it raises its price instead of its pay.
   if (short || f.quits > 0) {
     const n = st.length; let w = v, rMax = Infinity;
     if (IND[f.g].shop !== false && f.g !== BANK) {
       const el = -(f.px ? f.px.e : PX_E0), y = n > 0 && f.made > 0 ? f.made / n : 0, more = y > 0 && (f.yT || 0) >= f.made + y;
-      // (Twenty-sixth round) Inelastic demand is no reason to hold pay while it makes less than its own plan wants (yT, chosen
+      // Inelastic demand is no reason to hold pay while it makes less than its own plan wants (yT, chosen
       // at its price): the raise only has to sell that output, the same limit as above, which inelastic demand leaves wide.
-      // It held: the buildingsDelivered fixture's farm (demand reading −0.3 to 0) wanted 77 units a day, made 26, posted 16
-      // openings at $5.21 an hour while a worker was worth $6.48 to it, drew nobody for 120 days, lost its crew one by one
-      // and closed before its buildings came.
       if (!(el > 1) && !more) return f.hr;
       if (y > 0) { if (more) rMax = el > 0 ? Math.pow(f.yT / (f.made + y), 1 / el) : Infinity; else w = v * (1 - 1 / el); }
     }
-    // (Twenty-fourth round) A builder raises no further than the rate its crew plan was priced at (f.crewHr, buildPlans): the
+    // A builder raises no further than the rate its crew plan was priced at (f.crewHr, buildPlans): the
     // plan already chose its crew size knowing what each extra hire costs across the whole crew. Without this, its last
-    // planned worker's worth (f.mv), which round 23's plan leaves well above the crew's pay, drew raises to 3× the town's
-    // rate (seed 1, days 400-550: $13 → $44 an hour), which rates never come back from and new builders copy (avgHr).
+    // planned worker's worth (f.mv) sits well above the crew's pay, so without this it would raise to several times the town's
+    // rate, which rates never come back from and new builders copy (avgHr).
     const cap = f.g === B && f.crewHr > 0 ? Math.max(f.hr, f.crewHr) : Infinity;
     const x = Math.min(w, (w + Rb) / 2, (w + n * f.hr) / (n + 1), f.hr * rMax, cap); return x > f.hr ? x : f.hr;
   }
-  // (Twelfth round) Turning applicants away, the worker it bargains with is out of work, but not earning nothing for good:
+  // Turning applicants away, the worker it bargains with is out of work, but not earning nothing for good:
   // looking on, they would take a job at their asking share of the going rate (askShare, for someone a typical spell into
   // looking, of the best rate hiring in its trade), as the undercutting offers count it. The bargain splits the difference
-  // from there: (worth + ask × going rate) ÷ 2. (With nothing as their alternative, v ÷ 2, a business with a few applicants
-  // halved its pay: seed 1, 10-40 cuts a month to 0.2-0.75 of the rate, each cut halving its price too.)
+  // from there: (worth + ask × going rate) ÷ 2.
   if (plenty) { const x = (v + askShare(null, S.spell ?? SPELL0) * Rb) / 2; return x < f.hr ? Math.max(1, x) : f.hr; }
   return f.hr;
 }
 // What a 1.0× worker's work is worth to business f an hour, in cents, at today's prices: its output an hour × its price (a
 // builder: what one more worker's work is worth a unit, buildPlans; a bank: its net interest per unit of staff an hour).
 // One more worker adds labour's exponent × the average worker's output (Cobb-Douglas on the capital it has: capMult), so
-// that share of outVal is what a hire is worth (eighth round). Builders (outVal is already the next worker's work, f.mv)
+// that share of outVal is what a hire is worth. Builders (outVal is already the next worker's work, f.mv)
 // and banks: all of it.
 const labShare = f => f.g === B || f.g === BANK ? 1 : 1 - IND[f.g].aB - IND[f.g].aM;
 function outVal(f, units) {
@@ -534,9 +519,9 @@ const unitPay = (f, hr = f.hr) => { const x = IND[f.g].per * f.tech * (f.kxs || 
 const margCost = (f, hr = costHr(f)) => unitPay(f, hr) / (1 - IND[f.g].aB - IND[f.g].aM);
 // The hourly rate a business counts its labour at: its own (its real wages). Its rate answers only to the job market
 // (see "Hourly rates"), never to its losses, so a loss can't cut pay, then cost, then price, and spiral down.
-// (Thirtieth round) A founder working alone in their own business (its owner-operator) is paid a draw, not a wage: what
+// A founder working alone in their own business (its owner-operator) is paid a draw, not a wage: what
 // their day costs the owners is what they could earn working for someone else (the town's going rate, f.alt, set at each
-// price review), when that is less than the rate it posts. See DECISIONS, "Thirtieth round".
+// price review), when that is less than the rate it posts.
 const costHr = f => f.alt != null ? Math.min(f.hr, f.alt) : f.hr;
 // The average weekly wage today (cents), weighted by headcount.
 function avgWageNow() {
@@ -575,7 +560,7 @@ function pickTerm(qOf, accept, rho, risk) {
   if (best) return best;
   const n = BL_TERMS[BL_TERMS.length - 1]; return { n, q: qOf(n) };
 }
-/* ---- The borrower's own default risk (Nathan 2026-12-03, plan item 12 follow-up) ----
+/* ---- The borrower's own default risk (Nathan, 2026-12-03) ----
    Besides what the payments are worth at what its money earns, the borrower counts the chance it can't keep paying and
    what that would cost it. Its spare cash is a random walk: starting at its cushion b, drifting by d a month (what it
    clears a month before this loan) with swings of s a month (sd); the payment lowers the drift. Falling too deep to
@@ -661,7 +646,6 @@ let EV_FUND = null;   // canFund() answers, cached for the day
 const SU_PRIOR = 10, SU_IW = 3, SU_YEARS = 3;
 // What it actually earned is on the same footing as the forecast (entryView's pr): sales less wages and less the wear on its
 // starting capital (f.wear0 a day, cents); the startup cost itself is the founder's stake, not a cost of each month.
-// (Before the fifth round both sides charged wages ÷ labour's share, the incumbents' full cost.)
 const suReal = f => f.totalSales - (f.suW || 0) - (f.wear0 || 0) * Math.max(0, (f.closed ? f.closedDay ?? S.day : S.day) - f.founded);
 let SU_CACHE = null;
 function suTrack(g) {
@@ -709,10 +693,9 @@ function demandTable(g) {
   if (!TD_CACHE || TD_CACHE.S !== S || TD_CACHE.day !== S.day) TD_CACHE = { S, day: S.day, v: {} };
   if (TD_CACHE.v[g] !== undefined) return TD_CACHE.v[g];
   const hs = [];
-  // (Seventeenth round) Each household's usual budget: its spending plan's ~3-month average (planE, as the worth of its
+  // Each household's usual budget: its spending plan's ~3-month average (planE, as the worth of its
   // essentials uses), not today's plan. A day's plans swing with every payday, job change and rainy-day top-up, and the curve
-  // is anchored on them: seed 7, day 75 → 76, the two poorest budgets went 52 / 14 → 17 / 1 (its lowest node), the curve's
-  // scale ×14 overnight, and a farm newcomer's expected profit 0.69 → 3.5 of its cost (the entry self-checks' failures).
+  // is anchored on them.
   if (IND[g].rate) for (const c of S.live) if (c.wgDay === S.day && c.wg[g] > 0 && c.planD > 0) hs.push([c.planE > 0 ? c.planE : c.planD, c.wg[g] / RELIEF]);
   hs.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
   if (hs.length < 2) return (TD_CACHE.v[g] = null);
@@ -721,7 +704,7 @@ function demandTable(g) {
   const m = hs.length; xs.push(hs[m - 1][0] * hs[m - 1][0] / hs[m - 2][0]); cs.push(C);
   return (TD_CACHE.v[g] = { xs, cs, Qn: C });
 }
-// (Eighteenth round) The same table for a trade nobody is selling in: each household at what a unit is worth to it
+// The same table for a trade nobody is selling in: each household at what a unit is worth to it
 // (unitWorthK: its fair share of the household's usual budget, the price at which it buys when it first wants one,
 // as shoppers decide, see buy), in cents, with its want of the good a day. No sales to read θ from, so the curve is the
 // households' own worths: at price p the town buys the wants of those to whom a unit is worth p or more.
@@ -754,13 +737,13 @@ function tdAt(T, x) {
 // The town's demand curve for g: { D(p) units a day at p dollars, nodes: prices where its slope changes (null: a
 // constant-elasticity curve, s its slope) }, through today's Q0 units wanted at p0; eLoc: the sellers' own slope.
 function townDemand(g, Q0, p0, eLoc, lr = false) {
-  // (Nineteenth round) Manufacturing: the households' curve plus the businesses' machine orders (machDemand; lr: the long run).
+  // Manufacturing: the households' curve plus the businesses' machine orders (machDemand; lr: the long run).
   const M = g === MFG ? machDemand(null, lr) : null, T0 = townDemandH(g, Q0, p0, eLoc);
   if (!M) return T0;
   return Object.assign({}, T0, { M: M.D, D: p => T0.D(p) + M.D(p), nodes: T0.nodes ? T0.nodes.concat(Array.from({ length: 12 }, (_, k) => M.p0 * Math.pow(2, k - 1))).sort((a, b) => b - a) : T0.nodes });   // (search points for the machine part: it never falls to 0)
 }
 function townDemandH(g, Q0, p0, eLoc) {
-  if (p0 == null) {                                                    // nobody selling (Eighteenth round): the households' worths
+  if (p0 == null) {                                                    // nobody selling: the households' worths
     const W = worthTable(g); if (!W) return { s: 0, nodes: null, D: () => 0 };
     return { s: null, Qn: W.cs[W.cs.length - 1], nodes: W.xs.map(x => x / 100), D: p => tdAt(W, p * 100) };
   }
@@ -791,15 +774,13 @@ function bestPrice(pr, lo, TD) {
 // cheapest). Shoppers buy from the cheapest seller with stock, and each seller makes what it plans to sell, so sellers
 // compete by how much they make: each makes its share of what the town buys at the price, and none would gain by making
 // more or less (Cournot): (p − mc) × N × (how many fewer units the town buys for each dollar more) = what the town buys.
-// Found by iterating each seller's best reply (see the Eleventh round note; mc: the cost of a unit, dollars) up to hi. Builders (a constant-elasticity curve):
+// Found by iterating each seller's best reply (see below; mc: the cost of a unit, dollars) up to hi. Builders (a constant-elasticity curve):
 // the markup N·s ÷ (N·s − 1).
-// (Eleventh round) On the households' curve the price is found as the sellers themselves would reach it: each, given what
+// On the households' curve the price is found as the sellers themselves would reach it: each, given what
 // the others make, picks the price that earns it most on the rest of the town's purchases, (p − mc) × (D(p) − others'),
 // searched over the whole curve (bestPrice's segments); the others then make their share at that price, and so on until
-// nobody changes (the Cournot equilibrium). It climbed from the cost and took the first price where the local condition
-// held, and the households' curve is a staircase of budgets: one steep step just above the cost stopped the climb. Seed 7's
-// utilities: the newcomer expected $10.86 on its own cost of $9.71 (the incumbent charging $336) where each of two sellers
-// would earn most near $20, so entry never paid beside a seller at 50× its cost.
+// nobody changes (the Cournot equilibrium). A climb from the cost would stop at the first price where the local condition held,
+// and the households' curve is a staircase of budgets: one steep step just above the cost would stop it.
 function entrantPrice(TD, mc, N, hi) {
   if (!TD.nodes) return N * TD.s > 1 ? mc * N * TD.s / (N * TD.s - 1) : Infinity;
   if (!(TD.D(mc) > 0)) return Infinity;
@@ -819,7 +800,7 @@ function entrantPrice(TD, mc, N, hi) {
 // How long a newcomer expects a business to last, in years, discounted: 1 ÷ (the owners' required yield + the town's
 // closure rate a business-year). The closure rate is the town's record (closures ÷ business-years), started from the US
 // record as if EY_PRIOR_Y business-years had shown it (about half of new US businesses close within 5 years, BLS Business
-// Employment Dynamics: ~13% a year). Replaces the fixed 3-year horizon.
+// Employment Dynamics: ~13% a year).
 const EY_HAZ0 = 0.13, EY_PRIOR_Y = 10;
 const closeRate = () => ((S.closures || 0) + EY_HAZ0 * EY_PRIOR_Y) / ((S.bizDays || 0) / 365 + EY_PRIOR_Y);   // the town's closures per business-year
 function entryYears() { return 1 / (closeRate() + reqYield()); }
@@ -827,7 +808,7 @@ let EV_CACHE = null;   // entryView answers, kept while nothing they depend on h
 function entryView(g) {
   if ((IND[g].shop === false && g !== B) || g === BANK) return null;
   const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
-  // (Eighteenth round) A trade where nobody is making anything still has a forecast: what the households would buy at
+  // A trade where nobody is making anything still has a forecast: what the households would buy at
   // each price (worthTable), with any business that is open there but not making counted as a newcomer like itself.
   const key = [S.startups, S.firms.length, params.startCostX, S.mkt.bld, S.bb.def[g], S.bb.fdef[g], bizRate(g, "b"), buildWait(), avgHr(g), ...all.map(f => f.price + ":" + f.qd + ":" + f.made + ":" + f.hr + ":" + (f.ordRate || 0))].join(",");
   if (!EV_CACHE || EV_CACHE.S !== S || EV_CACHE.day !== S.day) EV_CACHE = { S, day: S.day, v: {} };
@@ -843,37 +824,33 @@ function entryViewNow(g, all, fs) {
   // The cheapest price that is selling: a newcomer's first quote, before anyone has bought at it, says nothing yet.
   const fsP = fs.filter(f => evQ(f) > 0), pMin = Math.min(...(fsP.length ? fsP : fs).map(evP)), avgWage = avgWageNow();
   const EY = entryYears(), H = EY * 365, TD = townDemand(g, Q, pRef, e, true), young = n - fs.length;
-  // Its equipment (2026-12-04, eighth round: the same rule businesses size their capital by, capWant; it was a fixed
-  // IND[g].capWk weeks of the average wage × "Startup costs"). Output is Cobb-Douglas, Y = A·L^aL·kb^aB·km^aM (capMult), so
+  // Its equipment (the same rule businesses size their capital by, capWant). Output is Cobb-Douglas, Y = A·L^aL·kb^aB·km^aM (capMult), so
   // at the cheapest mix of inputs a unit costs lrE whatever the scale, and each input's spending is its exponent's share of
   // the cost (unitCostLR): with money at the founder's loan rate (most borrow) and new buildings at what the builders'
   // order book makes them cost. It plans to sell its share of what the town buys at its own price (the sellers already
   // there, those just opened and itself), and buys the machines and buildings that make that output cheapest; nothing if
   // its price doesn't cover lrE (no amount of equipment pays then). It pays at least one full-time worker (the founder):
   // when the cheapest mix needs less labour than that, it buys only the equipment that, with one worker, makes its sales.
-  // "Startup costs" scales the equipment it buys (1: this plan; 0: none, as before).
+  // "Startup costs" scales the equipment it buys (1: this plan; 0: none).
   const tS = techStart(g), aB = IND[g].aB, aM = IND[g].aM, aK = aB + aM, aL = 1 - aK, R = S.kref[g], kP = kPrices();
   const rE = bizRate(g, "b"), r0 = rE / 100, bwE = buildWait();
   const wE = (hr || avgHr() || 0) * HOURS_DAY * seasoned(g);          // a seasoned worker's pay a day (cents)
   const A0 = IND[g].per * tS.tech * (1 - tS.rs) / ((aB > 0 && R.b > 0 ? Math.pow(R.b, aB) : 1) * (aM > 0 && R.m > 0 ? Math.pow(R.m, aM) : 1));
   const cbD = (r0 + DEP_B) * waitPrice(kP.b, r0, bwE) / 365, cmD = (r0 + DEP_M) * kP.m / 365;   // a unit of buildings or machines a day: interest and wear
   const lrE = A0 > 0 && wE > 0 && aL > 0 ? Math.pow(wE / aL, aL) * (aB > 0 ? Math.pow(cbD / aB, aB) : 1) * (aM > 0 ? Math.pow(cmD / aM, aM) : 1) / A0 : Infinity;   // its cost of a unit at the cheapest mix (cents)
-  // (Tenth round) Its share of the town's sales at price p: sellers competing by how much they make (Cournot, see
+  // Its share of the town's sales at price p: sellers competing by how much they make (Cournot, see
   // entrantPrice) each make in proportion to their margin over their own marginal cost, (p − c) ÷ the sum of everyone's
   // margins, so a newcomer whose cost is above the incumbents' expects less than an equal share, and nothing where p is
-  // under its cost (the incumbents at their cost a unit at the going pay, mcE's; those just opened and itself at lrE). It
-  // counted an equal share: seed 1, day 308-310, four farm founders each planned a fifth of the town's groceries at $295
-  // a unit on a cost of $114, beside an incumbent whose cost was a fraction of that; the price fell to $32 within the year.
+  // under its cost (the incumbents at their cost a unit at the going pay, mcE's; those just opened and itself at lrE).
   // (An incumbent's cost counts at most the newcomer's own: a going business could always make more the way a newcomer
   // would, buying the same kit at the same prices, so it can't expect to be the cheaper one.)
   const lrD = lrE / 100, cI = fs.map(f => Math.min(lrD, margCost(f, hr) / 100));
   const shareAt = p => { if (!(p > lrD)) return 0; const m = cI.reduce((a, c) => a + Math.max(0, p - c), 0) + (young + 1) * (p - lrD); return Math.max(0, TD.D(p)) * (p - lrD) / m; };
   const X = params.startCostX;
-  // (Ninth round) How big: its share of what the town buys is the most it plans for, but a bigger kit waits longer for its
+  // How big: its share of what the town buys is the most it plans for, but a bigger kit waits longer for its
   // machines (manufacturers sell a share of their stock a day, machWait) and its buildings (the builders' order book,
   // buildWait), and makes nothing until then. A founder plans for its whole share or a half, a quarter… of it, whichever
-  // earns most over its horizon after the wait and the money it ties up. (Seed 7's farm: sized for its share, $465k of
-  // equipment that would have taken 703 days to arrive, so it counted on less than a third of its horizon's sales.)
+  // earns most over its horizon after the wait and the money it ties up.
   const kitFor = (p, s = 1, wD = wE) => {                             // [buildings, machines] it buys to sell s of its share at its own price p (dollars), paying wD a worker-day
     const q = isFinite(lrE) && p * 100 > lrE ? s * shareAt(p) : 0; if (!(q > 0) || !(aK > 0)) return [0, 0];
     let sp = q * lrE * (wD === wE ? 1 : Math.pow(wD / wE, aL));      // its inputs' cost a day at the cheapest mix (at its own rate)
@@ -881,36 +858,32 @@ function entryViewNow(g, all, fs) {
     return [aB * sp / cbD, aM * sp / cmD];
   };
   // Its price: what earns it most on its own cost (the Cournot price beside the others at lrE), at most a cent under the
-  // cheapest (or nobody buys from it). (It used to price from the incumbents' marginal cost and came in below its own.)
+  // cheapest (or nobody buys from it).
   const mcAll = (cI.reduce((a, c) => a + c, 0) + (young + 1) * lrD) / (n + 1);   // (the Cournot price counts every seller's own cost: their average)
   let pStar = (Q > 0 || empty) && isFinite(lrE) ? entrantPrice(TD, mcAll, n + 1, empty ? Infinity : Math.max(...fs.map(evP)) * 2) : Infinity;
   if (empty && !isFinite(pStar)) return null;                         // nobody would buy enough at any price to cover its cost
   if (empty) mcE = lrE;
   const entP = p => Math.max(0.01, Math.min(p - 0.01, pStar));   // its price if the cheapest is p
-  // (Eleventh round: the premises for the biggest kit it could choose that has any: a kit sized for its whole share can wait
+  // The premises for the biggest kit it could choose that has any: a kit sized for its whole share can wait
   // so long for its machines that no premises are worth taking for it (spaceOptions drops those it would wait the whole
-  // horizon for), and a half or a quarter of it still could open. It looked only at the whole share: seed 7's farm beside a
-  // lone seller at 1.5× its entry price planned $262k of equipment, 998 days of the manufacturers' sales, so nobody could open.)
+  // horizon for), and a half or a quarter of it still could open.
   let sp = null; for (let s = 1, i = 0; i < 8 && !sp; i++, s /= 2) { const kitA = kitFor(entP(pMin), s).map(k => X * k); sp = spaceOptions(g, Math.round(kitA[0] * kP.b) + Math.round(kitA[1] * kP.m), 0, Math.round(kitA[0] * kP.b))[0] || null; }
   const spU = sp && sp.kind !== "land" ? S.lots[sp.lot].biz.u : null;
   // Its premises (see spaceOptions): the cheapest it could have for its full kit; a lot bought or a building bought is part of
   // what it pays up front, a lease's rent a running cost over the horizon, and so is its payroll while it waits for its
   // machines or building. No space to be had: nobody can open.
   const bsel = buildingSeller(), payDay = (avgHr(g) || avgHr() || 0) * HOURS_DAY, rhoY = r0;
-  // (Twenty-fourth round) The crew it can actually hire at the trade's going rate (hr): itself, plus the people out of work
+  // The crew it can actually hire at the trade's going rate (hr): itself, plus the people out of work
   // and the employed who would rather work for it at that rate (their own rate there, × their productivity in the trade, beats
   // what they earn now with what staying is worth to them, loyaltyOf), less the places other businesses are already trying
   // to fill (yesterday's unfilled openings) and the crews planned by businesses opened in the last month and not yet hired
-  // (f.planL). Its plan makes no more than that crew makes. Round 23 (seed 1, day 90): a farm planned 15 workers and 30
-  // units a day in a town of 57 with nobody out of work, hired 1-3 and sold 3-7, and four farms opened within two weeks,
-  // each counting on the same workers. (Paying the rate that draws each worker, tried in round 23, kept founders out where
-  // entry paid; this only stops them counting on hands nobody would give them.)
-  // (Twenty-sixth round) It may also offer more than the going rate, to draw a crew it couldn't otherwise: each employed
+  // (f.planL). Its plan makes no more than that crew makes.
+  // This stops founders counting on hands nobody would give them.
+  // It may also offer more than the going rate, to draw a crew it couldn't otherwise: each employed
   // worker it doesn't draw at hr has a rate that would (their pay × (1 + loyalty), raised by what gives even odds of moving
   // within a month, jobHop, as builders' drawRates; per unit of what they'd make there). Its rate is everyone's rate, the
   // founder's too. Its plan (planAt) weighs each such rate against the crew it brings and keeps whichever earns most;
-  // the going rate is always one of the choices, so this only adds options. (Round 25: a farm newcomer could staff only its
-  // founder, nobody would leave at the farms' $3.66 an hour, so it needed 13.8× the farm's cost to open.)
+  // the going rate is always one of the choices, so this only adds options.
   let Lmax = 1, claims = 0; const draw = [];
   { let avail = 0;
     for (const f of S.firms) if (!f.closed && f.g !== BANK) { claims += Math.max(0, (f.openings || 0) - (f.hired || 0)); if (f.planL > 0 && S.day - f.founded < 30) claims += Math.max(0, f.planL - 1 - S.cit.reduce((a, c) => a + (c.job === f.id), 0)); }
@@ -931,11 +904,11 @@ function entryViewNow(g, all, fs) {
     for (const [w, pr] of draw) { cum += pr; const L = 1 + Math.max(0, cum - claims), last = opts.length ? opts[opts.length - 1][1] : Lmax; if (w > hr && L >= Math.max(last + 1, last * 1.2)) opts.push([w, L]); }   // (whole workers, then steps of a fifth)
     draw.length = 0; for (const o of opts) draw.push(o); }
   const atP = new Map();
-  // "Startup costs" (X) scales the kit it chooses (1: this plan; 0: none, as before).
+  // "Startup costs" (X) scales the kit it chooses (1: this plan; 0: none).
   const planAt = p => {
     const pe = entP(p); let o = atP.get(pe); if (o) return o;
     const plan = (s, x, wD = wE, Lm = Lmax) => {
-      const [kb, km] = kitFor(pe, s, wD).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.ceil(kb * kP.b), cmE = Math.ceil(km * kP.m);   // (eleventh round: up to the cent: a kit of a fraction of a cent rounded to nothing, and a newcomer with a nothing kit counted as one nothing pays for; seed 1, year 9: entertainment at 69× its labour cost, a newcomer's plan earning $370k over its horizon on one worker and $0.004 of machines, and nobody could open)
+      const [kb, km] = kitFor(pe, s, wD).map(k => x * k), kbE = spU != null ? spU : kb, cbE = Math.ceil(kb * kP.b), cmE = Math.ceil(km * kP.m);   // (up to the cent: a kit of a fraction of a cent rounded to nothing, and a newcomer with a nothing kit counted as one nothing pays for)
       const wait = !sp ? Infinity : Math.max(machWait(cmE), sp.kind === "land" && cbE > 0 ? (bsel ? buildWait(cbE / bQuote(bsel)) : Infinity) : 0), wc = Math.round(payDay * wD / wE * (Math.min(wait, H) + params.payday));
       const full = !sp ? Infinity : cmE + sp.up + wc + (sp.kind === "land" ? cbE : 0);
       // Its output from L labour units on that capital: aQ × L^aL (capMult). At price p it makes what pays: up to where one
@@ -943,7 +916,7 @@ function entryViewNow(g, all, fs) {
       const aQ = IND[g].per * tS.tech * (1 - tS.rs) * (R.b > 0 ? Math.pow(kbE / R.b, aB) : 1) * (R.m > 0 ? Math.pow(km / R.m, aM) : 1);
       const capQ = x => { if (!(aQ > 0) || !(wD > 0)) return [0, 0]; if (!(aK > 0)) return [Infinity, Infinity]; const L = Math.pow(aL * aQ * x * 100 / wD, 1 / aK); return [aQ * Math.pow(L, aL), L]; };
       let bound = false;
-      const ownQ = x => { let [q, L] = capQ(x); if (!(q > 0)) return [0, 0]; const sh = shareAt(x); if (!(sh > 0)) return [0, 0]; if (L < 1) { L = 1; q = aQ; }   // (twenty-sixth round: it pays its founder a full day whatever, so a full day's work costs it nothing more)
+      const ownQ = x => { let [q, L] = capQ(x); if (!(q > 0)) return [0, 0]; const sh = shareAt(x); if (!(sh > 0)) return [0, 0]; if (L < 1) { L = 1; q = aQ; }   // (it pays its founder a full day whatever, so a full day's work costs it nothing more)
       if (!(q <= sh)) { q = sh; L = Math.pow(sh / aQ, 1 / aL); } if (L > Lm) { L = Lm; q = aQ * Math.pow(L, aL); bound = true; } return [q, L]; };
       const wear = (kbE * kP.b * DEP_B + km * kP.m * DEP_M) / 365;  // the wear on that capital a day (cents)
       const [q, L] = ownQ(pe), prDay = q * pe * 100 - Math.max(L, 1) * wD - wear;   // its profit a day (it pays at least one full-time worker)
@@ -952,19 +925,17 @@ function entryViewNow(g, all, fs) {
     };
     const best = (wD, Lm) => { let b = null; for (let s = 1, i = 0; i < 8; i++, s /= 2) { const c = plan(s, 1, wD, Lm); if (!b || c.score > b.score) b = c; if (!(c.kit[0] > 0 || c.kit[1] > 0)) break; } return b; };
     o = best(wE, Lmax);
-    // (Twenty-sixth round) Held back by the crew it can draw at the going rate: each higher rate that draws more (draw), the
+    // Held back by the crew it can draw at the going rate: each higher rate that draws more (draw), the
     // dearest first only after the cheaper ones, until a rate's crew no longer binds its plan.
     if (o.bound && hr > 0) for (const [w, L] of draw) { const c = best(wE * w / hr, L); if (c.score > o.score) o = c; if (!c.bound) break; }
     if (X !== 1) o = plan(o.s, X, o.hrE > hr ? wE * o.hrE / hr : wE, o.Lm);
     atP.set(pe, o); return o;
   };
-  // (Twenty-eighth round) Where the sellers' own slope reads that demand doesn't respond to price (no Cournot price: N·s ≤ 1,
+  // Where the sellers' own slope reads that demand doesn't respond to price (no Cournot price: N·s ≤ 1,
   // repairs), the newcomer no longer assumes the cheapest price holds whatever is made. Shoppers buy from the cheapest with
   // stock, so when more is made than the town buys (the going sellers' output, what the businesses opened but not yet
   // making plan to make, and its own plan), those left with unsold output undercut, down to the cost of the dearest seller
-  // still needed to cover what the town buys (each seller at its own cost; newcomers, itself included, at lrE). Round 27:
-  // on day 204 (seed 1) ten repairers opened the same day, each expecting the lone repairer's $1,091 to hold, and sold at
-  // $590-830.
+  // still needed to cover what the town buys (each seller at its own cost; newcomers, itself included, at lrE).
   if (g !== B && !empty && !isFinite(pStar) && !TD.nodes && isFinite(lrE)) {
     const qOwn = planAt(pMin).q, sup = fs.map((f, i) => [cI[i], f.made]);
     for (const f of all) if (!fs.includes(f)) sup.push([lrD, f.planQ > 0 ? f.planQ : 0]);
@@ -975,11 +946,10 @@ function entryViewNow(g, all, fs) {
       pStar = Math.max(0.01, pc); atP.clear();
     }
   }
-  // (Twenty-ninth round) Where the sellers' slope does give a Cournot price, that price assumes each newcomer makes its equal
+  // Where the sellers' slope does give a Cournot price, that price assumes each newcomer makes its equal
   // share. A newcomer can't make less than its plan (a one-worker repairer's full day, 0.44 repairs, was more than each
   // newcomer's share), so what it and the businesses opened but not yet making plan beyond their shares is extra output the
-  // town only buys at a lower price, along the same slope: p = pStar x (X / (X + extra))^(1/s). Seed 1, day 498 (round 28):
-  // six repairers opened the same day, each counting the others only as an equal share.
+  // town only buys at a lower price, along the same slope: p = pStar x (X / (X + extra))^(1/s).
   if (g !== B && !empty && isFinite(pStar) && !TD.nodes && TD.s > 0 && isFinite(lrE) && pRef > 0) {
     const X = Q * Math.pow(pStar / pRef, -TD.s), sh = X / (n + 1);
     let extra = Math.max(0, planAt(pMin).q - sh);
@@ -1041,10 +1011,10 @@ function priceWeek(f, staff) {
   h.lp = cut ? null : p; h.lq = Q;
   h.hist.push([p, Q / w.d]); if (h.hist.length > PX_WEEKS) h.hist.shift();
   // Units wanted a day at its chosen price: the last weeks' average, each moved to that price at its elasticity.
-  //    No limit on how far a price change moves it (was at most ×1.5 either way).
+  //    No limit on how far a price change moves it.
   const rivals = openFirms(f.g).filter(x => x !== f && !x.vacant && x.made > 0);
   const qAt = pc => h.hist.reduce((a, [pi, qi]) => a + qi * Math.pow(pc / pi, h.e), 0) / h.hist.length;
-  // (Nineteenth round) A maker's own weeks count its shoppers only; the machines the town's businesses order come on top, at
+  // A maker's own weeks count its shoppers only; the machines the town's businesses order come on top, at
   // their own response to its price (machDemand): its share of them, and the orders still waiting as output it owes.
   // Orders beyond the usual pipeline it delivers over a payday, the pace its buyers spend their budgets at (buyMachines).
   const Mf = f.g === MFG ? machDemand(f) : null, qM = p => Mf ? Mf.share * Mf.D(p) : 0, qAll = p => qAt(p) + qM(p);
@@ -1052,7 +1022,7 @@ function priceWeek(f, staff) {
   // Its stock norm and its orders: buyers take at most ORDER_SHARE of its stock a day, so delivering qM a day needs
   // qM × (1/ORDER_SHARE − 1) carried over besides its shoppers' norm; and orders placed on a payday are spent over the
   // payday, so about qM × payday ÷ 2 of them are always waiting (the pipeline, not a backlog). Only orders beyond that are
-  // output it owes. (Counting every waiting order as owed, seed 1's maker hired 4 → 27 in a month and let 23 go the next.)
+  // output it owes.
   const extra = pr => Mf ? qM(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qM(pr) * params.payday / 2) * RD_DAYS / params.payday : 0;
   const goods = IND[f.g].spoil < 1, qc = qAll(h.pc);
   // Output it wants (units a day) when it expects to sell q a day at price p. Goods that keep: q plus the gap to STOCK_NORM
@@ -1060,16 +1030,11 @@ function priceWeek(f, staff) {
   // capacity is what earns the most when each day's demand swings around q (sd, its own record, scaled to q). One more
   // unit of capacity costs its marginal cost every day and earns its price only on days demand reaches it, so it keeps
   // capacity up to where the chance of a day that busy equals cost ÷ price (the newsvendor's rule on its own sales and
-  // costs: below the average when its margin is thin, above it when wide). (Sixteenth round; was always the average plus
-  // one sd: seed 1, years 2-3, services planned 1.7-2.9× what they sold and paid for it, while their forecast of units
-  // wanted was only 7-20% high.)
+  // costs: below the average when its margin is thin, above it when wide).
   const sd = Math.sqrt(f.qv), mcS = margCost(f);
-  //    (Twenty-fifth round) The cost of a unit of capacity is its marginal cost AT that capacity, not at today's output: on
+  //    The cost of a unit of capacity is its marginal cost AT that capacity, not at today's output: on
   //    the buildings and machines it has, output is aQ × L^aL, so the marginal cost scales as output^((1 − aL) ÷ aL) from
-  //    what it costs at today's output (mcS). Costing every level at today's marginal cost, seed 1's utility (round 24,
-  //    days 1805-1833, 90% of the town's power) with its price 1.12× its marginal cost kept capacity 37 units under the
-  //    96 it expected to sell, laid off 2-3 a week down to 1 of 11 workers while its sales stayed ~85 a day, and the town
-  //    went to 22% out of work for 115 days. It now picks the capacity where the chance of a day that busy equals the
+  //    what it costs at today's output (mcS). It picks the capacity where the chance of a day that busy equals the
   //    marginal cost there ÷ price.
   const aLf = 1 - IND[f.g].aB - IND[f.g].aM, gam = aLf > 0 && aLf < 1 ? (1 - aLf) / aLf : 0, y0 = f.made > 0 ? f.made : qc;
   const busy = (q, pr) => { const k = mcS / Math.max(1e-9, pr * 100), s = sd * (qc > 0 ? q / qc : 1);
@@ -1081,14 +1046,10 @@ function priceWeek(f, staff) {
   const target = (q, pr, ex = extra) => Math.max(0, goods ? q + (STOCK_NORM * q - f.stock + ex(pr)) / RD_DAYS : busy(q, pr));
   // 2. Marginal cost, with stock on hand counted as cheap. A service down to its last worker who makes more than it sells
   //    can't shed that capacity: it counts only the share it sells.
-  //    (Twenty-first round) A business waiting for buildings or machines it has paid for (a startup on the minimum-output
-  //    rule, K_FLOOR) costs a unit on the kit it will have once they come, not on the few it has: priced on today's, seed 1's
-  //    startups (round 19 code) raised their prices 1.3-2.8× in their first months, above the incumbents they opened under,
-  //    and sold about half what they planned. What it makes meanwhile it sells at the price it means to keep.
-  //    (Thirtieth round) An owner-operator alone in it counts its own day at what it would earn elsewhere (costHr): seed 1
-  //    (round 29, days 336-364) a one-founder transit business posting openings nobody filled raised its rate (its founder's
-  //    draw too) $6.5 → $16.6 an hour on its own price ($144), priced on that rate, and so on: by year 10 one-person
-  //    restaurants, transit and textile shops posted $44-61 an hour against the town's $23 and charged 4-8× round 22's prices.
+  //    A business waiting for buildings or machines it has paid for (a startup on the minimum-output
+  //    rule, K_FLOOR) costs a unit on the kit it will have once they come, not on the few it has.
+  //    What it makes meanwhile it sells at the price it means to keep.
+  //    An owner-operator alone in it counts its own day at what it would earn elsewhere (costHr), so its own rate and price can't chase each other up.
   { const a = staff.length === 1 && staff[0].id === f.founder && f.g !== BANK && f.g !== B && holdOf(staff[0], f) ? avgHr(null, f) : null; f.alt = a > 0 ? a : null; }
   const kxN = f.kxs || f.kx || 1, kxP = f.mBud > 0 || f.onB > 0 ? capMult({ g: f.g, kb: f.kb + f.onB, km: f.km + f.mBud / Math.max(1, kPrices().m) }, staff.reduce((a, c) => a + eff(c, f.g), 0) || 1) : 0;
   const mc0 = kxP > kxN ? margCost(f) * kxN / kxP : margCost(f); let mc = mc0;
@@ -1109,25 +1070,20 @@ function priceWeek(f, staff) {
     lim = PX_LIMIT * ev.pLim / (1 + PX_TEST);
     if (full > lim && rivals.every(x => x.price > ev.pLim)) {         // its own price decides whether a newcomer comes
       threat = entryThreat(ev);
-      // (Fifteenth round) It sells no more than it makes (today's output; goods: plus the stock above its norm, spread over
+      // It sells no more than it makes (today's output; goods: plus the stock above its norm, spread over
       // the horizon): customers it turns away at the limit price are no sales of its own, they buy from a dearer rival or
-      // draw the newcomer anyway, so holding its price down for them earns it nothing. It counted every unit wanted at
-      // the limit price: seed 5, days 2900-3320, a manufacturer making 7-10 units a day limit-priced at -160 with 30-60
-      // customers a day; those it turned away bought from its one-worker rival, which raised a step a week on that
-      // left-over demand ( → ,442 a unit, the run's 78× markup). Now it prices up toward what clears its output.
+      // draw the newcomer anyway, so holding its price down for them earns it nothing.
       const Hd = ev.EY * 365, T = Math.min(Hd, params.startupDays), capQ = f.made + (goods ? Math.max(0, f.stock - STOCK_NORM * qc) / Hd : 0);
       const pi = p => Math.min(qAll(p), capQ) * (p * 100 - mc);   // a newcomer could open once would-be founders have watched ("Start a business after")
       const eFull = pi(full) * ((1 - threat) * Hd + threat * T) + threat * pi(lim) * ev.n / (ev.n + 1) * (Hd - T), eLim = pi(lim) * Hd;
       if (eLim >= eFull) { want = lim; mode = "limit"; }
     }
   }
-  //    (Thirtieth round) Selling out and turning shoppers away, it can't sell more than it makes this coming week (what it
+  //    Selling out and turning shoppers away, it can't sell more than it makes this coming week (what it
   //    makes now; goods: plus stock above its norm), so a price at which more is wanted than that earns it nothing on the
   //    shoppers it turns away (they buy from a dearer rival) while it can't hire the hands to make more (openings left
   //    unfilled on PX_OUT+ days since its last review; one that can hire makes more instead). It prices at least where what it expects to be wanted (its own
-  //    curve) comes down to what it makes; as it hires, output and that price move back toward the markup price. Pricing
-  //    only on its markup, seed 5 (round 29, days 280-315) a farm at $33-37 sold out every day (17-27 wanted, 8 made) and
-  //    couldn't hire, while the shoppers it turned away paid $190-240 at the dear farms.
+  //    curve) comes down to what it makes; as it hires, output and that price move back toward the markup price.
   //    The output it wants is still what sells at its markup price (pPlan): where one more unit's revenue meets its cost.
   let pPlan = null;
   const noHands = (f.unfP || 0) >= PX_OUT; f.unfP = 0;
@@ -1143,15 +1099,11 @@ function priceWeek(f, staff) {
   // 4. Output to match: what it expects to sell at the new price (it hires toward it daily). Selling out to rivals'
   //    customers, while its price is over its cost, it could also sell to the customers of rivals who charge more, but
   //    only those it can expect to keep: a rival that would lose its customers cuts its price to keep them as long as
-  //    selling at this price still covers its own marginal cost, so it counts only the customers of rivals that can't
-  //    (2026-12-04, sixth round: counting every dearer rival's customers, startups hired 20-30 at once and missed payroll
-  //    when the established seller cut its price).
-  //    (Sixteenth round) Never more than the whole town buys at that price: its sellers' units wanted today (Q0, at their
+  //    selling at this price still covers its own marginal cost, so it counts only the customers of rivals that can't.
+  //    Never more than the whole town buys at that price: its sellers' units wanted today (Q0, at their
   //    average price p0) moved along the town's demand curve (townDemand), and at least all of today's market when it
   //    prices at or under p0. Its own curve comes from its own price changes, and when a rival moves its price the same
-  //    weeks it reads the rival's customers as its own: seed 1, day 2140, a farm with e −19.8 from such weeks expected 885
-  //    a day at a 9% cut while the town bought ~150, and planned output (and kept a crew) for it; farms' forecasts over
-  //    years 6-7 were 2.85× what was then wanted.
+  //    weeks it reads the rival's customers as its own.
   const all = openFirms(f.g).filter(x => !x.vacant), Q0 = all.reduce((a, x) => a + Math.max(0, x.qd), 0), p0 = Q0 > 0 ? all.reduce((a, x) => a + Math.max(0, x.qd) * x.price, 0) / Q0 : p;
   const mkt = Q0 > 0 ? townDemand(f.g, Q0, p0, h.e) : null, qMax = mkt ? Math.max(mkt.D(pc), pc <= p0 ? Q0 + (mkt.M ? mkt.M(pc) : 0) : 0) : Infinity;
   const pq = pPlan != null ? Math.min(pc, pPlan) : pc, q1 = Math.min(qAll(pq), mkt ? Math.max(mkt.D(pq), pq <= p0 ? Q0 + (mkt.M ? mkt.M(pq) : 0) : 0) : Infinity);
@@ -1163,23 +1115,18 @@ function priceWeek(f, staff) {
   const pLR = el > PX_ELASTIC ? Math.min(pc, lr / 100 * el / (el - 1)) : pc;
     const MfL = f.g === MFG ? machDemand(f, true) : null, qLR = p => qAt(p) + (MfL ? MfL.share * MfL.D(p) : 0);   // (capital lasts years: the machines' long-run demand, machDemand)
   f.yK = isFinite(lr) && pLR * 100 > lr ? Math.max(0, Math.min(goods ? qLR(pLR) : busy(qAt(pLR), pLR), ev && ev.D ? ev.D(pLR) : Infinity)) : 0;   // (its sales rate: not the stock it would make up)
-  // (Twentieth round) A maker's crew: machine orders come in waves (the town's businesses close their capital gaps over
-  //    half a year, kAdj), and a month's orders are one slice of a wave: seed 5, days 819-1071, orders ran 2 → 42 → 4 a
-  //    day; the maker, planning on the month and on clearing every waiting order within a week (RD_DAYS), hired 2 → 12
-  //    while the town had nobody out of work (so it never caught up: 300-970 units waiting) and let 10 go in four weeks
-  //    when the wave passed, a tenth of the town's workforce. What it can count on is the orders over the half-year (the
-  //    same orders, S.mOrdUL), plus the orders already placed and waiting (delivered over a payday, as before: spread
+  // A maker's crew: machine orders come in waves (the town's businesses close their capital gaps over
+  //    half a year, kAdj), and a month's orders are one slice of a wave, so the crew isn't planned on the month's orders or on
+  //    clearing every waiting order within a week (RD_DAYS). What it can count on is the orders over the half-year (the
+  //    same orders, S.mOrdUL), plus the orders already placed and waiting (delivered over a payday: spread
   //    over the half-year they waited so long that startups' wages took their machine budgets); its output keeps (stock
   //    absorbs the weeks in between, and stock above its norm prices lower). Its price still answers to this month's
   //    orders (qM): only the crew is planned on the wave.
   const qMs = p => Mf ? Mf.share * Mf.DL(p) : 0;
-  // (Twenty-second round) The orders waiting beyond the pipeline it delivers over the span that costs least (mfgSpan): on
+  // The orders waiting beyond the pipeline it delivers over the span that costs least (mfgSpan): on
   //    the machines it has, each extra worker adds less (its labour share aL), so rushing a queue out in a payday costs more
   //    a unit than making it over weeks; against that, its buyers wait for machines that would be earning (their required
-  //    yield plus wear on the price, a day), which it pays for in what they will pay it. Delivering every queue over one
-  //    payday, seed 1 (round 21 code, days 3290-3374): two farms ordered $1-7k of machines a payday for six paydays, the
-  //    waiting orders came to 400-700 units against 12 made a day, the maker hired 1 → 15 and let 10 go in two weeks once
-  //    they slowed.
+  //    yield plus wear on the price, a day), which it pays for in what they will pay it.
   const span = Mf ? mfgSpan(f, Math.max(0, Mf.back - qMs(pc) * params.payday / 2), qAt(pc) + qMs(pc), pc) : params.payday;
   const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / span : 0;
   const q1c = Mf ? q1 * (qAt(pc) + qMs(pc)) / Math.max(1e-9, qAll(pc)) : q1, exC = Mf ? extraC : extra;
@@ -1187,11 +1134,9 @@ function priceWeek(f, staff) {
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
   //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.
-  //    (Twenty-sixth round) A machine maker counts its stock too: the businesses buy machines with budgets of money, so a
+  //    A machine maker counts its stock too: the businesses buy machines with budgets of money, so a
   //    lower price sells them about as much money's worth and doesn't clear a pile; it needs the output it wants (target: its
-  //    stock beyond the norm comes off over RD_DAYS). Stock aside, seed 1 (days 1650-1710, this round's code before this) wanted no output
-  //    for six weeks (f.yT 0) but kept 4 workers making 14 a day against 2-7 machines sold, its stock went 169 → 402, its
-  //    cash ran to nothing, and it let 3 of 4 go at once.
+  //    stock beyond the norm comes off over RD_DAYS).
   const need = (f.g === MFG ? target(q1c, pc, exC) : goods ? q1c + Math.max(0, exC(pc)) / RD_DAYS : busy(q1, pc)) * (1 + PX_SLACK) + 2 * sd / Math.sqrt(7 * PX_WEEKS);
   h.ex = staff.length > 1 && f.made > need ? (h.ex || 0) + 1 : 0;
   const out = h.ex >= PX_EXCESS ? profitLayoffs(f, need, f.made) : [];
@@ -1202,7 +1147,7 @@ function priceWeek(f, staff) {
   f.price = Math.max(0.01, pc * (1 + PX_TEST * ((h.k >> 1) % 2 ? -1 : 1)));   // two weeks above, two below
   return (f.pxLast = { day: S.day, p, pc, want, full, lim, threat, mode, mc, mc0, e: h.e, inel: el <= PX_ELASTIC, Q, laid: out.length, yT: f.yT, need, q1, q1c, span });
 }
-// (Twenty-second round) The days a maker spreads B units of waiting orders over, on top of the q a day it sells anyway at
+// The days a maker spreads B units of waiting orders over, on top of the q a day it sells anyway at
 // price p (dollars): the span T (a payday to REV_Y_DAYS) that makes the cost of rushing plus its buyers' cost of waiting
 // least. On its machines output is Y ∝ U^aL in its labour units U, so a day's labour cost is C(Y) = aL·mc0·Y0·(Y/Y0)^(1/aL)
 // from what it makes now (Y0) at its marginal cost now (mc0); delivering B over T costs T·(C(q + B/T) − C(q)), falling with T.
@@ -1269,11 +1214,10 @@ function coldStart(seed) {
   const fixed = { [B]: 3, [REP]: Math.max(1, Math.round(nHouse * 12 / 365 / IND[REP].per / startEff(REP))), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
   const sickWant = yrs.reduce((a, y) => a + sickChance(y, params.sick) * SICK_WANT, 0) / consumers;   // the town's sickness, from its own age mix
   const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? sickWant : 0)) / RELIEF * consumers / g.per / startEff(k));
-  // (Thirteenth round) Manufacturing also makes every business's machines, and they wear out (DEP_M a year): the town needs
+  // Manufacturing also makes every business's machines, and they wear out (DEP_M a year): the town needs
   // its makers for the machines' upkeep too, not only for shoppers' household goods. Each business starts with the machines
   // that pay at the owners' yield (seedCapital), so a worker in trade g wears out wearW(g) manufacturing workers' output a
-  // day. Staffing for shoppers alone gave seed 1 two makers for 5.5 units a day against 16.5 a day of wear plus 7 of
-  // shopping: machines queued 490 days, their price rose 4×, and every newcomer's kit with it.
+  // day.
   const r0 = Math.max(INVEST_YIELD, params.saveRate / 100 + REQ_PREMIUM), pM = IND[MFG].per * startEff(MFG) * IND[MFG].price;
   const wearW = k => k === BANK ? 0 : IND[k].aM * startEff(k) * IND[k].per * IND[k].price * DEP_M / (r0 + DEP_M) / pM;
   const shopM = need[MFG], nonFixed = NW - nFixed, fixedWear = Object.entries(fixed).reduce((a, [k, n]) => a + n * wearW(+k), 0);
@@ -1354,8 +1298,7 @@ function newHouse(lot, cond, day, bed = 2, q = 1) {
     rent: 0, owed: 0, due: 0, rentAsk: 0, vacantSince: day, sale: null, loan: null, lastSale: null, lastSaleDay: null, gone: false };
 }
 const mixDraw = (mix, u) => { let k = 0, t = mix[0]; while (u >= t && k < mix.length - 1) t += mix[++k]; return k; };   // index for a uniform draw u
-// The lowest rent a landlord takes (eighth round; was a fixed 1.5 repair visits a month, which kept the cheapest empty home
-// out of homeless renters' reach on 82% of the days with both): what letting costs it that leaving the home empty doesn't.
+// The lowest rent a landlord takes: what letting costs it that leaving the home empty doesn't.
 // Wear, repairs and its loan's payments are the same either way, and a tenant who can't pay owes the
 // rent as a debt (rentClaim), so any rent beats an empty home: a cent. How fast it gets there is its own choice (cutPlan:
 // the chance of a better tenant at a higher ask against the rent lost while it waits).
@@ -1382,9 +1325,8 @@ function initLots(seed) {
    γ·log(location) − κ·(1 − condition/100) + its own surprise; the level a moves COMP_GAIN of the way to each sale (so it's a
    weighted average of recent comparable sales, and stays put when nothing sells), and β, γ, κ are refitted daily on the last
    two years' sales. That values every home: S.mkt.price (e^a: a new standard home on a lot of average location) × units^β ×
-   location^γ × e^(−κ·wear). Values move only on sales (Night round 4, 2026-12-07: they were a year of S.mkt.rent × e^a, so
-   with 90-96% of households owning they followed the average rent of 1-6 sitting tenants: seed 1, day 810-870, $110k ->
-   $192k -> $71k with no sale moving it). κ is the gap
+   location^γ × e^(−κ·wear). Values move only on sales, not on rents (a few sitting tenants' rents would swing them).
+   κ is the gap
    between good-repair and run-down comparable homes: what a repair adds. S.mkt.sig = how far sales scatter around the fit.
    Day 0: the opening prices (P0 × the old condition curve) count as the town's first sales.
    Empty lots: builders bid what a new home there would sell for less its full cost (lotBid); recent empty-lot sales
@@ -1434,10 +1376,8 @@ function compDay() {
   const th = [0, 0, 0, 0, 0]; for (let r = N - 1; r >= 0; r--) { let v = b[r]; for (let j = r + 1; j < N; j++) v -= A[r][j] * th[j]; th[r] = v / A[r][r]; }
   if (th.every(Number.isFinite)) for (let i = 1; i < N; i++) m.th[i] = th[i];
   m.price = Math.exp(m.th[0]);
-  // Price risk for builders: no change expected (Night round 3, 2026-12-07; "No momentum"): a builder expects a new home to
-  // sell for what comparable homes sell for today. (Tenth round to night round 2 it was 1 − e^(the average log change over
-  // every BUILD_T-day span in the last COMP_DAYS), so after a rise builders expected the rise to go on: seed 3, days 240-480,
-  // it read −0.5 to −1.3 and every new home was valued at 1.5-2.3× today's price while 9-40 homes sat for sale.)
+  // Price risk for builders: no change expected (no momentum: past prices say nothing about future ones): a builder expects a new home to
+  // sell for what comparable homes sell for today.
   m.risk = 0;
   { let W2 = 0, q = 0; const B2 = S.bizComps; while (B2.length && B2[0].day < S.day - COMP_DAYS) B2.shift();   // business property: sale price ÷ replacement cost
     for (const s of B2) { const w = Math.exp(-(S.day - s.day) / COMP_TAU); W2 += w; q += w * s.q; } m.bq = (q + BIZ_Q_W) / (W2 + BIZ_Q_W); }
@@ -1445,8 +1385,7 @@ function compDay() {
 // Builders' sums for a new home of u units on lot i. Expected price: what the comparables say a new home like it there sells
 // for. Full cost: the building at the builder's own crew cost (cu a unit, margCost: no builder builds below what its crew
 // costs it), the lot if they bought it, interest on both while it's built and until it sells, a normal profit on them
-// (REQ_PREMIUM a year over the builders' loan rate, compounded: Night round 3, 2026-12-07; it was simple interest, so a
-// home 14 years from selling at 37% a year cost 5.3× its money where the builder would really owe 82×) and price risk (S.mkt.risk: how far prices have lately fallen over a
+// (REQ_PREMIUM a year over the builders' loan rate, compounded) and price risk (S.mkt.risk: how far prices have lately fallen over a
 // building period). How long until it sells: BUILD_T days to build, plus the wait for a buyer: the new homes ahead of it in
 // line (`ahead`, counting itself: builders' homes unsold or planned), less the buyers who found nothing to buy yesterday
 // (S.wantedB), at the rate new homes have sold over the last NEW_SALE_DAYS (as if one more had sold). It's built when the
@@ -1456,19 +1395,18 @@ const NEW_SALE_DAYS = 730;
 const newSaleRate = () => { const a = S.newSales || (S.newSales = []); while (a.length && a[0] <= S.day - NEW_SALE_DAYS) a.shift(); return (a.length + 1) / NEW_SALE_DAYS; };   // new homes sold a day
 const unsoldNew = () => { let n = 0; for (const h of S.houses) if (!h.gone && h.ownerF >= 0 && h.sale) n++; return n; };
 const newHomePrice = (i, u, a = 0) => S.mkt.price * homeFactor(u, S.lots[i].w, 0, a);
-const buildRate = () => (S.rate != null ? bizRate(B, "k") : params.mortRate) / 100 + REQ_PREMIUM;   // (tenth round: what a builder pays to carry a home is its construction loan's rate)
+const buildRate = () => (S.rate != null ? bizRate(B, "k") : params.mortRate) / 100 + REQ_PREMIUM;   // (what a builder pays to carry a home is its construction loan's rate)
 const carryK = (r, days) => Math.pow(1 + r, days / 365) - 1;          // what carrying 1 for `days` costs at r a year, compounded
 const buildK = (ahead = unsoldNew() + 1) => carryK(buildRate(), BUILD_T + Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate());
 const buildMargin = (i, u, lotCost, cu = S.bcu, K = buildK()) => newHomePrice(i, u) * (1 - S.mkt.risk) - (cu * u + lotCost) * (1 + K);
 // The lot price at which building just pays: for a house of u units, or (u null) for the most profitable building there.
 const lotBid = (i, u = null, cu = S.bcu, K = buildK()) => u != null ? newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u : lotDiscount(i, bestDesign(i, cu)?.p ?? -Infinity);
-// (Twenty-fifth round) When the builders would get to a lot. A design's sums assume building starts now and takes BUILD_T;
-// but the builders make what their crews make (seed 1, year one: 0.01-0.02 units a day in all, ~5 a year), the work
+// When the builders would get to a lot. A design's sums assume building starts now and takes BUILD_T;
+// but the builders make what their crews make, the work
 // already queued comes first, and there are 74+ free lots. Whoever holds or buys an empty lot for building counts when it
 // would be built on: the queue, then the best design on every free lot that earns more than this one (they would be built
 // first), then its own, at what the builders' crews can make (~30-day average). Its bid is discounted at the builders' rate for the days
-// beyond BUILD_T. Round 24: a 16-apartment design (51 units, 7-14 years of the builders' work) was valued as finished in
-// 180 days, so the median empty lot went $27k → $770k in a year while homes sold for $382k. (S.lotWait: lotValues.)
+// beyond BUILD_T. (S.lotWait: lotValues.)
 const lotDiscount = (i, p) => { if (!(p > 0)) return p; const w = S.lotWait ? S.lotWait[i] : null; if (w == null) return p;
   return isFinite(w) ? p / Math.pow(1 + buildRate(), Math.max(0, w - BUILD_T) / 365) : 0; };
 /* What to build (Nathan, 2026-12-03: builders maximize profit; no rule matching the town's bedroom shortage or incomes).
@@ -1550,11 +1488,10 @@ function bedsNeeded(c) {
   for (const x of S.live) if (x !== c && (x.with === ci || (x.par === ci && isMinor(x) && x.with < 0))) { if (isMinor(x)) kids++; else adults++; }
   return Math.min(4, 1 + adults + Math.ceil(kids / 2));
 }
-/* ---- Choosing a home by one's own taste (Nathan, 2026-12-03; replaces "the cheapest empty home with enough bedrooms" for
-   renters and "enough bedrooms, then empty, then the lowest ask ÷ value" for buyers). Each person puts a money value a month
+/* ---- Choosing a home by one's own taste (Nathan, 2026-12-03). Each person puts a money value a month
    on living in each home (homeTaste): a standard home (a new standard 2-bedroom on a lot of average location, no commute)
    is worth R to them, their own: the most their budget would put on housing, but no more than their next-best option
-   (the cheapest empty home's ask per standard home; see tasteOf; was the market rent, then round 28's day-1 yardstick);
+   (the cheapest empty home's ask per standard home; see tasteOf);
    bigger and better homes are worth more by the size, quality, location, condition and apartment
    weights below; bedrooms beyond what their household needs count only TASTE_EXTRA as much; each bedroom short of it costs
    TASTE_CROWD (log points); condition weighs more the richer they are (κ × (their plan ÷ the town's)^TASTE_COND); and the
@@ -1564,11 +1501,9 @@ function bedsNeeded(c) {
    value (houseValue). Assumed taste weights: size 0.55, location 0.45, condition 0.6, apartment −0.15 (the comparables'
    starting weights, COMP0: the town's tastes, which sales then reveal); TASTE_EXTRA 0.3, TASTE_CROWD 0.5, TASTE_COND 0.5, COMMUTE_K 1% (about 5 minutes a lot, both ways,
    in an 8-hour day). ---- */
-// (Twenty-eighth round) What a home is worth to someone comes from their own means, not from what the town's other tenants
+// What a home is worth to someone comes from their own means, not from what the town's other tenants
 // pay: the market rent is the average of the current leases, so with few of them a tenant's own rent set how much every home
-// was worth to them, and they paid whatever their landlord asked at renewal. Seed 5 (round 26), days 2490-2600: 9 -> 2 leases
-// while 67 homes stood empty, the two renewals went $243 -> $3,743 a month (2x the tenant's income) with empty homes asking
-// 0.1-1x the yardstick, and the market rent $332 -> $5,504.
+// was worth to them, and they paid whatever their landlord asked at renewal.
 const TASTE_EXTRA = 0.3, TASTE_CROWD = 0.5, TASTE_COND = 0.5, COMMUTE_K = 0.01;
 // Today's town-wide inputs: the average spending plan per person (payers who planned today) and where each business works.
 function tasteDay() {
@@ -1588,12 +1523,11 @@ function tasteOf(c) {
   const t = { R: 0, w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wx, wy, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
   let R = T.R.get(c.id);
   if (R == null) {
-    // (Twenty-ninth round) R is the household's own: the most it would put on housing a month (its rent budget, as maxRent:
+    // R is the household's own: the most it would put on housing a month (its rent budget, as maxRent:
     // its means' month plus what it pays for housing now, less a month of groceries and power for the people it
     // pays for; the plan is what's left after housing, so a higher rent of its own lowers the plan about as much and doesn't
     // raise this), and no more than its next-best option costs: the cheapest empty home's asking rent per standard home, by
-    // its own bedroom need and condition weight. (Round 28's R was day 1's rent-to-wage ratio x today's average wage x its
-    // means^TASTE_RICH: a town formula frozen at day 1.) With no empty home to let, the budget alone.
+    // its own bedroom need and condition weight. With no empty home to let, the budget alone.
     // (Its means a day: its spending plan, or its pay less its loan payments when that is more: a household building its
     // rainy-day fund plans to spend nothing extra for a while but can still afford a home on its pay.)
     const fixed = (planHousing(p) + bizPayOf(p)) / 30, means = Math.max(p.planD != null ? p.planD : 0, p.inc / INC_DAYS - fixed);
