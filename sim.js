@@ -1404,7 +1404,7 @@ const lotsVal = c => { let v = 0; S.lots.forEach((L, i) => { if (L.own === c.id 
 const condF = h => 0.5 + 0.5 * h.cond / 100;                           // the old value-by-condition curve: only sets the day-0 prices
 function initComps(P0) {
   const m = S.mkt, hs = S.houses;
-  m.th = [0, ...COMP0]; m.sig = COMP_SIG0; m.risk = COMP_SIG0; m.price = 1;
+  m.th = [0, ...COMP0]; m.sig = COMP_SIG0; m.risk = 0; m.price = 1;
   const f = hs.reduce((a, h) => a + homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(h.cond), isApt(h)), 0), target = hs.reduce((a, h) => a + P0 * condF(h), 0);
   m.th[0] = Math.log(target / f / yrRent()); m.price = yrRent() * Math.exp(m.th[0]);
   S.comps = hs.map(h => compRow(h, houseValue(h))); S.lotComps = []; S.bizComps = []; m.bq = 1;
@@ -1435,21 +1435,19 @@ function compDay() {
   const th = [0, 0, 0, 0, 0]; for (let r = N - 1; r >= 0; r--) { let v = b[r]; for (let j = r + 1; j < N; j++) v -= A[r][j] * th[j]; th[r] = v / A[r][r]; }
   if (th.every(Number.isFinite)) for (let i = 1; i < N; i++) m.th[i] = th[i];
   m.price = yrRent() * Math.exp(m.th[0]);
-  // Price risk for builders: what home prices have done over a building period (BUILD_T days) lately — the average change
-  // (in logs) over every such span in the last COMP_DAYS, rises and falls alike, as a share off the price (below 0: prices
-  // have been rising). Too little history: COMP_SIG0. (Tenth round: it was the root mean square of the falls alone, with rises
-  // counted as none, taken off the price in full; in a town whose prices swing both ways it took 30-50% off every new
-  // home's price for a loss builders don't expect on average, seed 5: risk 0.3-0.5 while the price level went up and down.)
-  { const p = S.hist.price[B], n = p.length; let e = 0, k = 0;
-    for (let t = Math.max(BUILD_T, n - COMP_DAYS); t < n; t++) if (p[t] > 0 && p[t - BUILD_T] > 0) { e += Math.log(p[t] / p[t - BUILD_T]); k++; }
-    m.risk = k >= 30 ? 1 - Math.exp(e / k) : COMP_SIG0; }
+  // Price risk for builders: no change expected (Night round 3, 2026-12-07; "No momentum"): a builder expects a new home to
+  // sell for what comparable homes sell for today. (Tenth round to night round 2 it was 1 − e^(the average log change over
+  // every BUILD_T-day span in the last COMP_DAYS), so after a rise builders expected the rise to go on: seed 3, days 240-480,
+  // it read −0.5 to −1.3 and every new home was valued at 1.5-2.3× today's price while 9-40 homes sat for sale.)
+  m.risk = 0;
   { let W2 = 0, q = 0; const B2 = S.bizComps; while (B2.length && B2[0].day < S.day - COMP_DAYS) B2.shift();   // business property: sale price ÷ replacement cost
     for (const s of B2) { const w = Math.exp(-(S.day - s.day) / COMP_TAU); W2 += w; q += w * s.q; } m.bq = (q + BIZ_Q_W) / (W2 + BIZ_Q_W); }
 }
 // Builders' sums for a new home of u units on lot i. Expected price: what the comparables say a new home like it there sells
 // for. Full cost: the building at the builder's own crew cost (cu a unit, margCost: no builder builds below what its crew
 // costs it), the lot if they bought it, interest on both while it's built and until it sells, a normal profit on them
-// (REQ_PREMIUM a year over the builders' loan rate) and price risk (S.mkt.risk: how far prices have lately fallen over a
+// (REQ_PREMIUM a year over the builders' loan rate, compounded: Night round 3, 2026-12-07; it was simple interest, so a
+// home 14 years from selling at 37% a year cost 5.3× its money where the builder would really owe 82×) and price risk (S.mkt.risk: how far prices have lately fallen over a
 // building period). How long until it sells: BUILD_T days to build, plus the wait for a buyer: the new homes ahead of it in
 // line (`ahead`, counting itself: builders' homes unsold or planned), less the buyers who found nothing to buy yesterday
 // (S.wantedB), at the rate new homes have sold over the last NEW_SALE_DAYS (as if one more had sold). It's built when the
@@ -1460,7 +1458,8 @@ const newSaleRate = () => { const a = S.newSales || (S.newSales = []); while (a.
 const unsoldNew = () => { let n = 0; for (const h of S.houses) if (!h.gone && h.ownerF >= 0 && h.sale) n++; return n; };
 const newHomePrice = (i, u, a = 0) => S.mkt.price * homeFactor(u, S.lots[i].w, 0, a);
 const buildRate = () => (S.rate != null ? bizRate(B, "k") : params.mortRate) / 100 + REQ_PREMIUM;   // (tenth round: what a builder pays to carry a home is its construction loan's rate)
-const buildK = (ahead = unsoldNew() + 1) => buildRate() * (BUILD_T + Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate()) / 365;
+const carryK = (r, days) => Math.pow(1 + r, days / 365) - 1;          // what carrying 1 for `days` costs at r a year, compounded
+const buildK = (ahead = unsoldNew() + 1) => carryK(buildRate(), BUILD_T + Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate());
 const buildMargin = (i, u, lotCost, cu = S.bcu, K = buildK()) => newHomePrice(i, u) * (1 - S.mkt.risk) - (cu * u + lotCost) * (1 + K);
 // The lot price at which building just pays: for a house of u units, or (u null) for the most profitable building there.
 const lotBid = (i, u = null, cu = S.bcu, K = buildK()) => u != null ? newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u : lotDiscount(i, bestDesign(i, cu)?.p ?? -Infinity);
@@ -1483,7 +1482,7 @@ const lotDiscount = (i, p) => { if (!(p > 0)) return p; const w = S.lotWait ? S.
 const DESIGNS = []; for (let a = 0; a <= 1; a++) for (let bed = a ? 0 : 1; bed <= 4; bed++) for (let q = 0; q < 4; q++) DESIGNS.push({ apt: a, bed, q, s: BED_UNITS[bed] * QUAL_UNITS[q] });
 function designSums(ahead) {
   const r = buildRate(), sr = newSaleRate(), wb = S.wantedB || 0, A = [0];
-  for (let j = 1; j <= APT_MAX; j++) A.push(A[j - 1] + 1 / (1 + r * (BUILD_T + Math.max(0, ahead + j - wb) / sr) / 365));
+  for (let j = 1; j <= APT_MAX; j++) A.push(A[j - 1] + 1 / (1 + carryK(r, BUILD_T + Math.max(0, ahead + j - wb) / sr)));
   return A;
 }
 // The most profitable design on lot i: { apt, bed, q, n homes, U builder output, p profit (cents, today), V a home's price
@@ -3436,10 +3435,10 @@ function buildPlans() {
         const L = S.lots[d.lot]; if (!((d.p + cu * d.U) / d.U >= cu)) return false;
         if (cu * (specU + d.U) <= fund) return true;                    // its own money doesn't cover this building's crew: a construction loan on it, if a bank prices one it can take
         const open = conLoans(f).reduce((a, l) => a + (l.h == null && !l.seized ? Math.max(l.bal, l.lim) : 0), 0), need = Math.ceil(cu * (specU + d.U) - fund);
-        const val = d.n * d.V, yrs = (d.n * d.V / Math.max(1, d.p + cu * d.U + L.paid) - 1) / buildRate();   // (its value, and the years it carries it on average)
+        const val = d.n * d.V, yrs = Math.log(Math.max(1, d.n * d.V / Math.max(1, d.p + cu * d.U + L.paid))) / Math.log(1 + buildRate());   // (its value, and the years it carries it on average)
         if (open + need > cu * d.U) return false;                      // on credit: the building, up to its crew cost
         if (need > lendMax) return false;                              // more than any bank has to lend (public): not asked
-        if (!conLoan(f, need, val, o => (val / (1 + (o.r / 100 + REQ_PREMIUM) * yrs) - L.paid) / d.U >= cu)) return false;
+        if (!conLoan(f, need, val, o => (val / Math.pow(1 + o.r / 100 + REQ_PREMIUM, yrs) - L.paid) / d.U >= cu)) return false;
         fund += need; return true;
       };
       // (Twenty-third round) The best design it can't finance: the best one its own money covers instead, not none (seed 1,

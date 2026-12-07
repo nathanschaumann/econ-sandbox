@@ -3002,3 +3002,34 @@ empty homes to let, landlords with a tenant, a sale's price ÷ its comparables' 
 Seed 4 in money: day 1,800 price $63k -> $49k, market rent $4,440 -> $1,028 a month. The gap closes mostly from the rent
 side (landlords and owners no longer hold out for a rent nobody pays) and from sales no longer going at 0.6 of value.
 
+
+## Night round 3 (2026-12-07): builders building into 40-50 homes for sale
+Traced seeds 3 and 1 for 4 years (every 120 days: homes, households, homes listed (all / builders'), homes started and
+whether a plan said it paid, the price level, `S.mkt.risk`, the new-home sale rate, `buildK`, builders' crews and plans;
+plus every building put up with its expected price, crew cost and the wait it was costed at).
+- **What it isn't.** Nothing else pays them to build: of 36 homes started on seed 3, all but one came from a plan that said
+  it paid (the other: built work with no plan, sunk). Orders are a small share. Lot cost is counted where paid.
+- **Wrong choice 1: builders bet on the price trend.** `S.mkt.risk` was 1 − e^(the average log change in home prices over
+  180-day spans in the last two years), taken off a new home's expected price. After a rise it went negative: seed 3, days
+  240-480, −0.5 to −1.3, so every new home was valued at 1.5-2.3× today's comparables while 9-40 homes sat listed. That is
+  momentum (see "No momentum"). **Rule now:** `m.risk = 0`: a new home is expected to sell for what comparables sell for today.
+- **Wrong choice 2: the cost of money over the wait was simple interest.** `buildK` and `designSums` charged r × years, so a
+  home 14 years from selling at 37% a year cost 5.3× its money where the builder really owes (1.37)^14 = 82× (seed 3, day
+  142: three buildings started with 7-13 homes ahead at 0.5 new-home sales a year). **Rule now:** compounded
+  (`carryK(r, days) = (1+r)^(days/365) − 1`); the construction-loan check's years carried are on the same footing.
+- **Tried and dropped: counting resale listings in the line.** The wait counts builders' unsold homes at the rate new
+  homes sell. Counting every listing at the rate all homes sell made it worse (seed 3: 124 homes at year 4, seed 1: 136):
+  about half of all sales are owners moving, who list the home they leave, so resales turn over fast while new homes don't
+  (seed 3, year 3: 30 builders' homes listed, ~5 sold a year). New homes' own record already shows the resales they lose to.
+- **Seen, not changed.** (1) Builders don't count that their own homes push the price down; the wait carries that. (2) The
+  price level swings hard ($200k → $640k → $40k in two years on seed 1), because it follows the average rent of a handful
+  of sitting tenants (night round 2); builders still start buildings in its spikes. (3) With no new homes listed, the
+  new-home wait is short whatever the resale listings, so a spike draws a big building (seed 1 with the cushion change
+  below: 14 apartments at day 240-360, $450k comparables, 25 resales listed).
+
+Before → after, 4 years, day 1,460 (money adds up every day in every run):
+| seed | homes | households | listed (builders') | started a year | avg price | avg construction workers | builder closures | paid to builders' owners |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 104 → 84 | 71 → 70 | 35 (2) → 15 (1) | 8.3 → 3.3 | $178k → $308k | 8.7 → 9.8 | 4 → 3 | $1.90M → $0.38M |
+| 3 | 107 → 89 | 75 → 73 | 44 (12) → 22 (2) | 9.0 → 5.0 | $218k → $317k | 10.0 → 10.0 | 3 → 5 | $1.00M → $1.77M |
+Seeds 2 and 4 (homes, listed): 106 → 89, 54 → 22; 93 → 88, 23 → 19. Taken alone on seed 3, no trend: 105 homes; compounding: 94; both: 89.
