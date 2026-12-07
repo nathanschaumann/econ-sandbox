@@ -373,7 +373,9 @@ choices; those are settled unless he reopens them.
   after basics" test doubled homelessness in quick runs). Their most they'd bid: the price at which owning that home is
   just as good as what they have now, within their down payment. A landlord-buyer counts their shares (at the quick-sale
   price) when the home's rent yield beats the dividends their shares pay, and picks the best-yielding listing (was the
-  cheapest).
+  cheapest). Since night round 2 (2026-12-07) anyone not buying to live in may buy to let, on a mortgage past
+  the down payment, valuing the rent they'd really get; the keeping cost in all of these is the cheaper of repairs and
+  running the home down (see that section).
 - **Renters move when it pays them** (plan item 14; by taste 2026-12-03, replacing moving to a cheaper home with the
   bedrooms they need, or out of a home too small at the town's rent per bedroom): at renewal, when an empty home is worth
   more to them less its asking rent than theirs less its rent, by more than a year's worth of moving costs (a week of
@@ -2955,3 +2957,48 @@ dividend yield, spare savings, resting orders by kind and by price ÷ value).
   - Seed 3: price ÷ value 0.59-0.80 -> 0.78-0.84; sale on 6-23% -> 11-37%; market makers 2-13 -> 3-6; index 36 -> 15
     (the savings-rate jump above).
   - Measured value swings of the median business at day 250: 193% -> 67% a year (seed 1), 190% -> 128% (seed 3).
+
+## Night round 2 (2026-12-07): homes at 1-1.5 years' rent; keeping a home, landlords who could only pay cash
+Traced seeds 3 and 4 for 5 years (every 120 days: price level, market rent, owners, tenancies, landlords, listings, each
+sale's price ÷ comparables' value and whether it was pressed; plus counters on every would-be landlord's test and close).
+- **The rent in "price ÷ rent" is a handful of sitting tenants.** The market rent is the average rent of current tenancies.
+  By year 3, 90-96% of households own; seed 4, day 1,500: 4 tenancies, 63 owner-occupiers, 10 adults living with family, and
+  26 of 93 homes empty (most listed for sale). The $5.3k "market rent" is those four. They are paid (no arrears), but an
+  empty home doesn't let at that: the letting record says a home asked at its going rent lets 19-74% of the time. So the
+  ratio overstates what a landlord could earn; there was no large unmet demand to rent.
+- **Wrong choice 1: everyone counted repairs they would never make.** Buyers moving in, would-be landlords, landlords
+  deciding whether to cash out (`holdPays`) and sellers' rent value (`rentValue`) all charged a full month of repairs
+  ($1,950-2,230 a month in both towns) as the cost of keeping a home. Owners only repair when a repair pays (`repairWorth`),
+  and at those prices they mostly don't. Seed 3: rents of ~$1,000 against $1,950 of repairs, so every home looked worthless
+  to an investor and owning looked ~$2k a month dearer than it is. **Rule now** (`keepMonth`, `incomeValue`): keeping costs
+  the cheaper of repairing and running the home down, i.e. setting aside its price over its remaining life (condition ÷ 12
+  years) at what their money earns; a rent stream is worth the more of "kept up" and "run down until it comes down".
+- **Wrong choice 2: landlords could only pay cash, from owner-occupiers, at the average rent.** A landlord-buyer had to be an
+  owner-occupier, pay the whole price in cash (selling shares, which in these towns fetch ~4% of what's asked: seed 4, days
+  1,200-1,500, $1.7M raised of $41M sought, so 9 purchases from 8,178 bids), and counted the market rent as if always let.
+  **Rule now:** anyone not buying a home to live in may buy one to let; they value the rent they'd really get (`letWorth`:
+  a sitting tenant's rent, else the rent they'd ask times the share of the time the letting record says it would be let),
+  kept up or run down, with their money's own yield on their part and the mortgage rate on the rest; they bid up to the
+  highest price that still pays, and borrow past a 10% down payment, taking an offer only at a rate at which it still pays.
+  Banks count that expected rent with the borrower's income (`mortQ`'s rentIn): it is what pays the loan.
+- **Seen, not changed.** (1) Seed 4's banks charge 30-60% for mortgages in years 2-3 (one bank short of money; night round 1's
+  open question), so few loans pay even now. (2) Wealth is in shares ($10-70M) against $1-2M of cash, and shares barely sell
+  (`raiseCash`), so investors can't turn it into homes. (3) "Pressed" sellers are judged on pocket cash and savings only: an
+  owner with $3.7M of shares and under 14 days of essentials in cash sells under pressure. (4) Essentials a day include the
+  market rent ÷ 30 even for owners, so cushions follow those few sitting rents. (5) Builders kept building into 40-50 listed
+  homes (seed 3: 72 -> 105 homes for ~75 households).
+
+Before -> after (one town each, money adds up every day in all four runs; price ÷ a year of market rent, homeowners %, homeless,
+empty homes to let, landlords with a tenant, a sale's price ÷ its comparables' value):
+| seed | day | price ÷ yearly rent | owners % | homeless | empty to let | landlords | sale ÷ value |
+|---|---|---|---|---|---|---|---|
+| 3 | 720 | 6.5 -> 7.1 | 88 -> 89 | 0 -> 0 | 2 -> 5 | 8 -> 7 | 0.63 -> 0.77 |
+| 3 | 1,080 | 4.0 -> 5.8 | 90 -> 95 | 2 -> 0 | 2 -> 1 | 6 -> 4 | 0.75 -> 1.20 |
+| 3 | 1,440 | 3.5 -> 5.7 | 87 -> 92 | 0 -> 1 | 1 -> 0 | 8 -> 5 | 0.70 -> 1.34 |
+| 3 | 1,800 | 3.1 -> 6.1 | 91 -> 92 | 2 -> 0 | 2 -> 2 | 5 -> 5 | 0.73 -> 1.35 |
+| 4 | 1,080 | 4.6 -> 2.9 | 70 -> 93 | 0 -> 0 | 3 -> 7 | 14 -> 5 | 0.20 -> 0.76 |
+| 4 | 1,440 | 1.15 -> 2.6 | 94 -> 89 | 0 -> 0 | 5 -> 6 | 4 -> 8 | 0.64 -> 1.03 |
+| 4 | 1,800 | 1.2 -> 4.0 | 86 -> 94 | 0 -> 0 | 3 -> 1 | 7 -> 4 | 0.97 -> 1.59 |
+Seed 4 in money: day 1,800 price $63k -> $49k, market rent $4,440 -> $1,028 a month. The gap closes mostly from the rent
+side (landlords and owners no longer hold out for a rent nobody pays) and from sales no longer going at 0.6 of value.
+
