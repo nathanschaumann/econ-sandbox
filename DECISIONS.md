@@ -2885,3 +2885,7 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
   move toward whichever earned more. No new money. Graph "Market makers" in Stock market; job shows "Market maker".
 - Seeds 1 and 3, 1,000 days, money adds up: ~20-28 at work in year 1 (sales on 40% of business-days), then 1-5 once
   pay rises (sales on 7-24%), spreads settle 0.5-3%.
+
+## Construction output doubled (Nathan, 2026-12-06)
+- "Double how much a construction worker builds per day": Construction's base output `per` 0.001/0.55 -> 0.002/0.55
+  units a worker-day (tech, capital and skill multiply it as before).
