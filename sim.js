@@ -598,10 +598,10 @@ function termFor(ratePct, rho) { let bn = BL_TERMS[0], bv = Infinity; for (const
 // its payments valued at rho; the term worth least. Returns { n, q } (q to ask the banks with; the longest term if no
 // offer at any term, so the refusal's reason is recorded). Pure: no bank counts anything until the borrower asks.
 function pickTerm(qOf, accept, rho, risk) {
-  let best = null;
+  let best = null; const banks = bankList();
   for (const n of BL_TERMS) {
     const q = qOf(n); let o = null;
-    for (const b of bankList()) { const x = offerFrom(b, q); if (x && (!accept || accept(x, n)) && (!o || x.r < o.r)) o = x; }
+    for (const b of banks) { const x = offerFrom(b, q); if (x && (!accept || accept(x, n)) && (!o || x.r < o.r)) o = x; }
     if (!o) continue;
     const v = termPV(o.pay, n, rho) + (risk ? risk(o, n) : 0); if (!best || v < best.v) best = { n, q, v };
   }
@@ -1389,7 +1389,7 @@ const homeFactor = (u, w, x, a = 0) => { const t = S.mkt.th; return Math.exp(t[1
 const valueAt = (h, cond) => S.mkt.price * homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(cond), isApt(h));   // cents
 const houseValue = h => valueAt(h, h.cond);
 const rentF = h => houseValue(h) / S.mkt.price;                        // rent scales with value: vs a new standard home on a lot of average location
-const lotsVal = c => { let v = 0; S.lots.forEach((L, i) => { if (L.own === c.id - 1) v += lotValue(i); }); return v; };   // empty lots they hold
+const lotsVal = c => { if (FRZ) { let v = 0; for (const i of frozenIx().lots.get(c.id - 1) || []) v += lotValue(i); return v; } let v = 0; S.lots.forEach((L, i) => { if (L.own === c.id - 1) v += lotValue(i); }); return v; };   // empty lots they hold
 const condF = h => 0.5 + 0.5 * h.cond / 100;                           // the old value-by-condition curve: only sets the day-0 prices
 function initComps(P0) {
   const m = S.mkt, hs = S.houses;
@@ -1713,7 +1713,18 @@ function bookOf(b) {
   for (const x of S.ibl) { if (x.to === b.id) owe += x.amt; if (x.from === b.id) lent += x.amt; }
   return { D, P, M, BL, CL, L: M + P + BL + CL, owe, lent, U };
 }
-const bookMap = () => new Map(bankList().map(b => [b.id, bookOf(b)]));
+// Every open bank's book (bookOf for each), in one pass over the town: each bank's sums add the same items in the same order.
+function bookMap() {
+  const m = new Map(); for (const b of bankList()) m.set(b.id, { D: 0, P: 0, M: 0, BL: 0, CL: 0, owe: 0, lent: 0, U: 0 });
+  for (const c of S.cit) { const k = m.get(c.bk); if (k) k.D += c.dep; if (c.debt > 0) { const j = m.get(c.debtBk); if (j) j.P += c.debt - c.debtInt; } }
+  for (const f of S.firms) if (f.dep > 0 && f.g !== BANK) { const k = m.get(f.bk); if (k) k.D += f.dep; }
+  for (const l of S.loans) if (!l.closed) { const k = m.get(l.bk); if (k) k.M += l.bal; }
+  for (const l of S.bl) if (!l.closed) { const k = m.get(l.bk); if (k) k.BL += l.bal; }
+  for (const l of S.cl) if (!l.closed) { const k = m.get(l.bk); if (k) { k.CL += l.bal; if (l.con && l.h == null && !l.seized) k.U += Math.max(0, l.lim - l.bal); } }
+  for (const x of S.ibl) { const k = m.get(x.to); if (k) k.owe += x.amt; const j = m.get(x.from); if (j) j.lent += x.amt; }
+  for (const [id, k] of m) m.set(id, { D: k.D, P: k.P, M: k.M, BL: k.BL, CL: k.CL, L: k.M + k.P + k.BL + k.CL, owe: k.owe, lent: k.lent, U: k.U });
+  return m;
+}
 // Reserves other banks could lend b overnight: everything they hold above their own requirement.
 const ibSpare = (b, books) => bankList().reduce((a, o) => a + (o === b ? 0 : Math.max(0, o.res - RESERVE * books.get(o.id).D)), 0);
 // Can bank b lend amt more today? The legal minimums, kept so a bank stays solvent and can pay withdrawals (they are not
@@ -1775,6 +1786,18 @@ function riskPeak(q) {
   const r = peakOf(q, r => riskAt(q, r).s);
   return (q.peak = { r, ...riskAt(q, r) });
 }
+/* Every bank pricing the same borrower q runs the same searches (offerFrom) over riskAt(q, r), which depends only on q's
+   fields and r; only the owners' cost (stakeCost) and the bank's target differ. So riskMemo keeps, per borrower, the
+   riskAt results already worked out: the scan's (rate 2i at step i: pd and s in arrays) and, for the ternary search and
+   the bisection, a tree of the rates each one tries, branching on each comparison (the same comparisons from the same
+   start try the same rates). It starts afresh if any field riskAt reads has changed. */
+const RISK_MEMO = new WeakMap();
+function riskMemo(q) {
+  let M = RISK_MEMO.get(q);
+  if (!M || M.amt !== q.amt || M.n !== q.n || M.flat !== q.flat || M.Y !== q.Y || M.O !== q.O || M.hist !== q.hist || M.buf !== q.buf || M.base !== q.base || M.lgd !== q.lgd)
+    RISK_MEMO.set(q, M = { amt: q.amt, n: q.n, flat: q.flat, Y: q.Y, O: q.O, hist: q.hist, buf: q.buf, base: q.base, lgd: q.lgd, pd: [], s: [], tern: new Map() });
+  return M;
+}
 /* The owners' stake. A bank's equity is its owners' own money, and every loss comes out of it first. One
    borrower's default costs the bank X = amt × lgd (plus X0, what that borrower already owes it, which goes bad in the same
    default), all at once. The owners weigh that as they weigh any holding of their own (wantStock: their risk aversion on
@@ -1796,31 +1819,57 @@ function exposureOf(b, who) {                                           // what 
 const ownersRA = b => { let a = 0, n = 0; for (const o of b.owners || []) { a += riskAversion(S.cit[o.ci]) * o.shares; n += o.shares; } return n > 0 ? a / n : 4; };
 // stakeCost(b, q) gives the cost as a function of pd: the owners' risk aversion and the borrower's exposure don't change
 // while one offer is worked out, so they're found once per offer, not at every rate tried (same arithmetic, same order).
-function stakeCost(b, q) {
-  const X = q.amt * q.lgd, X0 = exposureOf(b, q.who) * q.lgd; if (!(X > 0)) return () => 0;
-  const A = 100 * ownersRA(b) / 2, D = (X0 + X) ** 2 - X0 ** 2, E = Math.max(1, b.eq);
+function stakeCost(b, q, k = stakeK(b, q)) {
+  if (!k) return () => 0;
+  const { A, D, E } = k;
   return pd => A * pd * (1 - pd) * D / E / q.amt;
 }
+// Its factors: null when the loan can lose nothing.
+function stakeK(b, q) {
+  const X = q.amt * q.lgd, X0 = exposureOf(b, q.who) * q.lgd; if (!(X > 0)) return null;
+  return { A: 100 * ownersRA(b) / 2, D: (X0 + X) ** 2 - X0 ** 2, E: Math.max(1, b.eq) };
+}
 // Bank b's offer to borrower q: { b, r, pd, m, pay, s, lgd } or null (refused: no rate earns more than the money costs it).
-// s here is what the loan earns the bank after its owners' cost of carrying it (stakeCost).
+// s here is what the loan earns the bank after its owners' cost of carrying it (stakeCost). The peak is peakOf's search on
+// that, and the rate a bisection down from it; both read riskAt's results from riskMemo, working out the ones not there yet.
 function offerFrom(b, q) {
-  const sc = stakeCost(b, q), net = r => { const x = riskAt(q, r); return { ...x, s: x.s - sc(x.pd) }; };
-  const r0 = peakOf(q, r => net(r).s), pk = { r: r0, ...net(r0) };
+  const k = stakeK(b, q), sc = stakeCost(b, q, k), net = x => ({ ...x, s: x.s - sc(x.pd) }), M = riskMemo(q), Ls = M.s, Lpd = M.pd;
+  const A = k ? k.A : 0, D = k ? k.D : 0, E = k ? k.E : 1, amt = q.amt;   // (sc, written out in the scan)
+  let best = 0, bs = -Infinity;
+  for (let r = 0, i = 0; i < PRICE_LADDER; r += 2, i++) {
+    if (i === Ls.length) { const x = riskAt(q, r); Lpd.push(x.pd); Ls.push(x.s); }
+    const pd = Lpd[i], s = Ls[i] - (k ? A * pd * (1 - pd) * D / E / amt : 0); if (r > 2 * best + 10 && s < bs) break; if (s > bs) { bs = s; best = r; }
+  }
+  let a = Math.max(0, best - 2), z = best + 2, t = M.tern.get(best); if (!t) M.tern.set(best, t = {});
+  for (let i = 0; i < 16; i++) {
+    if (!t.x1) { t.m1 = a + (z - a) / 3; t.m2 = z - (z - a) / 3; t.x1 = riskAt(q, t.m1); t.x2 = riskAt(q, t.m2); }
+    if (t.x1.s - sc(t.x1.pd) < t.x2.s - sc(t.x2.pd)) { a = t.m1; t = t.lo || (t.lo = {}); } else { z = t.m2; t = t.hi || (t.hi = {}); }
+  }
+  const r0 = Math.round((a + z) / 2 * 100) / 100;
+  if (!t.x0) t.x0 = riskAt(q, r0);
+  const pk = { r: r0, ...net(t.x0) };
   const floor = fundCost(b) + (b.lam || 0), T = b.rate + (q.biz ? BL_MARGIN : 0);
   if (pk.s <= floor) return null;
   if (pk.s <= T) return { b, ...pk, lgd: q.lgd, peak: true };
-  let a = 0, z = pk.r;
-  if (net(a).s >= T) z = a;
-  else for (let i = 0; i < 20; i++) { const m = (a + z) / 2; if (net(m).s >= T) z = m; else a = m; }
+  a = 0; z = pk.r;
+  if (Ls[0] - sc(Lpd[0]) >= T) { z = a; t = t.at0 || (t.at0 = {}); }   // (step 0 of the scan is rate 0)
+  else {
+    t = t.bis || (t.bis = {});
+    for (let i = 0; i < 20; i++) {
+      if (!t.x) { t.m = (a + z) / 2; t.x = riskAt(q, t.m); }
+      if (t.x.s - sc(t.x.pd) >= T) { z = t.m; t = t.hi || (t.hi = {}); } else { a = t.m; t = t.lo || (t.lo = {}); }
+    }
+  }
   const r = Math.ceil(z * 100) / 100;
-  return { b, r, ...net(r), lgd: q.lgd };
+  if (!t.xr) t.xr = riskAt(q, r);
+  return { b, r, ...net(t.xr), lgd: q.lgd };
 }
 // The borrower takes the lowest offer they'd accept (accept(offer): e.g. a home buyer's payment against their rent) from a
 // bank that has the money (canLend). The bank whose acceptable offer was lowest but couldn't fund it counts it as turned
 // away (b.ratDay), which raises what its scarce money costs (b.lam, bankRateDay). Returns the offer, or null with q.why =
 // "risk" (no bank would lend at any rate), "price" (no offer they'd take) or "money" (no bank with the money).
 // Whether some bank would make loan q today (an offer and the money to lend it), without the side effects of asking.
-function wouldLend(q, books = bookMap()) { return bankList().some(b => { const o = offerFrom(b, q); return !!o && canLend(b, q.amt, books, 0); }); }
+function wouldLend(q, books = null) { return bankList().some(b => { const o = offerFrom(b, q); return !!o && canLend(b, q.amt, books || (books = bookMap()), 0); }); }   // (books built only once some bank makes an offer)
 function bestOffer(q, books, c = null, out = 0, accept = null, banks = bankList()) {   // banks: the ones the borrower asks (default all)
   let offers = banks.map(b => offerFrom(b, q)).filter(Boolean);
   if (!offers.length) { q.why = "risk"; return null; }
@@ -2279,8 +2328,8 @@ const housingCost = c => {                                             // monthl
   if (h.ownerC === c.id - 1) return h.loan != null ? S.loans[h.loan].pay : 0;
   return h.rent;
 };
-const loanOf = c => S.loans.filter(l => !l.closed && l.ci === c.id - 1).reduce((a, l) => a + l.bal, 0);
-const homesOf = c => S.houses.filter(h => !h.gone && h.ownerC === c.id - 1);
+const loanOf = c => FRZ ? (frozenIx().loans.get(c.id - 1) || []).reduce((a, l) => a + l.bal, 0) : S.loans.filter(l => !l.closed && l.ci === c.id - 1).reduce((a, l) => a + l.bal, 0);
+const homesOf = c => FRZ ? (frozenIx().homes.get(c.id - 1) || []).slice() : S.houses.filter(h => !h.gone && h.ownerC === c.id - 1);
 function homeStatus(c) {
   if (c.home < 0) return c.with >= 0 && dwelling(c) >= 0 ? "With family" : "Homeless";
   return S.houses[c.home].ownerC === c.id - 1 ? "Owns" : "Rents";
@@ -2422,7 +2471,7 @@ function debtDay(essDay) {
    Three missed payments, or the business closing with money still owed, and the rest becomes their debt (c.debt), collected
    and wiped in bankruptcy like any other; that's a default. Savings = vault + mortgages + debt principal + business loans. */
 const annuity = (amt, ratePct, n) => { const r = ratePct / 1200; return r === 0 ? Math.ceil(amt / n) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -n))); };
-const bizLoanOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.bal : 0), 0);
+const bizLoanOf = c => FRZ ? (frozenIx().bl.get(c.id - 1) || []).reduce((a, l) => a + l.bal, 0) : S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.bal : 0), 0);
 const bizPayOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0);
 // Expected defaults per loan-year (of an average borrower, see riskAt) in industry g, from the banks' own record of that
 // kind of loan: kind "b" = loans to founders and buyers of a business (S.bl, personally guaranteed), anything else =
@@ -3011,7 +3060,7 @@ const hasSpace = f => S.lots.some(L => L.biz && L.biz.occ === f.id);
 const ownedU = f => S.lots.reduce((a, L) => a + (L.biz && L.biz.of === f.id ? L.biz.u : 0), 0);
 const ownedProp = f => S.lots.reduce((a, L, i) => a + (L.biz && L.biz.of === f.id ? propVal(i) : 0), 0);
 const bizRentOf = f => S.lots.reduce((a, L) => a + (L.biz && L.biz.occ === f.id && L.biz.of !== f.id ? L.biz.rent : 0), 0);   // monthly rent it pays
-const propsOfC = c => S.lots.reduce((a, L, i) => a + (L.biz && L.biz.oc === c.id - 1 ? propVal(i) : 0), 0);   // business property a citizen owns
+const propsOfC = c => FRZ ? (frozenIx().props.get(c.id - 1) || []).reduce((a, i) => a + propVal(i), 0) : S.lots.reduce((a, L, i) => a + (L.biz && L.biz.oc === c.id - 1 ? propVal(i) : 0), 0);   // business property a citizen owns
 function syncKb(f) { let k = 0; for (const L of S.lots) if (L.biz && L.biz.occ === f.id) k += L.biz.u; f.kb = k; }
 function syncAllKb() { for (const f of S.firms) if (!f.closed) f.kb = 0; for (const L of S.lots) if (L.biz && L.biz.occ >= 0) S.firms[L.biz.occ].kb += L.biz.u; }
 const newProp = (u, of, oc, occ) => ({ u, of, oc, occ, rent: 0, due: 0, owed: 0, rentAsk: 0, vac: occ >= 0 ? -1 : S.day, sale: null });
@@ -4238,7 +4287,23 @@ function divYear(f) {
 }
 // Cash book per share (cents): its cash less what it owes on company loans (the bank's also counts interest it's owed but
 // hasn't collected). These add up to all business cash less company loans, so finWorth adds up to all money (the money check).
-const cashPS = f => (f.cash + (f.g !== BANK && f.dep > 0 ? f.dep : 0) - coLoanOf(f) + (f.g === BANK && !f.closed ? (f.eq || 0) + debtIntTotal(f.id) : 0)) / f.shares;   // a bank: also its equity (owners' money in its vault) and interest it is owed
+// While FRZ is set (recordHistory's net-worth sums, which change nothing), cashPS, navOf, navBookOf, navBook and navMkt keep
+// each result they work out (frozen) instead of working it out again for every person, and loanOf, bizLoanOf, homesOf,
+// lotsVal and propsOfC read each person's loans, homes and lots from one index (frozenIx: the same items in the same order).
+let FRZ = null;
+function frozenIx() {
+  if (FRZ.ix) return FRZ.ix;
+  const ix = { loans: new Map(), bl: new Map(), homes: new Map(), lots: new Map(), props: new Map() }, put = (m, k, x) => { const a = m.get(k); if (a) a.push(x); else m.set(k, [x]); };
+  for (const l of S.loans) if (!l.closed) put(ix.loans, l.ci, l);
+  for (const l of S.bl) if (!l.closed) put(ix.bl, l.ci, l);
+  for (const h of S.houses) if (!h.gone) put(ix.homes, h.ownerC, h);
+  S.lots.forEach((L, i) => { put(ix.lots, L.own, i); if (L.biz) put(ix.props, L.biz.oc, i); });
+  return (FRZ.ix = ix);
+}
+const frozen = (m, k, fn) => { let v = m.get(k); if (v === undefined) m.set(k, v = fn()); return v; };
+function withFrozen(fn) { FRZ = { cps: new Map(), nav: new Map(), navB: new Map(), g: new Map() }; try { return fn(); } finally { FRZ = null; } }
+const cashPS = f => FRZ ? frozen(FRZ.cps, f, () => cashPS0(f)) : cashPS0(f);
+const cashPS0 = f => (f.cash + (f.g !== BANK && f.dep > 0 ? f.dep : 0) - coLoanOf(f) + (f.g === BANK && !f.closed ? (f.eq || 0) + debtIntTotal(f.id) : 0)) / f.shares;   // a bank: also its equity (owners' money in its vault) and interest it is owed
 // Book value per share: also its buildings and machines at replacement cost, capital it has paid for but not yet received,
 // less what it has been paid for but not yet delivered.
 const bookPS = f => cashPS(f) + (capVal(f) + (f.closed ? 0 : f.onB * kPrices().b) - f.pre) / f.shares;
@@ -4573,8 +4638,10 @@ const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60, MM_FEE0 = 0.01, M
 const fundRows = () => (S.funds || []).map(i => S.cit[i]).filter(F => F.open);
 const fundLoans = F => S.bl.filter(l => !l.closed && l.ci === F.id - 1);
 const fundAssets = F => F.cash + stocksOf(F) - bizLoanOf(F);           // what it's worth to its unit holders (cents)
-const navOf = F => F.U > 1e-9 ? fundAssets(F) / F.U : 1;              // a unit, at market prices
-const navBookOf = F => F.U > 1e-9 ? (F.cash + shareBook(F) - bizLoanOf(F)) / F.U : 0;   // a unit, shares at book value (finWorth)
+const navOf = F => FRZ ? frozen(FRZ.nav, F, () => navOf0(F)) : navOf0(F);
+const navOf0 = F => F.U > 1e-9 ? fundAssets(F) / F.U : 1;              // a unit, at market prices
+const navBookOf = F => FRZ ? frozen(FRZ.navB, F, () => navBookOf0(F)) : navBookOf0(F);
+const navBookOf0 = F => F.U > 1e-9 ? (F.cash + shareBook(F) - bizLoanOf(F)) / F.U : 0;   // a unit, shares at book value (finWorth)
 const stakesOf = p => p.fu || [];
 const stakeIn = (p, F) => stakesOf(p).find(s => s.m === F.id - 1) || null;
 const stakeOf = p => stakesOf(p).reduce((a, s) => a + s.u * navOf(S.cit[s.m]), 0);       // their money in funds (cents)
@@ -5575,8 +5642,10 @@ const offerValue = (c, f, wage) => wage * (penOn(f) ? 1 + penValue(c) : 1);     
 const trustC = () => S.cit[S.trust];
 const penBen = e => PEN_ACC * e.yrs * e.pay * e.cut;                                     // yearly benefit, cents
 const penYear = c => c.pens.reduce((a, e) => a + penBen(e), 0);
-const navBook = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + shareBook(trustC())) / S.ru : 1;     // cents per unit
-const navMkt = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + stocksOf(trustC())) / S.ru : 1;
+const navBook = () => FRZ ? frozen(FRZ.g, "book", navBook0) : navBook0();
+const navBook0 = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + shareBook(trustC())) / S.ru : 1;     // cents per unit
+const navMkt = () => FRZ ? frozen(FRZ.g, "mkt", navMkt0) : navMkt0();
+const navMkt0 = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + stocksOf(trustC())) / S.ru : 1;
 const raValue = c => (c.ra || 0) * navMkt();
 const penUnits = () => S.firms.reduce((a, f) => a + (f.pen ? f.pen.u : 0), 0);
 function buyUnits(amt) { const n = amt / navMkt(); trustC().cash += amt; S.ru += n; return n; }
@@ -6551,7 +6620,7 @@ function recordHistory() {
   // children included, whose household has no home.
   const heads = adults.filter(c => c.with < 0); h.heads.push(heads.length);
   h.own.push(heads.length ? Math.round(heads.filter(c => homeStatus(c) === "Owns").length / heads.length * 1000) / 10 : 0); h.homeless.push(live.filter(c => dwelling(c) < 0).length);
-  { const nw = adults.map(netWorth); h.gini.push(gini(nw));
+  { const nw = withFrozen(() => adults.map(netWorth)); h.gini.push(gini(nw));
     // Top 10% of adults' share of all net worth, in %; Gini of each adult's income over the last INC_DAYS days. (Children own nothing.)
     const tot = nw.reduce((a, b) => a + b, 0), top = nw.slice().sort((a, b) => b - a).slice(0, Math.max(1, Math.round(adults.length / 10))).reduce((a, b) => a + b, 0);
     h.top10.push(tot > 0 ? top / tot * 100 : 0); h.giniInc.push(gini(adults.map(c => c.inc))); h.bkCum.push(S.bankruptcies); }
@@ -6580,12 +6649,14 @@ function recordHistory() {
   // Total market value of every standing home and of every open business (share price x shares), in cents.
   h.homesVal.push(liveHouses().reduce((a, x) => a + houseValue(x), 0)); h.bld.push(S.mkt.bld / 100);   // the going construction quote, dollars a unit
   h.bizVal.push(openFirms().reduce((a, f) => a + f.sp * f.shares, 0));
+  withFrozen(() => {
   h.netWorth.push(S.cit.reduce((a, c) => a + (c.trust ? 0 : netWorth(c)), 0));   // all citizens' market-value net worth, in cents
   { const p = [0, 0, 0, 0, 0, 0];   // its pieces, which add up to it exactly: homes and empty lots, business buildings, shares, retirement accounts, cash + savings + rent owed to them, minus debts
     for (const c of S.cit) { if (c.trust) continue;
       p[0] += homeValue(c); p[1] += propsOfC(c); p[2] += shareValue(c); p[3] += c.ra * navMkt(); p[4] += c.cash + c.dep + c.rentClaim;
       p[5] -= loanOf(c) + bizLoanOf(c) + c.debt + c.rentDebt; }
     p.forEach((v, k) => h.nwParts[k].push(v)); }
+  });
   // Retirement savings: personal accounts and employer pension funds at market value; businesses offering a pension and
   // the share of workers at one; what retirees got today from pensions, their accounts and everything else (dividends,
   // rent, interest), per retiree, kept as running totals so the chart can show the past year's.
