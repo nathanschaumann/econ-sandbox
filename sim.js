@@ -1744,6 +1744,14 @@ function canLend(b, amt, books, out = 0) {
   const k = books.get(b.id), res = b.res - out;                       // (construction loans promised and not yet drawn are paid from the vault as drawn, like any withdrawal)
   return res >= amt && b.eq >= CAP_REQ * (k.L + amt) && res - amt + ibSpare(b, books) >= RESERVE * (k.D - out);
 }
+// What bank b could lend today under its own limits (the most canLend allows): public, so borrowers ask only a bank whose
+// figure covers the loan (Nathan via a side chat, 2026-12-06: "no business should ever approach a bank asking for more
+// money than it has to lend").
+function lendCap(b, books, out = 0) {
+  const k = books.get(b.id), res = b.res - out;
+  return Math.max(0, Math.floor(Math.min(res, b.eq / CAP_REQ - k.L, res + ibSpare(b, books) - RESERVE * (k.D - out))));
+}
+const maxLendCap = (books = bookMap()) => Math.max(0, ...bankList().map(b => lendCap(b, books)));
 const cheapestBank = () => bankList().sort((x, y) => x.rate - y.rate || x.id - y.id)[0];
 /* ---- Pricing each loan (see DECISIONS, "Banks price each loan") ----
    A bank prices every loan for the borrower in front of it. Borrower q: amt (cents), n (months), Y (monthly income that
@@ -1807,8 +1815,12 @@ function bestOffer(q, books, c = null, out = 0, accept = null) {
   if (accept) offers = offers.filter(accept);
   if (!offers.length) { q.why = "price"; return null; }
   offers.sort((x, y) => x.r - y.r || x.b.id - y.b.id);
-  for (const o of offers) if (canLend(o.b, q.amt, books, c && c.bk === o.b.id ? out : 0)) { if (o !== offers[0]) { offers[0].b.ratDay += q.amt; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1; } return o; }
-  offers[0].b.ratDay += q.amt; q.why = "money"; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1;
+  // Turned away for money counts toward a bank's scarcity price (b.ratDay -> b.lam) only if it could have made the loan with
+  // more money in its vault: its equity allows a loan that size. A loan bigger than that is no sign its money is too cheap
+  // (seed 3: $2-4M construction loans against a $352k vault, refused daily, drove First Bank's rate 5% -> 33%).
+  const turnedAway = b => { if (q.amt <= Math.max(0, b.eq / CAP_REQ - books.get(b.id).L)) { b.ratDay += q.amt; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1; } };
+  for (const o of offers) if (canLend(o.b, q.amt, books, c && c.bk === o.b.id ? out : 0)) { if (o !== offers[0]) turnedAway(offers[0].b); return o; }
+  turnedAway(offers[0].b); q.why = "money";
   return null;
 }
 // Borrowers as the bank sees them.
@@ -3405,6 +3417,7 @@ function buildPlans() {
     if (f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0) for (let x = f.revY * 365, i = 0; i < 20 && x >= 100; x /= 2, i++) if (wouldLend(coQ(f, Math.round(x), WAGE_LOAN_MONTHS, 0, "w"))) { wRoom = x; break; }
     let fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU) + conUndrawn(f), k = 0, specV = 0, specU = 0, specN = 0;   // (+ what its banks promised and it hasn't drawn)
     f.plan = null;
+    const lendMax = maxLendCap();
     for (; k < permLeft; k++) {                                        // its next building, then the one after: the most profitable design on the best lot (bestSite)
       const fits = d => {                                              // it earns more than its crew cost, and its own money or a construction loan covers the crew
         const L = S.lots[d.lot]; if (!((d.p + cu * d.U) / d.U >= cu)) return false;
@@ -3412,6 +3425,7 @@ function buildPlans() {
         const open = conLoans(f).reduce((a, l) => a + (l.h == null && !l.seized ? Math.max(l.bal, l.lim) : 0), 0), need = Math.ceil(cu * (specU + d.U) - fund);
         const val = d.n * d.V, yrs = (d.n * d.V / Math.max(1, d.p + cu * d.U + L.paid) - 1) / buildRate();   // (its value, and the years it carries it on average)
         if (open + need > cu * d.U) return false;                      // on credit: the building, up to its crew cost
+        if (need > lendMax) return false;                              // more than any bank has to lend (public): not asked
         if (!conLoan(f, need, val, o => (val / (1 + (o.r / 100 + REQ_PREMIUM) * yrs) - L.paid) / d.U >= cu)) return false;
         fund += need; return true;
       };
@@ -3419,7 +3433,13 @@ function buildPlans() {
       // day 210: a 13-unit building half under way gave way to an 81-unit design no bank would fund, and its crew of 25
       // stood idle until a short payday let 11 go at once).
       let d = bestSite(cu, ahead + specN, taken, free); if (!d) break;
-      if (!fits(d)) { const m = fund / cu - specU; d = m > 0 ? bestSite(cu, ahead + specN, taken, free, m) : null; if (!d || !fits(d)) break; }
+      // (2026-12-06, Nathan via a side chat: "builders should switch to smaller projects if there isn't enough money to fund
+      // bigger ones") First the best design its own money plus the most any bank has to lend covers, then its own money's.
+      if (!fits(d)) {
+        const m2 = (fund + lendMax) / cu - specU, d2 = m2 > 0 && lendMax > 0 ? bestSite(cu, ahead + specN, taken, free, m2) : null;
+        if (d2 && fits(d2)) d = d2;
+        else { const m = fund / cu - specU; d = m > 0 ? bestSite(cu, ahead + specN, taken, free, m) : null; if (!d || !fits(d)) break; }
+      }
       const lot = d.lot, v = (d.p + cu * d.U) / d.U;                   // what a unit of its work earns in this building
       if (!f.plan) f.plan = d;
       taken.add(lot); work.push([d.U, v, v]); specV = v; specU += d.U; specN += d.n;

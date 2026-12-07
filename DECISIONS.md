@@ -2860,3 +2860,15 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
 - Earnings risk (`f.fv`) is measured over 90-day changes (`FV_SPAN`), not daily changes scaled to a year.
 - Seeds 1 and 3, 1,500 days: no thicker market (a sale on 6-15% of business-days), price/value 0.44-0.83, index 7 and 33.
   Earnings value still swings ~200% a year over 90-day spans.
+
+## Loans sized to what banks have to lend (Nathan via a side chat, 2026-12-06)
+- "No business should ever approach a bank asking for more money than it has to lend ... builders should switch to
+  smaller projects" ("shrink, yep"). `lendCap(b)`: the most `canLend` allows today, public. A builder whose next building
+  needs a construction loan above the biggest bank's figure isn't asked; it plans the best design its own money plus
+  that figure covers, else its own money's (same profit test).
+- A refusal raises a bank's scarcity price (`b.ratDay` -> `b.lam`) only if its equity allowed a loan that size (it could
+  have lent it with more money in its vault). Seed 3: $2-4M construction loans against a $352k vault, refused daily, had
+  taken First Bank's rate from 5% to 33%.
+- After: no oversized requests. Seeds 1, 3, 4 to day 450: rates peak 27.5%, 30.2%, 10.3%. In 1 and 3 the last bank has
+  lent nearly everything (loans ~$1.9M, vault near its 10% reserve) and still turns away mortgages ($375-390k) and
+  business loans that borrowers would take at that rate: real scarcity, priced by b.lam as designed.
