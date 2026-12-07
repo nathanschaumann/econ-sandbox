@@ -801,6 +801,8 @@ const MINIS = [
     series: [{ d: () => S.hist.unemp }], fmt: v => fmtNum(v), int: true },
   { id: "own", title: "Homeowners", tip: () => "Share of households (an adult on their own, with any children and grown children still at home) living in a home they own. The US is about 65%." + ` The bank's rate on new mortgages today: ${S.rate.toFixed(2)}%/yr (it sets it for the most profit). Business loans: ${bizRateAvg().toFixed(2)}%/yr on average (mortgage rate + its risk premium), ${fmtC(bizLoanTotal(), 0)} owed by founders on ${S.bl.filter(l => !l.closed).length} startup loans and ${fmtC(coLoanTotal(), 0)} by businesses for capital; ${S.bizDefaults} have closed owing. Owners who left for another job kept ${S.handoffs} businesses running with their staff; ${S.bizSales} were sold to a new owner instead of closing.`,
     series: [{ d: () => S.hist.own }], fmt: v => v + "%", axis: v => v + "%", lo: 0, hi: 100 },
+  { id: "homes", title: "Homes", tip: "Homes standing in town today, each apartment counted as one. Rises as builders finish homes, falls when one is torn down.",
+    series: [{ d: () => S.hist.homesN || [] }], fmt: v => fmtNum(v), int: true },
   { id: "homeless", title: "Homeless", tip: "People with no home, children included: their household was evicted, or couldn't pay the cheapest empty rent. Grown children living with a parent aren't homeless.",
     series: [{ d: () => S.hist.homeless }], fmt: v => fmtNum(v), int: true },
   { id: "bk", title: "Bankruptcies per year", tip: "Bankruptcy filings in the past 365 days (since day 0 during the first year). Each wipes the citizen's debt: the bank loses what's left after a lost home, landlords lose unpaid rent. No mortgage for 7 years.",
@@ -1713,7 +1715,7 @@ const WIDE_GRAPHS = ["money", "m_msupply", "tech", "worth", "bizMv", "bizTr", "m
 for (const g of GRAPHS) if (WIDE_GRAPHS.includes(g.id)) g.sec.classList.add("g-wide");
 const GRAPH_SECTIONS = [
   ["Goods & services prices", PANELS.slice(0, 10).map(P => P.id)],
-  ["Housing", ["homePrice", "bldPrice", "rent", "ratio", "m_own", "m_homeless"]],
+  ["Housing", ["homePrice", "bldPrice", "rent", "ratio", "m_homes", "m_own", "m_homeless"]],
   ["Cost of living", ["cpi", "m_infl", "bigMac"]],
   ["Money & banking", ["money", "save", "vel", "rate", "m_msupply"]],
   ["Stock market", ["index", "bizMv", "bizTr", "m_mm"]],

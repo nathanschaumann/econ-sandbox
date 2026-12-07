@@ -6277,6 +6277,8 @@ function recordHistory() {
     h.m1.push(m1 / 100); h.m2.push(m2 / 100); }
   if (!h.mmN) h.mmN = Array(h.rsAvg.length).fill(null);
   h.mmN.push(S.cit.filter(c => c.mm && !c.dead).length);   // market makers at work
+  if (!h.homesN) h.homesN = Array(h.rsAvg.length).fill(null);
+  h.homesN.push(liveHouses().length);   // homes standing (each apartment counts as one)
   h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());
   h.rate.push(S.rate); h.bizRate.push(bizRateAvg());
   // Each bank's mortgage and savings rates (null while it isn't open), and the interbank rate.
