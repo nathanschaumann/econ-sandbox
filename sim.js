@@ -4271,12 +4271,24 @@ function needSellP(c) {
 // price and their own value that brings the most expected money: ask × the chance a buyer values the share at least that
 // much. They know others' views of a share spread around theirs as their own does (opinion, ±OPINION_SD), centred on
 // what it's worth without their own view.
-function bestAsk(c, f, v) {
-  const m = v / (1 + opinion(c, f)), wd = OPINION_SD * Math.sqrt(3), U = m * (1 + wd), L = m * (1 - wd), lo = Math.min(f.sp, L), hi = Math.max(f.sp, v);   // (with the order book the last sale's price is no floor: 2026-12-06)
+// What they gain by selling at a is a less what keeping the share is worth to them (keep), so the ask maximizes (a - keep) ×
+// the chance a buyer pays it (Night round 1, 2026-12-07; as the opening ask). Before: a × the chance, as if an unsold share
+// were worth nothing to them: that ask was always the lowest any buyer might value it (~26% under value), every trim
+// sold there, and prices sat at 0.55-0.9 of value. An order that doesn't fill waits and is re-decided on their next look.
+function bestAsk(c, f, v, keep = 0) {
+  const m = v / (1 + opinion(c, f)), wd = OPINION_SD * Math.sqrt(3), U = m * (1 + wd), L = m * (1 - wd), lo = Math.max(keep, Math.min(f.sp, L)), hi = Math.max(f.sp, v, lo);   // (with the order book the last sale's price is no floor: 2026-12-06)
   const pBuy = a => Math.max(0, Math.min(1, (U - a) / Math.max(1e-9, U - L)));
-  let best = lo, bv = lo * pBuy(lo);
-  for (let k = 1; k <= 20; k++) { const a = lo + (hi - lo) * k / 20, e = a * pBuy(a); if (e > bv) { bv = e; best = a; } }
+  let best = lo, bv = (lo - keep) * pBuy(lo);
+  for (let k = 1; k <= 20; k++) { const a = lo + (hi - lo) * k / 20, e = (a - keep) * pBuy(a); if (e > bv) { bv = e; best = a; } }
   return best;
+}
+// What one more share of f is worth to someone holding `shares` of it (wantStock): the price at which they'd want to hold
+// exactly what they hold. Above it they'd rather sell; below it, keep.
+function keepPrice(c, f, v, room, shares, sc = 1) {
+  let lo = 1, hi = Math.max(f.sp, v, 2);
+  if (wantStock(c, f, v, room, hi) * sc >= shares * hi) return hi;
+  for (let k = 0; k < 24; k++) { const px = (lo + hi) / 2; if (wantStock(c, f, v, room, px) * sc >= shares * px) lo = px; else hi = px; }
+  return lo;
 }
 function wantStock(c, f, v, room, px = f.sp) {   // px: what a share would cost them (a buyer: the best offer if under the last price)
   const p = needSellP(c), rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v - px) / Math.max(1, px) - rf,
@@ -4613,7 +4625,7 @@ function stockDay(essDay) {
         if (f.ipo) continue;   // its founder is offering it at the opening ask
         const qty = Math.min(h.shares, Math.floor((h.shares * f.sp - w * sc) / Math.max(1, f.sp)));
         if (qty <= 0) continue;
-        const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : bestAsk(c, f, v);   // (no floor under what they think it's worth: Nathan, 2026-12-06)
+        const k = v < f.sp ? "profit" : "rebal", lim = k === "profit" ? v : bestAsk(c, f, v, keepPrice(c, f, v, room, h.shares, sc));   // (no floor under what they think it's worth: Nathan, 2026-12-06)
         placeOrder(f, "a", { ci: i, k, lim: Math.max(1, Math.round(lim)), qty }); selling = true;
       }
     }
@@ -4670,7 +4682,10 @@ function stockDay(essDay) {
     // is re-estimated daily from lumpy dividends and sales, and those day-to-day wobbles mostly cancel out; counted day by
     // day and scaled to a year they read as ~250% a year (seed 1) and buyers wanted ~1% of their money in any one share.
     { const R = f.fRing || (f.fRing = []); R.push(fund[f.id]); if (R.length > FV_SPAN + 1) R.shift();
-      if (R.length === FV_SPAN + 1 && R[0] > 0) { const r = Math.log(fund[f.id] / R[0]), x = r * r / FV_SPAN; f.fv = (f.fv ?? RV0) + (x - (f.fv ?? RV0)) / RV_DAYS; } }
+      // Its spread around its own trend, not the raw size of its changes (Night round 1, 2026-12-07): a value that grows
+      // steadily (year one's prices rising ~4x) is no risk to a holder, who knows what it will be; only the part they can't
+      // foresee is. Counting the trend too read Farming Co.'s steady rise as swings of ~130% a year.
+      if (R.length === FV_SPAN + 1 && R[0] > 0) { const r = Math.log(fund[f.id] / R[0]); f.fr1 = (f.fr1 ?? 0) + (r - (f.fr1 ?? 0)) / RV_DAYS; f.fr2 = (f.fr2 ?? RV0 * FV_SPAN) + (r * r - (f.fr2 ?? RV0 * FV_SPAN)) / RV_DAYS; f.fv = Math.max(0, f.fr2 - f.fr1 * f.fr1) / FV_SPAN; } }
     f.fundPrev = fund[f.id];
     f.spPrev = f.ipo ? 0 : f.sp; f.shPrev = f.shares;
   }
