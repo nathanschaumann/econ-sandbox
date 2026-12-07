@@ -437,11 +437,11 @@ function bizHover(cv, key, geomKey, hoverKey, draw, fmt, what) {
     const r = cv.getBoundingClientRect(), a = G.area;
     const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
     const d = Math.round(G.i0 + f * (G.i1 - G.i0)); ui[hoverKey] = d;
+    draw();   // redraw first, so the pop-up uses the same five businesses (and colours) as the chart on screen
     const rows = G.top.map(([id, b], k) => { const j = bizAt(b, d); return j < 0 ? null : { v: b[key][j], html: `<span style="color:${BIZ_COLS[k]}">●</span> ${esc(S.firms[id].name)} <b>${fmt(b[key][j])}</b>${j === b.len - 1 && S.firms[id].closed ? " (closed)" : ""}` }; })
       .filter(Boolean).sort((x, y) => y.v - x.v).map(x => x.html);   // highest first
     const n = G.all.filter(([, b]) => bizAt(b, d) >= 0).length;
     showChartTip(`Day ${d}: ${what}<br>${rows.join("<br>") || "none of the five yet"}<br><span style="opacity:.7">${n} business${n === 1 ? "" : "es"} on the chart that day</span>`, e.clientX, e.clientY);
-    draw();
   });
   cv.addEventListener("mouseleave", () => { ui[hoverKey] = null; hideChartTip(); draw(); });
 }
