@@ -3503,7 +3503,7 @@ function buildPlans() {
     for (; k < permLeft; k++) {                                        // its next building, then the one after: the most profitable design on the best lot (bestSite)
       const fits = d => {                                              // it earns more than its crew cost, and its own money or a construction loan covers the crew
         const L = S.lots[d.lot]; if (!((d.p + cu * d.U) / d.U >= cu)) return false;
-        if (cu * (specU + d.U) <= fund) return true;                    // its own money doesn't cover this building's crew: a construction loan on it, if a bank prices one it can take
+        if (cu * (specU + d.U) <= fund) return true;                    // its own money covers this building's crew; if not, a construction loan on it, if a bank prices one it can take
         const open = conLoans(f).reduce((a, l) => a + (l.h == null && !l.seized ? Math.max(l.bal, l.lim) : 0), 0), need = Math.ceil(cu * (specU + d.U) - fund);
         const val = d.n * d.V, yrs = Math.log(Math.max(1, d.n * d.V / Math.max(1, d.p + cu * d.U + L.paid))) / Math.log(1 + buildRate());   // (its value, and the years it carries it on average)
         if (open + need > cu * d.U) return false;                      // on credit: the building, up to its crew cost
@@ -3591,7 +3591,7 @@ function specBuild(f) {
 }
 /* ---- How fast things let or sell at an asking price (Nathan, 2026-12-02: every landlord and seller chooses for itself; no
    vacancy target, weekly cuts, starting markups or give-up dates) ----
-   One record per market (S.hz): homes to let (R: ask vs the home's market rent), business buildings to let (B: ask vs
+   One record per market (S.hz): homes to let (R: ask vs what renters earn, letRef), business buildings to let (B: ask vs
    bizRentMkt), homes for sale (S: ask vs the home's value), business property for sale (P: ask vs propVal). Every day each
    empty or listed one adds a day at z = log(ask ÷ reference) and each letting or sale an event at its z; both fade with a
    year's memory. A daily fit gives the chance a day of letting or selling at z: λ(z) = e^(a − e·z) (the usual
@@ -3726,8 +3726,8 @@ function sellerAsk(H, ref, rho, c, D = 0) {
   }
   return { z: bz, w: best };
 }
-// The share of the time a home is let at rent r and the value of a letting at r (cents: its rent for the expected tenancy,
-// discounted at ρ a day; tenancies end at μ(r), the record of tenancies ending at each rent).
+// The value of a letting at rent r (cents: its rent for the expected tenancy, discounted at ρ a day; tenancies end at μ(r),
+// the record of tenancies ending at each rent) and the discounted chance the tenancy has ended.
 const letPay = (h, rho) => z => { const r = letRef(h) * Math.exp(z), m = hzRate(S.hz.RE, z); return r / 30 / (m + rho); };
 const letJ = rho => z => { const m = hzRate(S.hz.RE, z); return m / (m + rho); };
 // A landlord's waiting cost: their mortgage rate on it, else their bank's savings rate (a day).
@@ -3876,8 +3876,8 @@ function housingDay(essDay) {
   //    and the arrears become their debt to the landlord (see addRentDebt). While behind they can't move to a cheaper home. At renewal the
   //    landlord sets the rent it would ask if the home were empty (rentTarget: a higher rent against the chance and cost of
   //    it sitting empty), with no limit on how far it moves from the old rent. The tenant moves (their own choice) when an
-  //    empty home is worth more to them (homeTaste) less its asking rent than this one less its rent, by more than a year's
-  //    worth of the cost of moving (MOVE_DAYS of their household income: time off, hauling), within their own rent budget
+  //    empty home is worth more to them (homeTaste) less its asking rent than this one less its rent, by more, over a
+  //    year, than the cost of moving (MOVE_DAYS of their household income: time off, hauling), within their own rent budget
   //    (maxRent: what their spending plan leaves after the household's essentials) and their cash.
   const vacant = () => liveHouses().filter(h => h.occ < 0 && h.ownerC >= 0 && !h.fore);   // empty homes a citizen owns (listed ones too)
   // The most rent a household would pay (cents a month): what they pay now
@@ -3973,7 +3973,7 @@ function housingDay(essDay) {
   //    taste 2026-12-03). The full monthly cost of owning: interest on the loan (at the offer's rate), the interest the down
   //    payment no longer earns (their bank's savings rate), keeping it (the cheaper of a month of repairs and running it down,
   //    keepMonth: night round 2); no bet on the price
-  //    trend (night round 1); principal repaid is saving, not a cost. (The sim has no moving costs.) Each listed home is
+  //    trend (night round 1); principal repaid is saving, not a cost. (Buying counts no moving costs.) Each listed home is
   //    worth something to them a month (homeTaste); they pick the one whose worth less the cost of owning it at its ask is
   //    highest, and buy it when that beats where they live now (its worth to them less their rent; living with family: a
   //    standard home at the market rent; homeless: anything beats it) and a bank will lend (the bank judges whether their
@@ -4188,7 +4188,7 @@ function zUpper(q) {
 // record: each payday's change in free cash is one reading with its own swing (f.flowV, its variance), and the forecast one
 // whose error is as wide as founders' forecasts have turned out (forecastSpread: the variance of earnings a month run ÷
 // forecast over the town's finished startups, as if SU_PRIOR of them had been off by their whole forecast either way). The
-// forecast then counts as flowV ÷ (forecast × spread)² paydays (the usual weighting of two noisy estimates by their
+// forecast then counts as flowV ÷ (forecast² × spread) paydays (the usual weighting of two noisy estimates by their
 // precision). As a full year, round 27 (seed 1, day 184): a repair cohort losing $17-256 a payday on 1-3 paydays of record
 // still read $1.5-9k a month, and its owners kept paying crews its sales didn't carry.
 function forecastSpread() {
@@ -4282,9 +4282,8 @@ function payOwners(f, amount, capital = 0) {
    Every business has f.shares shares (SHARES at opening; more if it issues new ones), held in
    f.owners [{ci, shares}] and mirrored in each owner's c.hold [{f, shares}]. Each day citizens
    with spare savings bid and owners who need cash, think a price too high, or hold too much
-   in shares ask; each business clears in one call auction at the price that trades the most
-   shares. Trades move cash between citizens; new shares move cash from the buyer to the
-   business. f.sp = share price in cents (last trade, or nudged halfway to an unfilled quote). */
+   in shares ask; each business trades through a standing order book (below). Trades move cash between citizens; new shares move cash from the buyer to the
+   business. f.sp = share price in cents (the last trade's price). */
 const reqYield = () => Math.max(INVEST_YIELD, (S && S.savAvg != null ? S.savAvg : params.saveRate) / 100 + REQ_PREMIUM);   // yield buyers want: savings rate + a risk premium, at least the landlords' 7%
 // Dividends per share over the last year, in cents. Young businesses annualize what they've
 // paid; before a business has paid anything, a guess from its sales (the owners' cut of them).
@@ -4361,7 +4360,7 @@ const riskAversion = c => 2 + 4 * ((c.id * 0.7548776662466927) % 1);
 // Risk (2026-12-06, Nathan via a side chat): an owner who keeps the share bears the business's own ups and downs (the
 // variance of what a share is worth on its earnings, fundPS: f.fv); one who may have to sell soon bears the share
 // price's (f.rv), since they may sell on a bad day. Each weighs the two by their own chance of needing to sell within a
-// year: a year of their bills against what they have in cash and savings (needSellP). (Before: the price's variance
+// year: the part of a year's bills their income won't cover against what they have in cash and savings (needSellP). (Before: the price's variance
 // only, so a falling, jumpy price made holders want less, sell, and push it down further.)
 // The chance of needing to sell (Nathan 2026-12-06: "jumpy prices shouldn't deter buyers very much. a little, but not
 // much"): the part of a year's bills their income won't cover, against what they have in cash and savings to cover it.
@@ -4541,7 +4540,7 @@ function bestQuotes(f) {
   const B = (S.book || {})[f.id]; if (!B) return { bid: null, ask: null };
   return { bid: B.b.length ? Math.max(...B.b.map(o => o.lim)) : null, ask: B.a.length ? Math.min(...B.a.map(o => o.lim)) : null };
 }
-// Selling right now (not waiting for the daily auction): qty shares of f, to the best bids anyone
+// Selling right now (not leaving an order to rest): qty shares of f, to the best bids anyone
 // with spare savings will make, down to `disc` of the price. Returns the cash raised.
 function sellNow(c, f, qty, disc, kind, essDay, fund) {
   // The floor is set from yesterday's closing price, so several sales in one day can't keep knocking it down.
@@ -4709,7 +4708,7 @@ function stockDay(essDay) {
     if (c.dead || isMinor(c) || c.mm) continue;   // (market makers trade by their own rules: mmDay)
     const spare = investable(c, essDay), stocks = stocksOf(c);
     let selling = false;
-    // Sellers. Short of cash (or in debt): sell enough at a small discount to cover it.
+    // Sellers. Short of cash (or in debt): sell enough into waiting bids to cover it.
     const need = owes(c) > 0 ? owes(c) : Math.max(0, 30 * essDay + housingCost(c) - c.cash - c.dep);
     if (need > 0 && c.hold.length) {
       // Short of cash: no bids; they sell today into the waiting buy orders, best price first, as low as it takes, until
@@ -4727,7 +4726,7 @@ function stockDay(essDay) {
       cancelOrders(i, null, "a");   // looking at the market: their offers re-decided
       // Selling what they hold beyond what they want (wantStock; all of them together at most the money they can put at
       // risk): a holding they think overpriced ("profit"), at no less than what they think it is worth; one that is just
-      // too big for its risk ("rebal"), a little under the price.
+      // too big for its risk ("rebal"), at the ask that brings them most (bestAsk).
       const room = Math.max(0, spare + stocks), ws = c.hold.map(h => { const f = S.firms[h.f], v = valueOf(c, f, fund); return [h, f, v, wantStock(c, f, v, room)]; });
       const tot = ws.reduce((a, x) => a + x[3], 0), sc = tot > room ? room / tot : 1;
       for (const [h, f, v, w] of ws) {
