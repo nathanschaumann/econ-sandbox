@@ -8,14 +8,16 @@ A small-town economy simulation in the browser (served at nschaumann.com/econ-sa
   (`scripts/load-sim.js`: `require('./scripts/load-sim.js')('newSim(1); …; return S.hist')`; `SIM=path` swaps the file).
 - `ui.js` — formatting, charts, tables, map, controls, boot. Inserts `selftest.js` only when the hash has `selftest`.
 - `selftest.js` — the self-test; each check is `sec(keys, fn)`, isolated from the others.
-- `DECISIONS.md` — current rules and why, by topic, plus the latest 16-seed table and open questions. Read the
-  topic you're touching before changing a rule; update it in the same commit.
+- `RULES.md` — the rules as they stand, and why, by topic, plus open problems. Read the topic you're touching before
+  changing a rule; when a rule changes, revise it there in place in the same commit (never append dated entries).
+- `HISTORY.md` — how each rule came about (rounds, traces, result tables). Optional reading; a short dated note may be
+  appended.
 - `SPEC.md` — the original one-page spec (history).
 
 ## Checks
 - `scripts/quick.sh` — 4 seeds × 5 years in Node (~20 s): collapses, unemployment, CPI, homeless, owners, loan rates,
   startups, money adds up. Iterate with this.
-- `scripts/full.sh [years] [outdir]` — 16 seeds × 20 years, 4 at a time (~35 min): the DECISIONS.md results table.
+- `scripts/full.sh [years] [outdir]` — 16 seeds × 20 years, 4 at a time (~35 min): the results tables in HISTORY.md.
 - `scripts/selftest.sh [page]` — headless Chrome at 1280×800 and 1680×1050; prints ALL PASS or the failing checks.
   `ONLY=key1,key2` runs just those sections (seconds); `SIZES=1280,800` one size; `RAW=file` keeps the JSON.
 
