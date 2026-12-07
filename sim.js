@@ -3875,7 +3875,7 @@ function housingDay(essDay) {
   //    the arrears, paying arrears first; if they're still a full month or more behind, they're evicted
   //    and the arrears become their debt to the landlord (see addRentDebt). While behind they can't move to a cheaper home. At renewal the
   //    landlord sets the rent it would ask if the home were empty (rentTarget: a higher rent against the chance and cost of
-  //    it sitting empty), moving at most "Price change per week" from the old rent. The tenant moves (their own choice) when an
+  //    it sitting empty), with no limit on how far it moves from the old rent. The tenant moves (their own choice) when an
   //    empty home is worth more to them (homeTaste) less its asking rent than this one less its rent, by more than a year's
   //    worth of the cost of moving (MOVE_DAYS of their household income: time off, hauling), within their own rent budget
   //    (maxRent: what their spending plan leaves after the household's essentials) and their cash.
