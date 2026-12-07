@@ -1811,7 +1811,7 @@ document.getElementById("hiddenGraphs").addEventListener("click", e => {
   applyGraphs();
 });
 function drawGraphs() {
-  if (GRAPHS.some(g => g.id.startsWith("price") && graphShown(g.id) && !g.sec.hidden)) drawPrices();
+  if (GRAPHS.some(g => !g.draw && graphShown(g.id) && !g.sec.hidden)) drawPrices();   // any shown price-style chart (goods, home price, rent...), wherever it sits
   for (const g of GRAPHS) if (g.draw && graphShown(g.id) && !g.sec.hidden) g.draw();
 }
 
