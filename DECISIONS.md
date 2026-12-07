@@ -3124,3 +3124,15 @@ Before → after, 3 years each (money adds up every day in every run):
 quick.sh (4 seeds × 5 years, before → after): bank failures a seed 0.8 → 0.0, mortgage rate 17.4% → 12.5%, homes built
 5.9 → 4.25 a year (99 → 91 homes at year 5), homeless 0.18 → 0.14, unemployment 1.00% → 1.06% (worst day 34.5% → 36.2%),
 CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
+
+## Home shopping by each household's investing activity (Nathan via a side chat, 2026-12-07)
+- "That fixed number between 0 and 1 should apply to home buying too. use the same number. Active person checks daily and
+  asks every bank, passive person checks every 6 months, asks only one bank"; "do a partial boost for homeless ... similar
+  treatment for others under pressure".
+- The household head's `investAct` decides, for buying to live in and to let. Chance of checking the listings today:
+  HOME_LOOK_MAX_DAYS^-(1 − a), 180 = about every 6 months for the most passive (shares keep 90). Banks asked for a mortgage
+  quote: their own bank, then others in turn, from 1 (passive) to all (active) (`homeBanks`, `bestOffer`'s `banks`).
+- Partial boost +0.5 (HOME_PRESS_BOOST, at most 1): the homeless, and renters whose rent rose at their last renewal
+  (`h.rentUpDay`, for a lease) or who are behind on rent. The day's draw is a hash of person and day (no rng draws).
+- quick.sh (4 towns × 5 years) after: no collapses, money adds up, mortgages 9.6%, homeless 0.32, owners 79.8%, 118 s
+  (308 s before the same day's bank-offer speedup and this).

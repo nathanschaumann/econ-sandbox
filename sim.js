@@ -1840,8 +1840,8 @@ function offerFrom(b, q) {
 // "risk" (no bank would lend at any rate), "price" (no offer they'd take) or "money" (no bank with the money).
 // Whether some bank would make loan q today (an offer and the money to lend it), without the side effects of asking.
 function wouldLend(q, books = bookMap()) { return bankList().some(b => { const o = offerFrom(b, q); return !!o && canLend(b, q.amt, books, 0); }); }
-function bestOffer(q, books, c = null, out = 0, accept = null) {
-  let offers = bankList().map(b => offerFrom(b, q)).filter(Boolean);
+function bestOffer(q, books, c = null, out = 0, accept = null, banks = bankList()) {   // banks: the ones the borrower asks (default all)
+  let offers = banks.map(b => offerFrom(b, q)).filter(Boolean);
   if (!offers.length) { q.why = "risk"; return null; }
   if (accept) offers = offers.filter(accept);
   if (!offers.length) { q.why = "price"; return null; }
@@ -3889,7 +3889,7 @@ function housingDay(essDay) {
   for (const h of liveHouses()) {
     if (h.occ < 0 || h.ownerC < 0 || h.occ === h.ownerC || h.due !== S.day) continue;
     const t = S.cit[h.occ];
-    h.rent = rentTarget(h);                                           // renews at what the landlord would ask now (was at most a weekly price step from the old rent)
+    { const was = h.rent; h.rent = rentTarget(h); if (h.rent > was) h.rentUpDay = S.day; }   // renews at what the landlord would ask now (was at most a weekly price step from the old rent)
     const moveCost = MOVE_DAYS * monthlyInc(t) / 30;
     let cheaper = null;
     if (h.owed <= 0) {                                                 // a better home for them: worth more to them, less its rent, by more than moving costs
@@ -3998,6 +3998,8 @@ function housingDay(essDay) {
     if (c.dead || isMinor(c)) continue;
     const avail = c.cash + Math.min(c.dep, S.firms[c.bk].res), cushion = 30 * ownDay(c, essDay);
     if (owes(c) > 0) continue;                                         // debt gets paid before anything new is bought
+    const act = homeAct(c); if (!homeLooks(c, act)) continue;          // not checking the listings today
+    const myBanks = homeBanks(c, act); c.homeBanks = myBanks;
     const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask || a.id - b.id);
     const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
     let bidIn = false;
@@ -4018,7 +4020,7 @@ function housingDay(essDay) {
         const loan = price - Math.max(0, own);
         if (loan > 0) {
           if (!fit(price, loan, mortgagePay(loan, minRate), minRate)) return null;
-          const q = mortQ(c, loan, value, own), o = bestOffer(q, books, c, Math.max(0, own - c.cash), o => fit(price, loan, o.pay, o.r));
+          const q = mortQ(c, loan, value, own), o = bestOffer(q, books, c, Math.max(0, own - c.cash), o => fit(price, loan, o.pay, o.r), myBanks);
           if (!o) { if (why && q.why === "money") why.money = loan; return null; }
         } else if (!fit(price, 0, 0, 0)) return null;
         return loan;
@@ -4074,7 +4076,7 @@ function housingDay(essDay) {
       if (own < price * P.downPct / 100) continue;
       // A landlord takes a loan only at a rate at which the home still pays (see gain above).
       const lets = !b.moveIn && loan > 0 ? x => incomeValue(h, lw(h), ((price - loan) * b.yI + loan * x.r / 100) / price) >= price : null;
-      const o = loan > 0 ? bestOffer(mortQ(c, loan, houseValue(h), price - loan, b.moveIn ? 0 : lw(h)), books, c, Math.max(0, price - loan - c.cash), lets) : null;   // the lowest offer from a bank with the money
+      const o = loan > 0 ? bestOffer(mortQ(c, loan, houseValue(h), price - loan, b.moveIn ? 0 : lw(h)), books, c, Math.max(0, price - loan - c.cash), lets, c.homeBanks || undefined) : null;   // the lowest offer from a bank with the money
       if (loan > 0 && !o) continue;
       const mine = S.firms[c.bk];
       if (c.cash + loan + Math.min(c.dep, mine.res - (o && o.b === mine ? loan : 0)) < price) continue;
@@ -4343,6 +4345,30 @@ function investAct(c) {
 }
 const lookChance = c => Math.pow(LOOK_MAX_DAYS, -(1 - investAct(c)));          // chance of checking today: 1 (active) .. 1/90 (passive)
 const lookCount = (c, n) => Math.min(n, Math.round(LOOK_FEW + investAct(c) * Math.max(0, n - LOOK_FEW)));   // businesses looked at
+// Home shopping uses the same number (Nathan, 2026-12-07: "that fixed number between 0 and 1 should apply to home buying too"),
+// the household head's, for buying to live in or to let. The most active check the listings daily and ask every bank for a
+// mortgage quote; the most passive check once every HOME_LOOK_MAX_DAYS and ask only their own bank. Pressure gives a partial
+// boost (HOME_PRESS_BOOST, his "partial boost for homeless ... similar treatment for others under pressure"): the homeless,
+// and renters whose rent rose at their last renewal or who are behind on rent. The day's draw is a hash of person and day,
+// its own stream (no rng draws).
+const HOME_LOOK_MAX_DAYS = 180, HOME_PRESS_BOOST = 0.5;
+function homeAct(c) {
+  let a = investAct(headOf(c));
+  const hm = c.home >= 0 ? S.houses[c.home] : null, renting = hm && hm.ownerC !== c.id - 1;
+  if (dwelling(c) < 0 || (renting && (hm.owed > 0 || S.day - (hm.rentUpDay ?? -1e9) < LEASE_DAYS))) a = Math.min(1, a + HOME_PRESS_BOOST);
+  return a;
+}
+function homeDraw(c) {
+  let x = Math.imul((c.id * 2654435761) ^ (S.day * 40503), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+const homeLooks = (c, a) => homeDraw(c) < Math.pow(HOME_LOOK_MAX_DAYS, -(1 - a));
+// The banks they ask: their own bank first, then others in turn from theirs, 1 (passive) .. all (active).
+function homeBanks(c, a) {
+  const bs = bankList().slice().sort((x, y) => x.id - y.id); if (!bs.length) return bs;
+  const k = Math.max(1, Math.round(1 + a * (bs.length - 1))), i0 = Math.max(0, bs.findIndex(b => b.id === c.bk));
+  const out = []; for (let j = 0; j < bs.length && out.length < k; j++) out.push(bs[(i0 + j) % bs.length]); return out;
+}
 // What a citizen thinks a share is worth: fundamentals × market mood × their own view.
 const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + opinion(c, f));
 const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
