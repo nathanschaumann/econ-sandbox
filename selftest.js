@@ -1592,7 +1592,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       && S.mkt.land == null && S.hist.landVal == null && S.hist.bldVal == null;
     let m = S.mkt; const fx = (u, w, x) => Math.exp(m.th[1] * Math.log(u) + m.th[2] * Math.log(w) - m.th[3] * x);
     out.homeValueFromComps = liveHouses().every(h => Math.abs(houseValue(h) - m.price * fx(homeUnits(h), S.lots[h.lot].w, 1 - h.cond / 100)) < 1e-6 * houseValue(h) + 1e-6)
-      && Math.abs(m.price - Math.round(12 * m.rent * Math.exp(m.th[0]))) <= 1;
+      && Math.abs(m.price - Math.exp(m.th[0])) <= 1;
     // The same home near the centre is worth more than at the edge (comparables adjust for location).
     { const near = [...S.lots.keys()].filter(i => lotDist(i) < 0.3), far = [...S.lots.keys()].filter(i => lotDist(i) > 0.7), v = i => valueAt({ lot: i, bed: 2, q: 1 }, 100), avg = a => a.reduce((t, i) => t + v(i), 0) / a.length;
       out.centralHomesWorthMore = near.length > 3 && far.length > 3 && avg(near) > 1.2 * avg(far); out.homeCentreVsEdge = +(avg(near) / avg(far)).toFixed(2); }

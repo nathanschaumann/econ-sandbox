@@ -1376,16 +1376,15 @@ function initLots(seed) {
   S.lotWt = S.lots.map(L => L.w); S.hq = []; S.permitLog = []; S.lotSales = 0; S.rebuilds = 0; S.permitWaits = 0;
 }
 /* ---- Home values, empty lots and builders (Nathan, 2026-12-02: no land estimate anywhere) ----
-   Homes: valued as a whole from recent comparable sales. Every arm's-length sale (not a foreclosure, not an owner in debt
-   or broke selling under pressure) is recorded in S.comps: its price as a multiple of that day's market rent (a year of
-   S.mkt.rent, the rent of a standard home: the appraisers' "market conditions" adjustment, so a sale from last year still
-   says something today), its size and quality (units), its lot's location weight and its condition. Each day a weighted
-   sale says log(price ÷ a year's market rent) = a + β·log(units) + γ·log(location) − κ·(1 − condition/100) + its own
-   surprise; the level a moves COMP_GAIN of the way to each sale (so it's a weighted average of recent comparable sales, and
-   stays put when nothing sells), and β, γ, κ are refitted daily on the last two years' sales. That values every home:
-   S.mkt.price (a year's market rent × e^a: a new standard home on a lot of average location) × units^β × location^γ ×
-   e^(−κ·wear). So values follow the rental market (scarce homes: rents and values rise) and, through e^a, what buyers
-   actually pay for a year of rent. κ is the gap
+   Homes: valued as a whole from recent comparable sales. Every arm's-length sale (not a foreclosure, not a seller with
+   debts in collection: what the public record shows) is recorded in S.comps: its price (cents), its size and quality
+   (units), its lot's location weight and its condition. Each day a weighted sale says log(price) = a + β·log(units) +
+   γ·log(location) − κ·(1 − condition/100) + its own surprise; the level a moves COMP_GAIN of the way to each sale (so it's a
+   weighted average of recent comparable sales, and stays put when nothing sells), and β, γ, κ are refitted daily on the last
+   two years' sales. That values every home: S.mkt.price (e^a: a new standard home on a lot of average location) × units^β ×
+   location^γ × e^(−κ·wear). Values move only on sales (Night round 4, 2026-12-07: they were a year of S.mkt.rent × e^a, so
+   with 90-96% of households owning they followed the average rent of 1-6 sitting tenants: seed 1, day 810-870, $110k ->
+   $192k -> $71k with no sale moving it). κ is the gap
    between good-repair and run-down comparable homes: what a repair adds. S.mkt.sig = how far sales scatter around the fit.
    Day 0: the opening prices (P0 × the old condition curve) count as the town's first sales.
    Empty lots: builders bid what a new home there would sell for less its full cost (lotBid); recent empty-lot sales
@@ -1406,17 +1405,17 @@ function initComps(P0) {
   const m = S.mkt, hs = S.houses;
   m.th = [0, ...COMP0]; m.sig = COMP_SIG0; m.risk = 0; m.price = 1;
   const f = hs.reduce((a, h) => a + homeFactor(homeUnits(h), S.lots[h.lot].w, wearOf(h.cond), isApt(h)), 0), target = hs.reduce((a, h) => a + P0 * condF(h), 0);
-  m.th[0] = Math.log(target / f / yrRent()); m.price = yrRent() * Math.exp(m.th[0]);
+  m.th[0] = Math.log(target / f); m.price = Math.exp(m.th[0]);
   S.comps = hs.map(h => compRow(h, houseValue(h))); S.lotComps = []; S.bizComps = []; m.bq = 1;
   lotValues();
 }
 const yrRent = () => 12 * Math.max(1, S.mkt.rent);
 const compPred = h => S.mkt.th[0] + S.mkt.th[1] * Math.log(homeUnits(h)) + S.mkt.th[2] * Math.log(S.lots[h.lot].w) - S.mkt.th[3] * wearOf(h.cond) + S.mkt.th[4] * isApt(h);
-const compRow = (h, price) => ({ day: S.day, z: Math.log(price / yrRent()) - S.mkt.th[0], lu: Math.log(homeUnits(h)), lw: Math.log(S.lots[h.lot].w), x: wearOf(h.cond), a: isApt(h) });
+const compRow = (h, price) => ({ day: S.day, z: Math.log(price) - S.mkt.th[0], lu: Math.log(homeUnits(h)), lw: Math.log(S.lots[h.lot].w), x: wearOf(h.cond), a: isApt(h) });
 function compSale(h, price) {                                           // an arm's-length sale: moves the level and the spread
-  const m = S.mkt, r = Math.log(price / yrRent()) - compPred(h);
+  const m = S.mkt, r = Math.log(price) - compPred(h);
   S.comps.push(compRow(h, price)); m.th[0] += COMP_GAIN * r; m.sig = Math.sqrt(m.sig * m.sig + COMP_GAIN * (r * r - m.sig * m.sig));
-  m.price = yrRent() * Math.exp(m.th[0]);
+  m.price = Math.exp(m.th[0]);
 }
 // Daily: refit the size, location and condition adjustments on recent sales (their price vs the level when they sold):
 // the 5×5 normal equations (a free constant plus the size, location, condition and apartment-vs-house terms) with the ridge
@@ -1434,7 +1433,7 @@ function compDay() {
   }
   const th = [0, 0, 0, 0, 0]; for (let r = N - 1; r >= 0; r--) { let v = b[r]; for (let j = r + 1; j < N; j++) v -= A[r][j] * th[j]; th[r] = v / A[r][r]; }
   if (th.every(Number.isFinite)) for (let i = 1; i < N; i++) m.th[i] = th[i];
-  m.price = yrRent() * Math.exp(m.th[0]);
+  m.price = Math.exp(m.th[0]);
   // Price risk for builders: no change expected (Night round 3, 2026-12-07; "No momentum"): a builder expects a new home to
   // sell for what comparable homes sell for today. (Tenth round to night round 2 it was 1 − e^(the average log change over
   // every BUILD_T-day span in the last COMP_DAYS), so after a rise builders expected the rise to go on: seed 3, days 240-480,
@@ -1516,7 +1515,7 @@ function bestSite(cu, ahead, skip = null, free = freeLots(skip), maxU = Infinity
   if (!best && top >= 0) { const d = bestDesign(top, cu, ahead, 0, A, maxU); if (d && d.p >= floor) { best = d; best.lot = top; } }
   return best;
 }
-// Empty lots, daily (S.lotV, cents): recent empty-lot sales (as multiples of a year's market rent, adjusted for location like homes) set the
+// Empty lots, daily (S.lotV, cents): recent empty-lot sales (their prices, adjusted for location like homes) set the
 // going price, weighed with the builders' bid for the lot (none below zero) at LOT_BID_W sales' worth; no sales yet: the bid.
 function lotValues() {
   const m = S.mkt, LC = S.lotComps, A = isFinite(S.bcu) ? designSums(unsoldNew()) : null;
@@ -1531,10 +1530,10 @@ function lotValues() {
   S.lotWait = S.lots.map((L, i) => { const d = D[i]; if (!d || !(S.bRateE > 0)) return Infinity;
     let k = 0; while (k < cum.length && cum[k][0] > d.p) k++;                          // free lots that earn more go first
     return ((k ? cum[k - 1][1] : q0) + d.U) / S.bRateE; });
-  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, D[i] ? lotDiscount(i, D[i].p) : 0); return W > 0 ? (W * yrRent() * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
+  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, D[i] ? lotDiscount(i, D[i].p) : 0); return W > 0 ? (W * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
 }
 const lotValue = i => S.lotV[i];
-function lotSale(i, price) { S.lotComps.push({ day: S.day, p: Math.max(0, price) / yrRent(), w: S.lots[i].w }); S.lotSales++; }
+function lotSale(i, price) { S.lotComps.push({ day: S.day, p: Math.max(0, price), w: S.lots[i].w }); S.lotSales++; }
 // Daily: the going construction price (S.mkt.bld: the lowest builder's quote, what a business or an owner rebuilding pays a
 // unit) and the lowest crew cost (S.bcu); a builder without a quote yet starts just under the going price. Then the
 // comparables are refitted and empty lots revalued.
@@ -3723,11 +3722,13 @@ function homeSeller(h) {
 // that fed sellers' low asks back into the value, so it was a year of the rent yardstick at the opening price-to-rent ratio;
 // with asks falling from high until a buyer's own most is reached, the price is set by what buyers would pay, and the wage
 // yardstick drifted 20× away from what homes fetch, so asks measured against it fell outside the record.)
-// Since the eighth round also the home's rent value: what its rent, kept up or run down (incomeValue), is worth to a buyer whose money
+// Since the eighth round also the home's rent value: what the rent it would really bring (letWorth: a sitting tenant's rent, else
+// the rent its owner would ask times the share of the time it would be let; Night round 4: it was the town's average sitting
+// rent scaled to the home), kept up or run down (incomeValue), is worth to a buyer whose money
 // earns the town's required yield elsewhere (reqYield). A trickle of cash sales can drag the comparables far below what
 // homes earn (seed 5: one sale at 0.5% of its predicted price, while 47-64 homes sat listed), but no buyer who could let it
 // out values it below that, so a seller doesn't measure its ask against less. (Banks still appraise from the comparables.)
-const rentValue = h => incomeValue(h, rentRef(h), reqYield());
+const rentValue = h => incomeValue(h, letWorth(h), reqYield());
 const saleRef = h => Math.max(1, houseValue(h), rentValue(h));
 function saleStart(h) {                                                // (see rentStart)
   const s = homeSeller(h), R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, s.c) : 0;
@@ -4004,7 +4005,7 @@ function housingDay(essDay) {
       if (loan > 0 && !o) continue;
       const mine = S.firms[c.bk];
       if (c.cash + loan + Math.min(c.dep, mine.res - (o && o.b === mine ? loan : 0)) < price) continue;
-      const so = h.ownerC >= 0 ? S.cit[h.ownerC] : null; h.distress = !!h.sale.pressed || (!!so && (owes(so) > 0 || so.cash + so.dep < 14 * essDay));   // sold under pressure: not a comparable
+      const so = h.ownerC >= 0 ? S.cit[h.ownerC] : null; h.distress = !!so && owes(so) > 0;   // a seller with debts in collection (public record): not a comparable. (Night round 4: how much cash a seller holds isn't public; that test left out 31 of 41 sales on seed 3, years 2-3, most at ~1.0 of value)
       h.lastBid = { day: S.day, n: bs.length - k, runner: k + 1 < bs.length ? bs[k + 1].max : null };   // (how many bid when it sold, and the runner-up's most: a price over the ask comes only from a second bidder)
       transfer(h, b.i, price, loan, b.moveIn, o); if (o) books.get(o.b.id).L += loan; break;
     }
@@ -4035,9 +4036,7 @@ function housingDay(essDay) {
   // 9. Market rent = average current rent (at full condition). Builders plan their work and crews (buildPlans).
   const leases = liveHouses().filter(h => h.occ >= 0 && h.occ !== h.ownerC && h.rent > 0);
   if (leases.length) S.mkt.rent = Math.round(leases.reduce((a, h) => a + h.rent / rentF(h), 0) / leases.length);
-  S.mkt.price = yrRent() * Math.exp(S.mkt.th[0]);            // home values follow the rent (see compSale)
-  // (Not rounded to whole cents: it is a level that values are scaled by, not a payment. Rounded, a price level under half a
-  // cent became 0, every home's value 0 and the market rent 0 ÷ 0: seed 5 lost track of its money from day 6,401.)
+  // Home values no longer follow this figure (Night round 4): the price level moves only on sales (compSale).
   S.wantedB = wanted;                                                  // buyers who found nothing to buy (builders' wait to sell, see buildK)
   buildPlans();
   // Banks: each needs one worker per 20 of its open loans (mortgages and business loans), plus one; each sets its mortgage rate.

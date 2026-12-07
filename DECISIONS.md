@@ -3044,3 +3044,44 @@ budget of someone living with family still uses `essDay` (they're choosing that 
 builder change above → both): seed 1 84, 15 → 112, 54 (10.3 started a year; the price spike in "Seen" (3)); seed 2 89, 22
 → 81, 16; seed 3 89, 22 → 90, 22; seed 4 88, 19 → 94, 27. quick.sh (4 seeds × 5 years, base → both): homes 102 → 99,
 built 6.4 → 5.9 a year, unemployment 1.97% → 1.00%, homeless 0.32 → 0.18, money adds up every day.
+
+## Night round 4 (2026-12-07): home prices that followed four sitting tenants
+Traced seeds 1-4 for 4 years (each day: the price level, the market rent, sitting tenancies, and how much of the price's
+daily change came from the rent figure vs from sales; plus every sale with its price ÷ comparables' value, seller, whether it
+counted as a comparable, and what the home could really let for).
+- **What moved the price.** `S.mkt.price` was a year of `S.mkt.rent` × e^a, where a (price ÷ a year's rent) moves only on
+  comparable sales. So between sales the price followed the market rent, the mean rent of sitting tenancies, which by year 3
+  is 1-6 leases. Seed 1, summed daily |log change| of the price, year 1 / 2 / 3: 2.58 / 0.92 / 5.32 from the rent figure,
+  0.18 / 0.40 / 0.48 from sales. Days 780-870: the lone lease's rent went $1.9k -> $1.3k -> $2.6k -> $1.0k and every home's
+  value went $167k -> $110k -> $192k -> $71k with no sale behind it. Builders and banks read those values.
+- **Whose estimate was wrong: the appraisers' (the comparables).** They converted every sale into "years of the average
+  sitting rent" and back, so a lease ending repriced the town. And they threw out almost every real sale: a sale counted as
+  distressed if the seller held under 14 days of costs in pocket cash and savings (a private fact; many owners hold their
+  wealth in shares). Seed 3, years 2-3: 31 of 41 sales were left out, most at 0.8-1.1 of value, so the level sat still for
+  600 days while 18 homes sold.
+- **Rule now.** (1) The comparables are in dollars: a sale says log(price) = a + size, location, condition and apartment
+  terms; a moves `COMP_GAIN` of the way to each sale and stays put when nothing sells. Empty-lot comparables likewise.
+  The market rent no longer enters any home's value. (2) A sale is left out of the comparables only on what an appraiser
+  can see: a foreclosure, or a seller with debts in collection. (3) The rent a seller measures its ask against (`rentValue`,
+  inside `saleRef`) is what that home would really let for (`letWorth`: a sitting tenant's rent, else the ask times the
+  chance of being let), not the town's average sitting rent scaled to it.
+- **Seen, not changed.** (1) Seed 3, year 4: in a glut (95% own, ~20 listed) owners' asks fall to the bottom of the range
+  the record has tried (~0.66 of value; `HZ_LO`), buyers pay the ask, and each such sale pulls the level ~6% lower: $142k ->
+  $54k over the year, all on real sales. (2) `S.mkt.rent` (the few sitting leases) still sets `essDay` and landlords'
+  `rentRef`; `keepWorth` and `repairWorth` for an owner's own home still use it. (3) Price ÷ a year of that rent now reads
+  2-25, since its denominator is still those few leases.
+
+Before -> after, 4 years, one town each (money adds up every day in all eight runs). Price range in $k per year; sales,
+homes built, homeowners % and homeless are per year / yearly averages:
+| seed | price min-max, yr 1 / 2 / 3 / 4 | sales a year | built a year | owners % yr 4 | homeless yr 4 |
+|---|---|---|---|---|---|
+| 1 | 81-498 / 206-416 / 47-242 / 31-99 -> 80-213 / 202-215 / 120-202 / 101-128 | 5,17,38,12 -> 14,16,35,20 | 18,12,9,2 -> 9,6,17,5 | 94.8 -> 96.6 | 1.13 -> 0.45 |
+| 2 | 82-344 / 337-558 / 448-530 / 226-509 -> 82-178 / 169-195 / 128-169 / 78-128 | 8,5,7,12 -> 8,13,11,12 | 1,4,5,0 -> 7,21,4,5 | 76.4 -> 97.0 | 0 -> 0.30 |
+| 3 | 84-437 / 364-657 / 83-461 / 52-354 -> 83-108 / 108-242 / 122-227 / 54-142 | 7,14,46,58 -> 4,24,41,28 | 6,5,8,1 -> 5,9,18,7 | 93.1 -> 95.8 | 0.21 -> 0.01 |
+| 4 | 81-347 / 266-448 / 100-334 / 41-105 -> 81-132 / 132-149 / 125-149 / 90-125 | 3,11,26,43 -> 13,12,11,16 | 5,6,14,2 -> 7,5,13,4 | 93.7 -> 90.8 | 0.24 -> 0.09 |
+Largest swing within a year (max ÷ min) across the 16 town-years: 6.8× -> 2.7×; median 3.3× -> 1.5×. Tried and kept as the
+middle step: dollars-only comparables with the cash test dropped but sellers still measuring against the average sitting
+rent: similar swings, but seeds 2 and 4 drifted to $40-60k and homeless rose (year 4: 0.32, 0.41, 0.55 on seeds 2-4).
+quick.sh (4 seeds × 5 years) after: homes built 8.05 a year (night round 3: 5.9), homes 108.5 at year 5 (99), unemployment
+0.43% (1.00%), homeless 0.15 (0.18), owners 85.0% (94.3% at the end), money adds up every day. Builders put up only Basic
+studios (143 of 158 homes) in this check; not traced.
