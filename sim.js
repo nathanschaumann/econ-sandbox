@@ -2192,12 +2192,21 @@ function bankEqNeed(b, k) {
   const buf = Math.max(0, mA + zUpper(Math.min(0.5, hold / short)) * sdA);
   return { need: (CAP_REQ + buf) * k.L, all: earn > own, earn, own };
 }
-// The town's banks' loan losses, monthly, as a share of their loans: a running mean and variance (S.bkLoss).
+// The town's banks' loan losses, monthly, as a share of their loans: a running mean and variance (S.bkLoss), per dollar
+// lent. Each month's losses are divided by the loans on the books at its start (the loans that could go bad in it), and
+// each month counts by those loans (dollar-months lent), older months fading by a 36th a month; the prior counts as one
+// month at the first book. (Night round 1, 2026-12-07: it divided by the loans left at the month's end and counted every
+// month alike. Seed 1, day 112: a $99k company loan went bad out of a $129k book, First Bank failed, and the month's
+// $119k loss over the $9.7k left read as 1,230% of loans in a month. The record said banks lose 590% of their loans a year
+// still at day 720, so no founder would open a bank against a monopoly lending at 15-45%.)
 function bankLossMonth(books) {
   let L = 0; for (const k of books.values()) L += k.L;
-  const x = (S.bkLossMo || 0) / Math.max(1, L); S.bkLossMo = 0;
+  const E = S.bkLossL0 > 0 ? S.bkLossL0 : L, X = S.bkLossMo || 0; S.bkLossMo = 0; S.bkLossL0 = L;
   if (!S.bkLoss) S.bkLoss = { m: 0.001, v: 0.002 ** 2, n: 0 };
-  const r = S.bkLoss, w = Math.max(1 / 36, 1 / (++r.n + 1));
+  const r = S.bkLoss; if (!(E > 0)) return;                            // nothing lent: nothing learned
+  if (!(r.wL > 0)) r.wL = E;
+  r.wL *= 1 - 1 / 36; r.n++;
+  const x = X / E, w = E / (r.wL + E); r.wL += E;
   r.m += w * (x - r.m); r.v += w * ((x - r.m) ** 2 - r.v);
 }
 // Payday for a bank, before wages: above the equity it chooses it releases the excess to its cash (paid out after wages);
@@ -3671,12 +3680,10 @@ function rentCut(h) {                                                  // the la
 }
 // A home falls empty: its owner starts the asking rent high and picks how fast to cut it.
 function homeVacant(h) { h.vacantSince = S.day; h.rentAsk = h.ownerC >= 0 ? rentStart(h) : 0; h.rent0 = h.rentAsk; h.rk = h.ownerC >= 0 ? rentCut(h) : 0; }
-// How much a household expects home prices to change in a year (a fraction): the town's home prices over the last two
-// years (one, early on; none in the first year), as a yearly rate.
-function homeGainExp() {
-  const p = S.hist.price[B], n = p.length; if (n < 366) return 0;
-  const back = Math.min(730, n - 1); return p[n - 1 - back] > 0 && p[n - 1] > 0 ? Math.log(p[n - 1] / p[n - 1 - back]) * 365 / back : 0;
-}
+// (Night round 1, 2026-12-07: buyers no longer count on the town's past home-price trend, homeGainExp. A rising price tells
+// a buyer nothing about where it goes next (as with shares, "No momentum"); counting it had them expect +130-200% a year
+// after the first year's run-up and take 30-45% mortgages, and expect -70% a year in the slump and stop buying. A home's
+// wear is already in its upkeep.)
 const homeWear = h => houseValue(h) - valueAt(h, h.cond - DECAY);       // value a day of wear takes off it (cents)
 // The share of its worth a day of wear takes (κ × a day's wear): what it would sell for and the rent it brings both fall at it.
 const wearRate = h => S.mkt.th[3] * Math.min(DECAY, Math.max(0, h.cond)) / 100;
@@ -3874,8 +3881,8 @@ function housingDay(essDay) {
   }
   // 7. Buyers. Renters and the homeless buy to live in when owning pays them (Nathan, 2026-12-02, plan item 7; by their own
   //    taste 2026-12-03). The full monthly cost of owning: interest on the loan (at the offer's rate), the interest the down
-  //    payment no longer earns (their bank's savings rate), upkeep (the repairs a month of wear needs), less the price change
-  //    they expect (homeGainExp); principal repaid is saving, not a cost. (The sim has no moving costs.) Each listed home is
+  //    payment no longer earns (their bank's savings rate), upkeep (the repairs a month of wear needs); no bet on the price
+  //    trend (night round 1); principal repaid is saving, not a cost. (The sim has no moving costs.) Each listed home is
   //    worth something to them a month (homeTaste); they pick the one whose worth less the cost of owning it at its ask is
   //    highest, and buy it when that beats where they live now (its worth to them less their rent; living with family: a
   //    standard home at the market rent; homeless: anything beats it) and a bank will lend (the bank judges whether their
@@ -3888,7 +3895,7 @@ function housingDay(essDay) {
   //    pays what the runner-up would (at least the ask, at most their own most); if they can't close (no bank offer at
   //    that price), the next tries the same way.
   let wanted = 0, rationed = 0;
-  const upkeep = cents(indPrice(REP)) * DECAY * 30 / REPAIR_PTS, gain = homeGainExp();   // a month of repairs; expected yearly price change
+  const upkeep = cents(indPrice(REP)) * DECAY * 30 / REPAIR_PTS;   // a month of repairs
   const bids = new Map();
   const books = bookMap();
   for (const i of shuffledOrder(S.cit.length, rng)) {
@@ -3906,7 +3913,7 @@ function housingDay(essDay) {
       // owning it is at least as good as where they live now. Cheap tests first: no bank offers less than
       // the lowest rate in town. why: set to "money" when the only thing missing was a bank with the money.
       const minRate = S.rate, sav = S.firms[c.bk].sav;
-      const ownCost = (price, loan, r) => loan * r / 1200 + (price - loan) * sav / 1200 + upkeep - price * gain / 12;   // a month
+      const ownCost = (price, loan, r) => loan * r / 1200 + (price - loan) * sav / 1200 + upkeep;   // a month
       const fits = V => (price, loan, pay, r) => ownCost(price, loan, r) <= V + slack;   // whether they can carry the payment is the bank's judgement (mortQ prices it)
       const loanAt = price => price - Math.max(0, Math.min(price, avail - cushion));
       const ok = (price, value, V, why) => {
@@ -3923,8 +3930,8 @@ function housingDay(essDay) {
       const byTaste = listings.map(h => { const V = homeTaste(c, h, tt); return { h, V, s: V - ownCost(h.sale.ask, loanAt(h.sale.ask), minRate) }; }).sort((x, y) => y.s - x.s || x.h.id - y.h.id);
       const why = {}, pick = byTaste.find(x => ok(x.h.sale.ask, houseValue(x.h), x.V) != null), h = pick ? pick.h : null;
       const own = Math.max(0, avail - cushion);
-      // bidMax: owning it is as good as where they live now at p(r − g)/12 − own(r − s)/12 + upkeep = its worth + slack.
-      const rg = (minRate / 100 - gain), byCost = !h || slack === Infinity || rg <= 0 ? Infinity : (12 * (pick.V + slack - upkeep) + own * (minRate - sav) / 100) / rg;
+      // bidMax: owning it is as good as where they live now at p·r/12 − own(r − s)/12 + upkeep = its worth + slack.
+      const rg = minRate / 100, byCost = !h || slack === Infinity || rg <= 0 ? Infinity : (12 * (pick.V + slack - upkeep) + own * (minRate - sav) / 100) / rg;
       if (h) { if (!bids.has(h.id)) bids.set(h.id, []); bids.get(h.id).push({ i, moveIn: true, max: Math.max(h.sale.ask, Math.floor(Math.min(own / (P.downPct / 100 || 1e-9), byCost))) }); }
       else if (ok(S.mkt.price, S.mkt.price, here, why) != null) wanted++;   // (would buy a home worth what theirs is to them, at its value, rather than keep paying their rent: nothing listed fits)
       else if (why.money) rationed += why.money;                        // turned down only because no bank had the money
@@ -5511,7 +5518,14 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   // fixed triggers: after a bank opens, the next founder sees one more bank sharing the same income.
   const bs = bankList(), bankCost = Math.max(IND[BANK].capWk * avgWage * P.startCostX, BANK_EQ0 * S.total);
   const bookL = bs.reduce((a, b) => a + bookOf(b).L, 0), lossY = 12 * (S.bkLoss ? S.bkLoss.m : 0);
-  const netY = bs.reduce((a, b) => a + bankNet(b), 0) * 365 - lossY * bookL, margin = bookL > 0 ? netY / bookL : 0;   // what a dollar lent earns its bank a year, net
+  // (Night round 1, 2026-12-07) A newcomer lends at today's rates, not at what the town's old fixed-rate loans pay: the book's
+  // interest is counted at the rate of the loans signed in the last 90 days (by amount; public, like any price). Seed 3,
+  // days 450-800: new loans went out at 25-60% while the book averaged 10-22%, so a founder saw a thin margin beside a
+  // lone bank turning borrowers away.
+  let nA = 0, nR = 0, bA = 0, bR = 0;
+  for (const L of [S.loans, S.bl, S.cl]) for (const l of L) { if (l.closed) continue; bA += l.bal; bR += l.bal * l.rate; if (S.day - l.start < 90) { nA += l.amt; nR += l.amt * l.rate; } }
+  const reprice = nA > 0 && bA > 0 ? (nR / nA - bR / bA) / 100 * bookL : 0;
+  const netY = bs.reduce((a, b) => a + bankNet(b), 0) * 365 + reprice - lossY * bookL, margin = bookL > 0 ? netY / bookL : 0;   // what a dollar lent earns its bank a year, net
   // Its founder puts in the equity an equal share of the loans needs (CAP_REQ of it), at least the minimum (bankCost).
   const bankEq = Math.max(bankCost, Math.round(CAP_REQ * bookL / (bs.length + 1))), newInc = Math.min(netY / (bs.length + 1), margin * bankEq / CAP_REQ) - avgWage * 52;
   S.bankEq = bankEq;

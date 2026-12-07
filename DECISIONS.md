@@ -368,8 +368,7 @@ choices; those are settled unless he reopens them.
   (or someone living with family: as if renting a standard home at the market rent) buys a listed home when its worth to
   them less the full monthly cost of owning it is at least what they have now (their home's worth to them less its rent):
   interest on the loan at the bank's offer, the savings interest the down payment gives up, a month of repairs, less the
-  price change they expect (`homeGainExp`: the town's home prices over the last two years, as a yearly rate); principal is
-  saving, not a cost; the sim has no moving costs. For the same home this is the old "owning costs at most the rent". The
+  no bet on the price trend (night round 1, 2026-12-07: `homeGainExp` is gone); principal is saving, not a cost; the sim has no moving costs. For the same home this is the old "owning costs at most the rent". The
   homeless buy whenever a bank lends. Whether income carries the payment is the bank's call (an own "payment fits income
   after basics" test doubled homelessness in quick runs). Their most they'd bid: the price at which owning that home is
   just as good as what they have now, within their down payment. A landlord-buyer counts their shares (at the quick-sale
@@ -2889,3 +2888,38 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
 ## Construction output doubled (Nathan, 2026-12-06)
 - "Double how much a construction worker builds per day": Construction's base output `per` 0.001/0.55 -> 0.002/0.55
   units a worker-day (tech, capital and skill multiply it as before).
+
+## Night round 1 (2026-12-07): mortgage rates of 27-45%
+What was wrong, in one town (seed 1, 3 years):
+- **Home buyers bet on the past price trend.** Buyers took the town's home-price change over the last two years as the
+  yearly gain to expect (`homeGainExp`). The record starts in the first weeks (~$80k, before the market found ~$230k), so
+  from day 366 they expected +164% a year: on a $460k home that's ~$63k a month of expected gain, beside which a 25-45%
+  mortgage looked cheap. In the slump the same rule read -70% a year and nobody bought (seed 3: homes $748k -> $40k).
+  A rising price tells a buyer nothing about where it goes next (as with shares, "No momentum"). **Rule now:** the full
+  monthly cost of owning is interest, the down payment's lost savings interest and upkeep; no expected price change.
+- **Would-be bank founders read a broken loss record.** `S.bkLoss` divided each month's loan losses by the loans left at
+  the month's end and counted every month alike. Seed 1, day 112: one $99k company loan went bad out of a $129k book,
+  First Bank failed, and $119k over the $9.7k left read as 1,230% of loans in a month; still 590% a year at day 720, so
+  entry never paid against a lone bank lending at 15-45%. **Rule now:** losses ÷ the loans on the books at the month's
+  start, each month weighted by those loans (dollar-months lent), older months fading by a 36th a month. (Also feeds each
+  bank's equity buffer, `bankEqNeed`.)
+- **Founders priced a new bank's lending at the old loans' rates.** The entry test counted the town's book interest
+  (fixed-rate loans from cheap-money days). **Rule now:** the book's interest at the rate of loans signed in the last 90
+  days (by amount, public). Seed 3: a second and third bank open ~day 700 (was ~990), and rates fall from 42% to 4%.
+- The deposit side checked out: a lone bank's best savings rate (every rate tried) was within half a point of what it
+  paid, since a point more costs it on all its savings and draws little pocket cash (the square-root keep rule). Its
+  answer is entry, not a higher savings rate. Tried and dropped: every bank picking its savings rate from the full range
+  monthly (it cut savings to 0% from day 30, vaults emptied into pockets, seed 4 peaked at 41.5%).
+
+Before -> after, 3 years (rate path: the top bank's mortgage base rate at days 90/270/450/630/810/990):
+| seed | peak rate | path | mortgages turned away for money | owners % | homeless (avg) | foreclosures |
+|---|---|---|---|---|---|---|
+| 1 | 45.3% (d530) -> 15.2% (d979) | 5.5/6.3/25.3/35.6/27.1/9.1 -> 5.5/7.8/7.0/5.6/4.5/14.1 | 8,673 -> 704 | 73.2 -> 76.7 | 0.78 -> 0.44 | 16 -> 12 |
+| 3 | 11.3% (d295) -> 42.3% (d660) | 5.5/6.4/5.0/3.5/3.5/5.0 -> 5.5/6.4/25.9/39.7/27.7/9.7 | 8 -> 14,706 | 77.0 -> 76.9 | 0.03 -> 0.05 | 5 -> 18 |
+| 4 | 32.6% (d466) -> 32.0% (d662) | 5.5/4.0/28.6/17.6/5.0/4.5 -> 5.5/5.0/22.0/26.1/18.6/6.5 | 13,930 -> 191 | 79.4 -> 77.5 | 0.36 -> 0.23 | 32 -> 18 |
+Money adds up every day in all six runs. Seed 3 is higher now because buyers no longer expect a crash: homes at
+$100-200k rent for $5-6k a month, so even a 40% loan on the small balance beats renting, and one bank holds all the
+money until rivals open. Open: in seeds 1, 3 and 4 one of the two starting banks fails in year 1 (seed 1: $10k of equity
+behind a $99k loan to one company, 76% of its book), leaving a lone bank for 1-3 years. A bank pricing each loan alone
+never counts that one default can wipe out its owners; that is the next thing to look at.
+
