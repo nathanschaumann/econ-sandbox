@@ -265,10 +265,10 @@ choices; those are settled unless he reopens them.
   a promise the plan no longer needs is let go, and one never drawn ends when the home goes up or the builder closes.
   (Paid out up front, about a quarter of construction lending was lost to builders closing mid-build, and borrowed cash
   spent on other work left builders owing a home's crew cost with nothing built, unable to plan or crew anything.)
-  Priced per borrower like any loan (`conQ`): the home's expected sale value (comparables less price risk) repays it, so
-  loan ÷ value plays the part of payments ÷ income; its other loan payments and construction loans count against it; the
-  builders' default record is the base; a missed payment, or a record under a year (up to 2× the odds when brand new),
-  raises the odds; a forced sale (90% of value) covers most of a default. No age rule: a young builder borrows when its
+  Priced per borrower (`conQ`, Night round 4): the odds come from the record of construction loans per dollar paid out
+  (`conBase`; before any record, builders' public closure rate), the loss share from what bad construction loans really
+  lost (`conLGD`), not the finished home's value; the builder's cash cushion, a missed payment or a record under a year
+  (up to 2× the odds when brand new) move the odds; the bank's owners charge for the risk to their stake (`stakeCost`). No age rule: a young builder borrows when its
   expected loss leaves the bank more than the money costs it. The builder takes the lowest offer at which the home still
   pays (expected price carried at the offered rate + the normal profit, less the lot, beats crew cost). Interest accrues
   (off the bank's books until paid); the sale repays it first. Unsold after 2 years, or the builder defaults or closes:
@@ -3044,3 +3044,43 @@ budget of someone living with family still uses `essDay` (they're choosing that 
 builder change above → both): seed 1 84, 15 → 112, 54 (10.3 started a year; the price spike in "Seen" (3)); seed 2 89, 22
 → 81, 16; seed 3 89, 22 → 90, 22; seed 4 88, 19 → 94, 27. quick.sh (4 seeds × 5 years, base → both): homes 102 → 99,
 built 6.4 → 5.9 a year, unemployment 1.97% → 1.00%, homeless 0.32 → 0.18, money adds up every day.
+
+## Night round 4 (2026-12-07): banks failing on one builder's construction loan
+Traced seeds 1-4 for 3 years (every bank failure and the loans it lost on; every construction loan's promise, draws, rate,
+odds at signing and loss), plus quick.sh (4 seeds × 5 years) before and after.
+- **What was wrong.** A bank priced a construction loan as if the finished home already stood: 90% of its expected sale
+  value covered a default, and the odds scaled with loan ÷ that value, which swings $0.4-3M within days. But the money goes
+  out while the crew works, and a builder that fails mid-build leaves nothing to take but what it has finished and its cash.
+  So banks priced 4-8% a year of defaults with a near-zero loss, and promised the day-1 builder $200-230k against $20k of
+  equity at ~9%. Seeds 2 and 3: that builder drew $111-132k and failed; the bank lost $108-120k (First Bank failed days
+  322 and 337). Seed 4: a day-61 loan, $205k lost. Over 3 years banks lost 34-59% of what they paid out to builders.
+- **Rule now: odds and losses from the real record** (`conBase`, `conLGD`, `S.kr`). Defaults per dollar-year paid out on
+  construction loans, and the share of a bad loan's payout actually lost, both fading like the other records. Before any
+  construction loan has gone bad: builders' public closure record (closures ÷ builder-years, shrunk toward the town's
+  closure rate a business-year, the startup record founders use). Builders close 0.5-1.5 times a builder-year in these
+  towns, so day-1 odds are ~22% a year for the starting builder (record under a year) and the loss share starts at the
+  town's write-off share of business defaults (~50%). The cash cushion and record still move the odds; the loan ÷ home
+  value term is gone (`q.flat`). A builder's planning rate (`buildRate`) reads the same record.
+- **Rule now: the owners' stake** (`stakeCost`; the previous attempt's piece 1, kept). With honest odds a $230k promise at
+  ~22% still paid on average, and seed 4's First Bank promised $715k against $20k of equity and failed when the builder
+  did. One default comes out of the owners' equity all at once; they weigh it as they weigh any holding (their risk
+  aversion on its variance: riskAversion ÷ 2 × pd(1 − pd) × the loss² ÷ their stake). Small loans add almost nothing; a
+  loan the size of the stake costs a lot. Day-1 offers to the starting builder now come at 149-176%, which it turns down,
+  and it builds what its own money covers. Tried and dropped: also holding more equity behind a lumpy book (the previous
+  attempt's piece 3, as a retention rule only, no raising): seed 3's First Bank failed on day 299 with it, none without.
+- **Seen, not changed.** (1) Company loans to young builders are priced at 0-3% default odds (the industry record's prior
+  is 8% a year, with no age term) though builders close about once a builder-year: seed 4's First Bank lost $13-22k on
+  two such loans. (2) Construction promises aren't counted in a bank's equity check (`canLend` uses drawn loans only), so
+  a bank can promise many times what its equity backs in top-ups; pricing now does the limiting. (3) With honest odds,
+  little construction money is drawn, so the record learns slowly and stays near the closure-rate prior.
+
+Before → after, 3 years each (money adds up every day in every run):
+| seed | bank failures (day) | day-1 builder offer | construction rate (avg, by promise) | lost ÷ paid out to builders | mortgage rate d90/270/450/630/810/990 | homes built |
+|---|---|---|---|---|---|---|
+| 1 | none → none | $233k at 9.3% → 149% (refused) | 7.6% → 136% | 34% of $100k → 57% of $88k | 5.5/4.0/6.8/17.9/15.5/25.5 → 5.5/4.0/5.5/5.0/6.9/26.7 | 39 → 12 |
+| 2 | First Bank d322 → none | $233k at 9.3% → 176% | 10.8% → 81% | 59% of $348k → nothing drawn | 5.5/4.5/13.5/39.1/22.7/8.9 → 5.5/4.0/5.5/11.9/32.4/23.3 | 10 → 10 |
+| 3 | First Bank d337 → none | $232k at 9.0% → 156% | 47% → 228% | 55% of $317k → $4k drawn, none lost | 5.5/5.0/27.4/34.8/75.8/51.7 → 5.5/4.0/4.5/3.5/11.3/3.5 | 19 → 34 |
+| 4 | First Bank d588 → none | $234k at 9.0% → 156% | 37% → 225% | 34% of $736k → $16k drawn, none lost | 5.5/5.5/6.5/38.7/30.7/38.1 → 5.5/5.0/6.3/23.9/27.4/8.9 | 25 → 4 |
+quick.sh (4 seeds × 5 years, before → after): bank failures a seed 0.8 → 0.0, mortgage rate 17.4% → 12.5%, homes built
+5.9 → 4.25 a year (99 → 91 homes at year 5), homeless 0.18 → 0.14, unemployment 1.00% → 1.06% (worst day 34.5% → 36.2%),
+CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
