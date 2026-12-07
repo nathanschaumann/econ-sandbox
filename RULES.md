@@ -275,7 +275,7 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 - **New shares**: a business turning shoppers away 7+ days, priced at or above value, may issue enough to pay the extra
   wages (at most every 90 days, `ISSUE_GAP`); the funds buy them.
 - **Stock index**: total return chained daily over businesses open both days; a closing business counts one last day at
-  what its owners got (`f.closePS`). Its daily variance (`S.idxV`) is the market's common swing the funds count.
+  what its owners got (`f.closePS`). Its daily variance (`S.idxV`) is what banks count when a fund's shares are their security.
 
 ## Market makers and their funds
 (Nathan, 2026-12-06: "townspeople choose it", "learn it for profit"; 2026-12-07: "people should be able to park their
@@ -290,7 +290,8 @@ money with a market maker", "market makers can compete for clients by charging l
   maker. Learned for profit like the spread: `MM_FEE_WIN` days `MM_FEE_STEP` higher, then lower; keep what earned more.
 - **What it holds** (`fundPlan`, `fundWant`): each business that beats the savings rate gets er ÷ (risk aversion ×
   variance) of the fund's money, at most all of it (the market maker's own value and risk aversion; er = a year's
-  dividends plus closing the gap to its value, over the price; variance = earnings risk `f.fv`, else price risk `f.rv`).
+  dividends plus closing the gap to its value, over the price; variance = earnings risk `f.fv`, plus the common swing of all businesses' earnings values `S.vfv` on the whole book;
+  never share-price swings: Nathan, 2026-12-07, "the funds shouldn't be influenced by price volatility").
   The plan is sized to at least all the fund's money (clients put it in to hold shares and sized their stakes by their
   own risk aversion), more when its expected return over a loan's rate is worth its risk (its own spread plus the
   index's swings on every dollar). The fund's money is counted at the market maker's own values (`fundEq`), so its own

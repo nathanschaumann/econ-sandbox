@@ -4529,10 +4529,10 @@ function forceSell(c, f) {
      market maker. Learned for its own profit like the spread: each MM_FEE_WIN days it's posted MM_FEE_STEP higher, then
      lower, and it keeps whichever brought in more fees.
    - What it holds (mean-variance, as people weighed their own shares): for each business, the market maker's own value
-     (valueOf), the dividends, the business's earnings risk (f.fv, else its price's f.rv) and its own risk aversion give the
+     (valueOf), the dividends, the business's earnings risk (f.fv; never its share price's swings) and its own risk aversion give the
      share of the fund's money it wants there at a price (er ÷ (risk aversion × variance), er = a year's dividends plus
      closing the gap to its value, over the price, less what money costs: its savings rate, or a loan's rate); the whole
-     book is then scaled down if the market's common swings (the index's record, S.idxV, on every dollar held) make the
+     book is then scaled down if the common swing of all businesses' earnings values (S.vfv, on every dollar held) make the
      total riskier than that (fundPlan). Its reservation price for a business is where it wants exactly what it holds; it
      bids under it and offers over it by its spread (learned for profit as before), sized toward the target at those
      prices: bids within its spare cash (beyond money asked back and the next loan payment), best expected return first.
@@ -4664,14 +4664,17 @@ function cashFromStakes(p, amt) {
   return p.cash - c0;
 }
 // The market's common swings: the index's daily variance (RV0 until it has a record), a year.
-const mktVarY = () => 365 * (S.idxV ?? RV0);
-const assetVar = f => f.fv ?? f.rv ?? RV0;
+// Funds judge risk only by what businesses are worth on their earnings, never by how their share prices swing (Nathan,
+// 2026-12-07: "the funds shouldn't be influenced by price volatility"). mktVarY: the common swing of all businesses'
+// earnings values together (S.vfv, a year); assetVar: one business's own (f.fv), RV0 until each has a record.
+const mktVarY = () => 365 * (S.vfv ?? RV0);
+const assetVar = f => f.fv ?? RV0;
 // A fund's plan at given prices (pxOf(f): the price to judge each business at). Each business that beats its savings rate
 // gets er ÷ (risk aversion × variance) of the fund's money, at most all of it (its market maker's own values and risk aversion; er = a year's
 // dividends plus closing the gap to its value, over the price, less the savings rate), as people weighed their own
 // shares. The whole plan is then sized: at least all the fund's money (its clients put it in to hold shares and sized
 // their stakes by their own risk aversion), more when the plan's expected return over r (the cost of the extra money: a
-// loan's rate) is worth its risk (its own spread plus the market's common swings on every dollar, S.idxV) to its market
+// loan's rate) is worth its risk (its own spread plus the common swing of all businesses' earnings values, S.vfv) to its market
 // maker. Returns { k: what each business's share is multiplied by, w: Map(f.id -> share before k) }.
 function fundPlan(F, fund, r, pxOf, fs) {
   const m = mgrOf(F), ra = riskAversion(m), rf = fundRf(F), w = new Map(); let S0 = 0, eX = 0, vX = 0;
@@ -5022,7 +5025,7 @@ function stockDay(essDay) {
     if (f.spPrev > 0) { const g = ((f.dps || 0) + (f.closeDepPS || 0)) / f.spPrev; num += f.shPrev * f.spPrev * g; den += f.shPrev * f.spPrev; f.tr = (f.tr || 100) * g; }
   }
   for (const f of S.firms) f.dps = 0;
-  if (den > 0) { S.idx *= num / den; const x = Math.log(num / den); S.idxV = (S.idxV ?? RV0) + (x * x - (S.idxV ?? RV0)) / RV_DAYS; }   // the market's common swings (fundPlan)
+  if (den > 0) { S.idx *= num / den; const x = Math.log(num / den); S.idxV = (S.idxV ?? RV0) + (x * x - (S.idxV ?? RV0)) / RV_DAYS; }   // the index's common price swings (banks' view of a fund's shares as security)
   for (const f of open) {
     if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
     else if (!f.ipo) f.tr = 100;
@@ -5034,9 +5037,14 @@ function stockDay(essDay) {
       // steadily is no risk to a holder, who knows what it will be; only the part they can't
       // foresee is.
       if (R.length === FV_SPAN + 1 && R[0] > 0) { const r = Math.log(fund[f.id] / R[0]); f.fr1 = (f.fr1 ?? 0) + (r - (f.fr1 ?? 0)) / RV_DAYS; f.fr2 = (f.fr2 ?? RV0 * FV_SPAN) + (r * r - (f.fr2 ?? RV0 * FV_SPAN)) / RV_DAYS; f.fv = Math.max(0, f.fr2 - f.fr1 * f.fr1) / FV_SPAN; } }
-    f.fundPrev = fund[f.id];
-    f.spPrev = f.ipo ? 0 : f.sp; f.shPrev = f.shares;
   }
+  // The common swing of businesses' earnings values (S.vfv, a day; fundPlan): a chained index of what all open businesses
+  // are worth on their earnings (S.vIdx), measured over FV_SPAN-day changes around its own trend, as f.fv is.
+  { let a = 0, b = 0; for (const f of open) if (f.fundPrev > 0 && fund[f.id] > 0) { a += f.shPrev * fund[f.id]; b += f.shPrev * f.fundPrev; }
+    if (b > 0) S.vIdx = (S.vIdx ?? 1) * a / b;
+    const R = S.vRing || (S.vRing = []); R.push(S.vIdx ?? 1); if (R.length > FV_SPAN + 1) R.shift();
+    if (R.length === FV_SPAN + 1 && R[0] > 0) { const r = Math.log(R[FV_SPAN] / R[0]); S.vr1 = (S.vr1 ?? 0) + (r - (S.vr1 ?? 0)) / RV_DAYS; S.vr2 = (S.vr2 ?? RV0 * FV_SPAN) + (r * r - (S.vr2 ?? RV0 * FV_SPAN)) / RV_DAYS; S.vfv = Math.max(0, S.vr2 - S.vr1 * S.vr1) / FV_SPAN; } }
+  for (const f of open) { f.fundPrev = fund[f.id]; f.spPrev = f.ipo ? 0 : f.sp; f.shPrev = f.shares; }
 }
 
 // What opening a business in industry g would cost citizen c and whether the bank would lend the
