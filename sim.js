@@ -4948,7 +4948,7 @@ function researchDay() {
 // running it pays more than they make now. Asking price: what the market counts the stake as worth (last
 // year's dividends ÷ the yield buyers want, plus its cash; fundPS). Each buyer offers up to what they can
 // pay from cash and savings plus the most the bank would lend them on the startup-loan terms; the seller
-// takes the best offer that covers the stake's cash (closing would pay them that anyway). The proceeds pay
+// takes the best offer that covers the stake's cash and its capital's resale value (closing would pay them that anyway). The proceeds pay
 // off the seller's loan on it first; any loan left over stays theirs (they keep paying it), the rest is
 // theirs. Returns the buyer, or null.
 function maxOffer(c, ask, f, earnMonth, essDay, books, pm) {
@@ -5032,7 +5032,7 @@ const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
    Rainy-day fund (workers only): the household's daily costs × how long a spell out of work has lasted lately (S.spell).
    Below it, they can't borrow against future pay: they spend at most their income less what rebuilds the fund by the
    time they'd expect to lose a job (the town's daily job-loss rate, S.sep). Wants for extras grow with that plan:
-   how many times the plan covers what a person's tastes cost at today's prices (between 0.5 and RICH_CAP). */
+   how many times the plan covers what a person's tastes cost at today's prices (between 0 and RICH_CAP). */
 const LIFE_LEFT = (() => { const a = []; for (let age = 0; age <= 120; age++) { let s = 1, e = 0; for (let x = age; x < 140; x++) { const q = 1 - Math.exp(-(MORT_M + MORT_A * Math.exp(MORT_B * (x + 0.5)))); e += s * (1 - q / 2); s *= 1 - q; } a.push(e); } return a; })();
 const lifeLeft = age => Math.max(1, LIFE_LEFT[Math.max(0, Math.min(120, Math.floor(age)))]);
 const PLAN_HABIT = 90;   // days: the average of a payer's spending plan their essentials are budgeted from (fourteenth round)
@@ -5306,9 +5306,9 @@ function lifeDay(essDay) {
      the cost of this period's accrual plus a tenth a year of any shortfall (nothing while 25%+ overfunded; at most 25%
      of wages). Each worker earns PEN_ACC (1.5%) of final pay per year of service there, theirs at once, kept after
      leaving, paid monthly from 65 (once retired) by that employer's fund. A business decides once a year (and on day 0):
-     it offers one if its staff value it at least as much as it costs, and stops if they value it under 90% of the cost.
+     it offers one if its staff value it at least 105% of what it costs (PEN_ON), and stops if they value it under 90% of the cost.
    - Retirement accounts (401(k)-like): workers put a share of each paycheck in (none for ~30% of people, 2-10% for the
-     rest, more the better paid; not while in debt or short of a month's costs), locked until they retire at 65+, then
+     rest, more the better paid; not while in debt or short of a month's costs), locked until they retire, then
      drawn down monthly (balance ÷ months left to age 90, at least 3 years). Passed to heirs at death (into their own
      accounts); not touched by bankruptcy or estate debts. */
 const PEN_ACC = 0.015, PEN_LIFE = 82, PEN_SAFE_LIFE = 95, PEN_IMPAT = 0.01, PEN_ON = 1.05, PEN_OFF = 0.9, PEN_AMORT = 10, PEN_MAXC = 0.25, PEN_HOLIDAY = 1.25,
@@ -5351,7 +5351,7 @@ function penLiab() {
   for (const c of S.live) if (c.pens.length) { const k = penRate(ageOf(c), r, PEN_LIFE) / PEN_ACC; for (const e of c.pens) L[e.f] += penBen(e) * k; }
   return L;
 }
-// Once a year (and on day 0): offer a pension if the staff value it at least as much as it costs.
+// Once a year (and on day 0): offer a pension if the staff value it at least PEN_ON (105%) of what it costs.
 function penDecide(f) {
   if (f.closed) return;
   const staff = S.cit.filter(c => c.job === f.id); if (!staff.length) return;
@@ -5449,16 +5449,16 @@ function makeTrust() {
 }
 /* ---- Natural disasters: random, unlikely events that destroy capital (see DECISIONS, "Natural disasters") ----
    Three kinds, each rate scaled by the "Disasters" setting (params.disasters: 0 off, 0.3 rare, 1 normal, 3 frequent):
-   - House fire: one random home burns down; about DIS_FIRE of homes a year.
+   - Fire: one random building (a home or a business building) burns down; about DIS_FIRE of buildings a year.
    - Storm/flood: about every DIS_STORM_YRS years; a cluster of neighboring lots on the map (radius DIS_R_LO-DIS_R_HI lots):
-     each home in it is destroyed (10-30% of the cluster, drawn per storm) or loses 25-60% of its condition; a quarter of
-     the businesses lose their stock and close for 7-30 days.
+     each home in it is destroyed (10-30% of the cluster, drawn per storm) or loses 25-60% of its condition; the
+     businesses with buildings in it lose capital (buildings destroyed or 10-30% lost, machines too) and close for 7-30 days.
    - Earthquake: about every DIS_QUAKE_YRS years; every home loses 8-25% of its condition and DIS_QUAKE_RAZE of them are destroyed;
      every business loses its stock, closes for 14-60 days and may lose up to 5% of its technology.
    A destroyed home goes through the same teardown as one that decayed to 0 (the occupant moves out, the mortgage closes
    and its balance becomes the borrower's debt: no insurance). Its lot is free for the builders. Damaged homes' owners
    keep wanting repairs until the home is back to its old condition. Nothing here creates or destroys money: homes,
-   stock and technology are what is lost. Its own random stream (S.dis.rng), so Off is exactly the same run as before. */
+   stock, machines and technology are what is lost. Its own random stream (S.dis.rng), so Off is exactly the same run as before. */
 const DIS_FIRE = 0.003, DIS_STORM_YRS = 20, DIS_QUAKE_YRS = 100, DIS_R_LO = 3, DIS_R_HI = 5, DIS_QUAKE_RAZE = 0.03, DIS_STORM_BIZ = 0.25;
 function disState() {
   return S.dis || (S.dis = { rng: mulberry32((S.seed * 40503) ^ 0xd15a57e2), log: [], rubble: {}, fires: 0, storms: 0, quakes: 0, razed: 0, hurt: 0 });
@@ -5773,7 +5773,7 @@ function tick() {
   // 3. Shopping, in a random order each day, in two rounds. First everyone buys the essentials they need (want at
   //    BUY_AT or more: up to one unit a pass) from the cash, then savings, of whoever pays for them,
   //    whatever the budget, so a household feeds everyone before anyone buys extras. Then everything else, in passes
-  //    that each buy one unit of a good, from a daily budget that spreads their means over the days until payday. Later
+  //    that each buy one unit of a good, from a daily budget (their spending plan, within what they can pay today). Later
   //    passes buy past the basic threshold, so cheap goods sell more (demand responds to price). Shoppers buy from the
   //    cheapest business that has stock; if every one is sold out, each business they could have paid counts them as turned away.
   const gIdx = IND.map((_, g) => g);
@@ -6093,7 +6093,7 @@ function tick() {
   const posted = (c, f) => f.hr * prodRel(c, f.g) * HOURS_WEEK;
   const expected = (c, f) => offerValue(c, f, posted(c, f));
   // A builder with its full crew isn't hiring, so job seekers try the next-best opening instead.
-  // A business losing money (see "Hourly rates") or that couldn't make its last payroll doesn't add workers it can't pay.
+  // A builder losing money (see "Hourly rates") or a business that couldn't make its last payroll doesn't add workers it can't pay.
   // Others hire the workers their weekly decision called for (f.hireN, see "Pricing"); before their first decision, enough
   // to make what they make plus their share of the shoppers turned away today.
   const capNow = f => effSum[f.id] * outPer(f);
@@ -6230,8 +6230,8 @@ function tick() {
       f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0;
     }
   }
-  // 7. Startups. Someone who has earned little for a while (unemployed, or under half the
-  //    average wage) can open their own business in an industry that's turning shoppers
+  // 7. Startups. Someone for whom founding pays more than what they earn now, for a while
+  //    (c.lowDays), can open their own business in an industry that's turning shoppers
   //    away, without being hired. It costs IND[g].capWk weeks of the average wage (premises and
   //    equipment), paid to the builders as a sale. They pay what they can from cash and savings,
   //    keeping a month of costs, and borrow the rest from the bank if it will lend (see bizLoanDay).
