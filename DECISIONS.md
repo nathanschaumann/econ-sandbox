@@ -2889,3 +2889,36 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
 ## Construction output doubled (Nathan, 2026-12-06)
 - "Double how much a construction worker builds per day": Construction's base output `per` 0.001/0.55 -> 0.002/0.55
   units a worker-day (tech, capital and skill multiply it as before).
+
+## Night round 1 (2026-12-07): why shares sit under value; trimming sellers' asks, risk that counted a trend
+Traced seeds 1 and 3 for 1,000 days (per 125 days: index, price ÷ value, share of business-days with a sale, market makers,
+dividend yield, spare savings, resting orders by kind and by price ÷ value).
+- **What it isn't.** Values aren't biased high: the dividends paid over the next year matched the trailing year's the
+  values were built on (seed 1: $1.5-1.8M a year against $1.5M trailing). Dividend yield at market prices is 8-18%, far
+  above savings (1-7%). Bids don't rest far below offers: buyers bid their full value, so any bid above the cheapest offer
+  fills at once and resting bids are almost nil.
+- **What it is.** (1) Cash: townspeople hold $10-25M in shares against ~$1M of cash and savings, of which $0.1-0.7M is
+  spare to invest, while $6-20M of shares are on offer. (2) Everyone holding shares is ~98% in shares and counts each
+  business as very risky (measured value swings ~70-190% a year), so by `wantStock` they're over-weight and trim. The
+  cheapest offer on most businesses (seed 1, days 200-700: 201 of 432 checks) is such a trim, at ~0.75 of value; trades
+  happen at those offers, so that is where prices sit.
+- **Wrong choice 1: trimming sellers' asks (`bestAsk`).** They picked the ask maximising ask × chance of a sale, as if a
+  share left unsold were worth nothing to them: that is always the lowest any buyer might value it (~26% under value). Now
+  they maximise (ask − what keeping it is worth to them) × chance of a sale, as the opening ask already does; what keeping
+  it is worth is the price at which they'd want to hold exactly what they hold (`keepPrice`, from `wantStock`). Holders
+  ~98% in shares still value keeping one more very low, so their asks barely moved (still ~0.75): right for them.
+- **Wrong choice 2: a steady trend counted as risk (`f.fv`).** It was the average squared 90-day change in a share's value,
+  so a value rising steadily (year one's prices ~4x) read as swings of ~130% a year. Now it is the spread around its own
+  average change (same 90-day window and ~90-day memory). This is not momentum: the trend never enters what a share is worth.
+- **Seen, not changed.** Of all the measured variance in values, 75-90% comes from a few businesses worth under $1 a share
+  (losing money, debts over cash) and from values switching between the carrying-on figure (dividends) and the closing
+  figure, which the owners' test judges on earnings, a different measure. Tried valuing carrying on on the same earnings:
+  no clearer improvement on two towns, and it overturns the dividends rule above, so left. Tried measuring risk in dollars
+  per dollar paid: worse (prices under value inflate it). Seed 3 after this change: banks' savings rate reached 27-31% from
+  ~day 450 (required yield 32-36%), which pulls every value and the index down (index 15 at day 1,000); not traced.
+- **Before -> after (1,000 days, money adds up every day; year 2-3 readings every 125 days):**
+  - Seed 1: price ÷ value 0.49-0.81 -> 0.68-1.02; sale on 6-19% -> 13-22% of business-days; market makers 2-19 -> 2-13;
+    index at day 1,000 31 -> 38 (82 at day 875).
+  - Seed 3: price ÷ value 0.59-0.80 -> 0.78-0.84; sale on 6-23% -> 11-37%; market makers 2-13 -> 3-6; index 36 -> 15
+    (the savings-rate jump above).
+  - Measured value swings of the median business at day 250: 193% -> 67% a year (seed 1), 190% -> 128% (seed 3).
