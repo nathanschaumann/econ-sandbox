@@ -1,5 +1,5 @@
 /* Econ Sandbox — market simulation: index.html + style.css + sim.js + ui.js (selftest.js on #selftest).
-   Spec: SPEC.md. Decisions: DECISIONS.md. */
+   Spec: SPEC.md. Rules: RULES.md. */
 :root {
   --bg: #eef1f6; --card: #fff; --text: #1a2030; --muted: #6b7a99;
   --border: #dde3ef; --accent: #4f7ef8; --bad: #d03b3b; --good: #0a8a0a;

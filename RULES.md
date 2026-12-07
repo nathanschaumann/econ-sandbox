@@ -1,0 +1,396 @@
+# Rules — Econ Sandbox
+
+The rules the sim follows today, by topic, and why. Read the topic you're touching before changing a rule; when a rule
+changes, revise it here in place in the same commit (no dated entries). How each rule came about (rounds, traces,
+before/after numbers) is in `HISTORY.md`, which nobody needs to read. "Nathan, date" marks a rule the owner set himself;
+those stay unless he reopens them. Names in `code` are in `sim.js` unless marked `ui.js`.
+
+## Standing principles
+- **Every agent chooses for its own profit or wellbeing, with the information it would really have** (Nathan,
+  2026-12-02 plan; restated 2026-12-04 and 2026-12-06). People, businesses, banks, landlords and builders each weigh
+  their own options; public facts (prices, posted rates, sales records, banks' lending figures) are shared, private ones
+  (someone's savings) are not.
+- **No arbitrary caps, floors or fixed formulas** (Nathan, 2026-12-04: "no arbitrary caps"). Where a limit exists it is
+  either the law (10% reserve, 8% bank equity), a setting, a physical fact (40-hour week, people per home), or a numeric
+  guard that rarely binds. The one big exception still standing is the minimum-output rule (see Capital).
+- **No momentum** (Nathan, 2026-12-06: "if the stock price is going up, that tells you nothing"). No agent bets on a
+  past price trend: not share buyers, not home buyers (`homeGainExp` is gone), not builders (`m.risk = 0`).
+- **Prices move only on real trades** (Nathan, 2026-12-06). A share price is the last sale; a home's value moves only
+  when a comparable sells; nothing is repriced by an estimate or an unfilled order.
+- **Money is integer cents and adds up exactly; no money is created** (Nathan, 2026-12-02: no central bank, no bank
+  money creation). Pocket cash + business tills + every bank's vault = `S.total` = 100 × "Starting cash", every day.
+  Scarce money is handled by behaviour inside that limit (prices, rates), never by lending rules.
+- **Determinism.** Same seed, same run. `newSim` sets `S = null` first; each feature's randomness has its own stream
+  (research `S.rrng`, life `S.lrng`, disasters `S.dis.rng`, land, saver moves), so switching a feature off leaves the rest
+  of the run the same. Chrome and Node differ in the last digit of some `Math.pow`/`exp` results; the self-test is
+  judged in Chrome.
+- **Identities checked daily** (self-test): money adds up; each bank's savings + equity + overnight borrowing = vault +
+  mortgages + debt principal + founders' loans + company loans + overnight lending (`depositsBacked`); total `finWorth`
+  (shares at book value) = all money.
+
+## Starting town
+- **One simple start** (Nathan: "the starting situation can be simplistic"). Equal cash for adults, random owners
+  ("Industry owners" each), new homes, no mortgages, share prices from expected dividends. No calibrated start.
+- **Starting prices** (Nathan approved, 2026 US): groceries $12/day, power & water $5, doctor visit $170, clothing $40,
+  rides $10, meals out $15, household goods $25, classes $100, shows $15; homes $90,000, rent $600/month; $10,000 an
+  adult; payday 14 days. `IND` holds each trade's weights, output, spoilage, skill ceiling and startup weeks.
+- Day-0 businesses: each pays the rate at which its crew is the crew it would choose at its price (`initRates`); owners
+  put in its first payroll by their shares (`startTills`); manufacturing is staffed for the wear on everyone's machines
+  too (`coldStart`); banks start with `BANK_EQ0` (2% of all money) of equity each.
+- The start holds far more money than people want to hold, so prices and pay rise several-fold in the first year or two
+  (not removed: the starting numbers are Nathan's).
+
+## People: spending and saving
+- **Spending vs saving is each payer's own choice** (Nathan, 2026-12-02; `spendPlan`). Once a day a payer smooths
+  spending at their bank's savings rate over the years they expect to live: their money (cash, savings, shares,
+  retirement account) plus expected income (pay falling with age, × their chance of a job from the town's ~3-year
+  record, less housing and loan payments) until their own planned retirement, then their pension. They also save toward
+  retirement (spend at most what still passes the retirement test at the planned age) and keep a **rainy-day fund**
+  (`rainyFund`): the household's own daily costs × the town's typical spell out of work.
+- **Household's own costs** (`ownDay`): groceries and power for the people they pay for, plus their own rent or mortgage
+  (the homeless: the cheapest empty home's ask). Pocket money, the rainy-day fund and every "month's cushion" (before
+  buying a home, a repair, a rebuild, paying into retirement, judging a seller pressed, debt collection) use it. A
+  renter-to-be living with family still budgets rent at `essDay` (the town figure).
+- **Every good is bought up to what it's worth to the household** (`essWorth`, `unitWorthK`). Its usual budget (a ~3-month
+  average, `PLAN_HABIT`) is shared over its wants, weighted by `IND.w` (essentials 3) and the goods' starting relative
+  prices; a unit is worth that fair share, plus what it has set aside for that want since it last bought (`RELIEF`), so the
+  longer it goes without, the more it pays. Above that it goes without. Essentials come first (groceries, power, doctor),
+  paid from cash then savings; buying past the budget is allowed only at the going price (the cheapest seller with
+  stock); a dearer seller is bought from only within the day's budget. Repairs are judged by what they add to the home.
+- Wants grow with each industry's tech (cheaper goods bought in larger amounts). A turned-away shopper counts as one lost
+  sale until their want grows another unit; when they later buy, the businesses that counted them take it back (`f.back`).
+- **Pocket cash** (`cashKeep`): 30 days × √(2 ÷ savings rate) of the household's own costs; above that it is banked daily.
+- **Health** (Nathan asked for realism; sickness by age, Nathan 2026-12-03): ~1 checkup a year plus sickness at US
+  rates by age (`SICK_AGE`, NAMCS 2019; "Sickness" setting is a multiple).
+- **Ages and households** (Nathan): births to adults 20-40 with a home (rate ÷ 2.1 since every adult is a single parent),
+  Gompertz deaths (~78 years), children with a parent to 18; whoever someone lives with pays for minors and jobless
+  adults; family takes in the homeless and broke retirees. The dead stay in `S.cit` with `dead: true`.
+- **Estates**: business loans, then debts, from cash, savings, then shares; the rest written off. Heirs: children, else
+  parent, else siblings, else all adults. Homes pass with their mortgages.
+
+## Retirement and pensions
+- **Retirement is each person's choice, planned and saved for** (Nathan, 2026-12-02/03). Output and pay fall 1.5% a year
+  from 50 (to 30% at least). Each worker's planned age (`retPlanAge`, re-planned on birthdays) is the first age when a
+  year of free time (worth "Retired year is worth" × a year of full pay) beats that year's pay plus any pension it adds.
+  At that age (`retireDue`) they retire if money + pensions cover a year of essentials and housing for each year they
+  expect to live, essentials at today's prices (`essCostY`); otherwise a year later. No age floor.
+- **Pensions** (Nathan: not every employer offers one, and it matters in choosing a job): one pooled fund holds every
+  employer fund and personal account. 1.5% of final pay a year of service, from 65, vesting at once. A business offers one
+  when staff value it ≥ 1.05× its cost (`PEN_ON`), stops under 0.9×; contributions at most 25% of wages. A pension job is
+  worth wage × (1 + its value to that worker).
+- **Retirement accounts**: 0-15% of pay (none for ~30%), locked until retirement, drawn down to 90, passed to heirs, safe
+  from bankruptcy.
+
+## Jobs and pay
+- **Hourly pay**: each business posts one rate `f.hr` for a 1.0× worker; a worker earns rate × productivity × their own
+  undercut share, 40 hours a week, accrued daily, paid on payday (`settleJob`).
+- **Pay answers only to the job market** (Nathan), as a bargain (`rateChoice`, weekly at most). A worker's worth is
+  labour's share of one more worker's output value (`labShare`); the rate is the even split between that and the
+  worker's outside option, never above the worth. Short-handed or losing workers: outside option = the best rate others
+  hiring in its trade post; raises only, and only while the hire's output still sells
+  (r ≤ (wanted ÷ (now + one worker))^(1/e)); with no unmet demand the hire is worth its marginal revenue; demand read as
+  inelastic: no raise, unless it wants at least one more worker's output (then held to what sells). A raise goes to the
+  whole crew, so it goes at most to (worth + n × rate) ÷ (n + 1). Turning applicants away: outside option = what a
+  job-seeker would take (`askShare` of the going rate); cuts only. **Losing money is never a reason to cut pay.**
+- **Hiring**: each next hire only while what they add (diminishing returns, after today's earlier hires) is worth more
+  than their pay. Job seekers turned down go down their list of openings the same day.
+- **Job switching on a smooth curve** (Nathan): daily, each worker compares their last 28 days' pay with the best open
+  job, counted against pay × (1 + loyalty) (0-10% by id, +1 point a year); `HOP_PTS` 5% more → ~1% within 30 days,
+  25% → 25%, 50% → 75%, 60%+ → at once ("Raise to switch at once" stretches it). The unemployed take the best job daily.
+- **Undercutting: each side weighs it** (Nathan: "no floor"; `undercutDay`). Someone out of work asks the share of a rate
+  at which a job now beats looking on (lower the longer they look, no floor); a business values a worker by (worth − pay)
+  × how long they'd stay; the incumbent worker may match. Never the founder.
+- **Skill** (Nathan asked for realism): each trade has a ceiling and years to master; lognormal talent; classes help.
+- **Builders' crews**: each worker beyond its staff is drawn at the rate that brings them within the plan's span
+  (`drawRates`, `rateAt`), paid to the whole crew; a builder raises no further than that planned rate (`f.crewHr`).
+  Banks value the next worker directly.
+
+## Businesses: prices, output, payroll, closing
+- **One pricing rule: the most profit** (Nathan: "there should only be one pricing rule"). Weekly (`priceWeek`) a business
+  learns its demand elasticity from small tests (±3% for two weeks each, `PX_TEST`), shrunk toward a prior, never above
+  0; prices at e/(e−1) over marginal cost; when demand reads inelastic it raises a full step; at most "Price change per
+  week" a week; selling nothing all week, it cuts a step (not under marginal cost). A business making nothing holds its price.
+- **Marginal cost** = pay per unit at its rate ÷ labour's share; stock beyond the norm counts cheaper (it would spoil).
+  An owner-operator alone counts its labour at the lesser of its rate and the town's going rate (`costHr`): to its owner
+  the day costs what they could earn elsewhere. A startup waiting for its kit costs a unit at the multiplier it will have
+  (`kxP`).
+- **Spoilage per trade** (Nathan: a doctor visit doesn't spoil like food): groceries 15%/day, clothing and household
+  goods 2%, services 100%.
+- **Output**: units wanted at the new price (4-week average moved by its elasticity), plus for goods closing the gap to
+  half a day's stock over a week. The forecast is never above the whole town's demand curve (`townDemand`, built from
+  households' usual budgets, `demandTable`; for manufacturing plus machine orders). It counts dearer rivals' customers
+  only where those rivals can't match its price on their own cost. **Services** keep the capacity where the chance of a
+  day that busy equals marginal cost at that capacity ÷ price (newsvendor, `busy`).
+- **Sold out and can't hire** (`noHands`, mode "clear"): when it sells out with shoppers turned away and its openings go
+  unfilled, it prices at least where wanted units come down to what it makes; it still plans and hires to grow.
+- **Entry decides how high prices go** (Nathan: no fixed markup cap; firms with real barriers may charge what they like).
+  The entry price is the cheapest price at which a newcomer would come (see Startups). A business whose own price decides
+  it compares limit pricing (0.99 × entry price) with its full price and a chance P of a newcomer after "Start a business
+  after" days; P = 0 if startups are off or no builder/manufacturer can fit out premises, 1 if someone could fund one
+  today, else the record of how often someone could (`S.cf`). Limit pricing counts only what it can make.
+- **Layoffs**: only when output beats need two decisions running (`PX_EXCESS`), least productive first, never the
+  founder or the last worker. A machine maker's test uses the output it wants with surplus stock running off.
+- **Payouts: the business keeps what is worth more inside it** (Nathan, 2026-12-02; `keepCash`). A payroll cushion sized
+  from its own record of cash swings, a builder's crew money for planned homes; then capital that pays, then paying off
+  loans dearer than its owners' required yield, then dividends.
+- **A payroll it can't make**: till, then savings (paid by transfer, not out of the vault's cash), then a wage loan (only
+  what its own cash flow can repay, `wageLoan`; needs a year of age), then the owners put in their own money
+  (`ownersBridge`) up to what the coming payday's sales carry, if carrying on beats closing for them. The rest is paid pro
+  rata and workers go until the payroll fits what a payday of sales carries. Unpaid wages count against its earnings
+  record (`owedShort`). A bank pays wages from equity above what it chooses to hold (`eqFree`).
+- **Owner-operators alone draw what is left** (`solo`): not a missed payroll; whether running it is worth it is their own
+  job-market choice (`mineOf`). Before a lone founder leaves, its co-owners may offer more pay if that costs less than
+  the business earns over its capital sold (`c.disc`, `f.fdisc`).
+- **Owners choose to stop** (`ownersEarnY`): on a short payday, after the layoffs, and whenever it stands empty, the owners
+  compare its earnings record (free cash growth a payday; for a young business weighed with its founder's forecast by
+  how far such forecasts can be trusted, `forecastSpread`) at their required yield with its capital sold at `RESALE`
+  (half). At or below, with a rival open, they let the crew go / close. Builders do this once they hold no prepaid
+  orders. **The last business in a trade never closes** (it keeps looking for staff).
+- **Hand-off and sale** (Nathan approved): an owner may sell the whole stake to someone for whom it pays better than
+  their job, at its value; the price pays the founder's loan first. Closing: savings first, property and capital sold to
+  cover loans, machines to rivals or scrapped; the founder's unpaid loan becomes their debt.
+
+## Capital: buildings and machines
+- **Capital** (Nathan: "machines and buildings that businesses invest in"): buildings (from builders, 3%/yr wear) and
+  machines (from manufacturers, 10%/yr) multiply output (Cobb-Douglas weights `aB`, `aM` per trade). Builders and
+  repairers use no buildings (`aB` 0): they work on customers' lots.
+- **How much** (`capWant`, `unitCostLR`): sized for the output it would sell at the price it would charge with its inputs
+  right (`f.yK`), at the cheapest mix; it closes the gap over about half a year (`kAdj`), paid from the owners' cut then
+  company loans (young businesses may borrow: the machines back the loan).
+- **Minimum-output rule** (`K_FLOOR` 0.05 / `K_CAP` 50 in `capMult`): still in place. Removing it was tried five times;
+  each time businesses waiting for kit made nothing and towns collapsed. Hiring ignores the floor (no one is hired to
+  work without machines).
+- **Machines**: bought from makers' stock (`buyMachines`). Orders are manufacturing demand counted once, when placed
+  (`machDemand`, `machDemandDay`), and only what buyers actually spend rather than withdraw. A buyer pays a dearer maker at
+  most the cheapest price plus a machine's keep for the wait; when supply is short, machines go first to the buyer with
+  the fewest per worker (`mPer`). The maker plans its crew on ~half a year of orders (`REV_Y_DAYS`) and delivers a queue
+  over the span that costs least (`mfgSpan`).
+- **Buildings** are built to order; a buyer values them at the price plus the interest lost while waiting (`waitPrice`).
+  Builders serve orders and owners' rebuilds by what pays them most per unit of output, then oldest (`deliverOrders`).
+
+## Startups and entry
+- **Who and when** (Nathan, 2026-12-02): daily each person in the workforce compares what founding would pay them
+  (`ownTake`: their own pay there at their own productivity plus the expected profit) with what they have now
+  (`ownPayNow`; out of work: their trade's pay × `askShare`) and with the best opening left (`bestOpening`). After "Start a
+  business after" days in a row they try trades where founding pays, best first (`tryG`); anyone may also open where a
+  newcomer's profit over its horizon beats its cost. No limit on businesses per trade or openings a day.
+- **The newcomer's forecast** (`entryView`/`entryViewNow`): what the town would buy (`townDemand`; an empty trade from
+  households' own worths, `worthTable`); the price n+1 sellers settle at (Cournot on each seller's own cost, searched over
+  the whole curve, `entrantPrice`), shares in proportion to margins, at most a cent under the cheapest; businesses opened
+  but not yet making counted; where demand doesn't respond to price, the price is expected to fall to the dearest seller
+  still needed. It sizes its own kit (its full share, a half, a quarter … 1/128, whichever earns most after the waits for
+  machines `machWait` and buildings `buildWait`), at its own costs (machines at the founder's loan rate). Its crew is the
+  people it can hire at the going rate (`Lmax`) or any higher rate it chooses to pay everyone (`draw`); it makes at least
+  its founder's full day (`ownQ`). Founders record their planned output (`f.planQ`) for the next founder.
+- **Horizon** (`entryYears`): 1 ÷ (owners' required yield + the town's closures per business-year).
+- **Track record** (`suTrack`): realised ÷ expected profit by trade, ratio of sums, shrunk toward the town's, counting
+  young startups for the months they've run; founders, banks and incumbents scale forecasts by it. A founder values
+  their own stake at their own forecast in the first year (`f.ev0`), then the larger of dividends and what it earns.
+- **Startup cost** = the planned kit × "Startup costs"; premises the cheapest of leasing, buying, or a lot plus building
+  (`spaceOptions`), each with its wait and a payroll reserve for it (`o.wc`). A kit with no buildings waits for no builder.
+- **Financing** (`financeTerms`): the founder puts in what they can keeping a month of costs; a loan is taken only if the
+  expected profit covers cost, interest and the expected loss from defaulting (`defaultCost`). **Refused founders save
+  up** to the smallest stake at which a bank would lend, spending at the pace that maximises their own gain (`goalShare`),
+  asking every 30 days, giving up after their horizon.
+- **New banks** (Nathan: "someone can start a new bank just like any other business"): opened when an equal share of what
+  the town's banks earn on loans (at the rate of loans signed in the last 90 days, less the loss record) beats over its
+  horizon the equity it must put in (`S.bankEq`). No yearly limit, no count limit.
+
+## Banks
+- **Several banks**, each with its own vault, savers, loans, equity and rates (`f.rate` mortgages, `f.sav` savings). Day 0:
+  First Bank and Second Bank. Banks close only by failing.
+- **Legal minimums, not lending triggers** (`canLend`): 10% reserve on savings (`RESERVE`), equity ≥ 8% of loans
+  (`CAP_REQ`). `lendCap` (what a bank could lend today) is public: nobody asks a bank for more than it has (Nathan,
+  2026-12-06: "builders should switch to smaller projects").
+- **Equity is each bank's own profit choice** (Nathan, 2026-12-02; `bankEqNeed`): it keeps a buffer over the 8% where the
+  chance of a year's losses eating through it × the cost of falling short equals what a kept cent costs its owners;
+  profit goes to equity until there, the rest is paid out (released equity is not a dividend record: `f.capBack`). Below
+  that it sells new shares to its biggest savers and the retirement pool (`bankRaise`), counting loans it turned away
+  for want of money while equity earns more than owners require.
+- **Savings rate**: reviewed monthly, a step up, same or down by what a year of savings won or lost earns it (counting the
+  pocket cash its savers would bank, `savRateFor`). A bank whose vault turns savers away raises it the same day to what
+  brings in enough (`bankRescueSav`). Savers look monthly (a tenth) and move for 0.5+ points.
+- **Scarcity price** (`b.lam`): +0.25 points on a day it turns away a borrower who'd have taken the offer and whom its
+  equity allowed; −0.1 on a day it turns nobody away; no ceiling. The quarterly base-rate test moves the base rate.
+- **Interbank overnight market** (`interbankDay`): short banks borrow from those above reserve (ask savings + 0.5 points).
+- **Failure**: equity below zero, or refusing withdrawals 30 days running. The bank with most equity takes its savers and
+  loans (loans at 80%); savers and overnight lenders share the shortfall; owners lose everything. No deposit insurance.
+- **Loss record** (`S.bkLoss`): losses ÷ loans on the books at the month's start, weighted by dollars lent, fading a 36th
+  a month. Feeds equity buffers and bank founding.
+
+## Loans
+- **Each loan priced for its borrower** (Nathan: loans judged on expected profit and risk; refuse beyond the profit peak).
+  Default odds = track record (mortgages town-wide; business loans by trade; founders' loans and construction loans each
+  their own record, `bizDefaultRate(g, kind)`, `conBase`) × payment-to-income term × past record (bankruptcy) ÷ savings
+  cushion. Loss if default = what collateral doesn't cover × the written-off share. The bank offers the lowest rate that
+  earns its own rate (plus a business margin) up to the profit peak, after **its owners' cost of the risk to their stake**
+  (`stakeCost`: one loan near the size of the equity costs a lot, many small ones almost nothing). Borrowers ask the
+  banks they shop (see Housing) and take the cheapest offer that still pays them.
+- **Terms**: the borrower picks the term (1-30 years, `BL_TERMS`) whose payments are worth least to them at what their own
+  money earns, plus the cost of payments pushing them under (`coTerm`, `defaultCost`, `ruinP`: Brownian first passage on
+  their own cash swings).
+- **Kinds**: mortgages (fixed, 30 years, "Down payment" setting, banks' 35% payment-to-income rule `DTI`); founders'
+  loans (personally guaranteed); company loans (`coLoan`, the business's capital backs them); wage loans (24 months,
+  unsecured, after a year, only what cash flow repays); construction loans (`conLoan`, below); rebuild loans
+  (`rebuildOnCredit`, a mortgage on the home being built, only if the rebuilt home is worth more than it costs); repair
+  loans (`repairLoan`, only repairs that pay, money set aside in `c.repFund`).
+- **Construction loans** (Nathan, 2026-12-02): promised up to the crew cost of the next home; drawn as the work is done
+  on paydays; interest only on what's drawn; repaid first from the sale. Priced from construction loans' own record of
+  defaults per dollar paid out and losses (`conBase`, `conLGD`; before any record, builders' closure rate), not the
+  finished home's value; the builder's cushion and record move the odds. Unsold after 2 years, or the builder defaults
+  or closes: the bank takes the home and lot and sells it.
+- **Debt and bankruptcy** (Nathan asked for both): a home sold short leaves debt; foreclosure bills 8%; evicted tenants
+  owe arrears. Collection each payday: 25% of income above basics and housing plus savings above a month's cushion; bank
+  first. Walking away from an under-water home is a choice weighed a year ahead (`walkAway`). Bankruptcy when debt
+  exceeds a year's income or hasn't fallen in a year; it's priced into later loans, not barred.
+
+## Shares and the order book
+- **Stock market** (Nathan asked for one): 1,000 shares per new business. Each business has a **standing order book**
+  (`S.book`, Nathan, 2026-12-06): a new order trades at once against the best resting ones at their price; the rest
+  waits. `f.sp` = last trade.
+- **What a share is worth** (`fundPS`, Nathan, 2026-12-06: what the owner will actually get): cash per share + expected
+  dividends ÷ the yield buyers want (`reqYield`: savings rate + 5%, at least 7%); if closing is the owners' better choice,
+  what closing pays (`closeValPS`). A business under a year old is valued on `ownersEarnY` (its founder's forecast, its
+  record taking over), not early payouts scaled up. Each citizen's value = fundamentals × market mood × their own view
+  (`valueOf`, `OPINION_SD`). No momentum.
+- **How much each holds is their own choice** (Nathan, 2026-12-02; `wantStock`): mean-variance on money at risk (shares +
+  savings free to invest, `investable`), risk aversion 2-6 by person; risk = earnings-value spread around its own trend
+  (`f.fv`, 90-day spans) weighed with the share price's spread by their own chance of needing to sell within a year
+  (`needSellP`, counting their income).
+- **Trading activity** (Nathan, 2026-12-06): each citizen has a fixed activity 0..1 (`investAct`): the most active look
+  daily at every business, the most passive every 90 days at 3 (`LOOK_MAX_DAYS`, `LOOK_FEW`). Buyers bid their full value
+  on every business they look at that is under it, most wanted first, until spare savings run out (bids uncapped).
+  Sellers trimming a holding ask what maximises (ask − what keeping it is worth to them) × chance of a sale (`bestAsk`,
+  `keepPrice`). Someone who needs cash sells into waiting bids the same day until covered (`sellIntoBids`; Nathan:
+  "waiting buy orders only").
+- **New businesses' shares** (`openingAsk`, Nathan, 2026-12-06): the founder asks high and lowers each day nobody buys.
+- **New shares**: a business turning shoppers away 7+ days, priced at or above value, may issue enough to pay the extra
+  wages (at most every 90 days, `ISSUE_GAP`).
+- **Market makers** (Nathan, 2026-12-06: "townspeople choose it", "learn it for profit"; `mmDay`): a debt-free adult
+  looking for work takes it up when the expected take beats their pay; they trade their own savings, bid at value ×
+  (1 − spread) and offer at value × (1 + spread), learn the spread every 30 days, and quit after 60 days if it earns less
+  than pay plus a return on savings.
+- **Stock index**: total return chained daily over businesses open both days; a closing business counts one last day at
+  what its owners got (`f.closePS`).
+
+## Housing
+### Values
+- **No land estimate anywhere** (Nathan, 2026-12-02: "with a home on it, only the land+home price matters; without one,
+  supply and demand set land").
+- **Homes are valued from comparable sales, in dollars** (`S.mkt.th`): log(price) = level + β·log(size × quality) +
+  γ·log(location) − κ·wear + δ·apartment; the level moves `COMP_GAIN` (15%) toward each sale and stays put when nothing
+  sells; β, γ, κ, δ refit on two years of sales, held near `COMP0` (0.55, 0.45, 0.6, −0.15). A sale is left out only for
+  what an appraiser can see: a foreclosure or a seller in collection. Used for asks, mortgage collateral, net worth.
+- **The market rent** (`S.mkt.rent`) is the mean of current leases (often a handful); it no longer enters any home's
+  value, but still feeds `essDay`, landlords' rent yardstick and an owner's own `keepWorth`/`repairWorth` (see Open).
+- **Empty lots by supply and demand** (`lotValues`): recent empty-lot sales weighed with the builders' bid (the best
+  design's profit at the cheapest crew cost), discounted for when the lot would really be built on (`lotDiscount`,
+  `S.lotWait`).
+- **Keeping a home costs** the cheaper of repairing it and running it down (`keepMonth`); a rent stream is worth the more
+  of "kept up" and "run down" (`incomeValue`).
+
+### Selling and letting
+- **Asks start high and come down** (Nathan, 2026-12-03). Every home for sale or empty home to let starts where its owner
+  chooses (`startZ`) and is cut daily at the speed worth most to them (`cutPlan`, any speed, narrowed from the `CUT_KS`
+  grid), from the market's record of how fast homes sell or let at each ask (`hzFit`), the holding cost (wear as a share of
+  the price, `wearRate`, less rent coming in) and their waiting cost (mortgage or savings rate; a builder its loan rate
+  plus normal profit; a foreclosing bank its rate plus its shortage). The ask stops at the plan's lowest (`HZ_LO`). Pressed
+  sellers (in debt or under 14 days of costs) plan to a deadline against what a bank's sale would fetch (`forcedWorth`).
+  An owner delists when keeping is worth more (`keepWorth`). Sale asks are measured against the larger of the comparables'
+  value and what the home would really let for (`saleRef`, `rentValue`, `letWorth`); rentals against a wage yardstick
+  (`letRef`).
+- **Landlords choose their rents** (Nathan, 2026-12-02; `askFor`): a sitting tenant's renewal is the rent that maximises
+  rent × the share of time let, λ ÷ (λ + μ), from the letting and tenancy records. The lowest rent is a cent (letting
+  costs nothing an empty home doesn't). Landlords cash out when a year of rent less upkeep earns less than their savings
+  rate (`holdPays`).
+- **Buyers bid**: each has the most they'd pay; the top bidder pays the runner-up's most (at least the ask).
+
+### Choosing, buying, renting
+- **Each household values a home by its own taste** (Nathan, 2026-12-03; `tasteOf`, `homeShape`). A standard home is worth
+  R a month = the smaller of what the household would put on housing (its means plus what it pays now, less groceries
+  and power) and its next-best option (the cheapest empty home's ask per standard home); a home is worth R × (size ×
+  quality)^0.55 × location^0.45 × e^(−κ·wear − 0.15·apartment − 0.5·bedrooms short) less the commute (1% of a day's pay
+  per lot of distance). Renters take the empty home worth most less its rent; at renewal they move when another is
+  better by more than a week's income. The homeless rent any home their cash covers.
+- **Buy vs rent** (Nathan, 2026-12-02): a renter buys when the home's worth to them less the full monthly cost of owning
+  (interest at the bank's offer, the down payment's lost interest, `keepMonth`; **no expected price change**) beats what
+  they have. Whether income carries the payment is the bank's call. The homeless buy whenever a bank lends.
+- **Buying to let**: anyone not buying to live in may buy to let, valuing the rent they'd really get (`letWorth`), on a
+  mortgage past the down payment; banks count that rent as income (`mortQ`).
+- **How often people shop** (Nathan, 2026-12-07): the household head's `investAct` sets the chance of checking listings
+  today (most passive every ~6 months, `HOME_LOOK_MAX_DAYS`) and how many banks they ask for a mortgage quote (their own
+  bank, up to all, `homeBanks`). The homeless and renters whose rent just rose or who are behind get +0.5
+  (`HOME_PRESS_BOOST`).
+
+### Building
+- **Builders build the most profitable design** (Nathan, 2026-12-03; `bestDesign`, `bestSite`): a house of 1-4 bedrooms or
+  a building of 2-30 apartments (studio to 4 bedrooms), any of four qualities, on a lot it owns if one pays, else the
+  best-located free lot. Profit = each home's expected price (today's comparables: no trend) discounted for its wait in
+  line (`buildK`: new homes ahead of it at the rate new homes sell), interest **compounded** over that wait (`carryK`),
+  less building at its own crew cost and the lot. A builder that can't finance its best design builds the best its money
+  plus the biggest bank's `lendCap` covers. Built stock is sunk.
+- **Crews** (Nathan: "hire while one more worker's homes are worth more than their pay"; `buildPlans`): over the next 180
+  days it lists orders owed, orders expected at its quote (worth marginal revenue), and homes for sale it can fund, and
+  adds a worker while their work is worth more than what the crew's pay rises by. "Builder layoffs after" sets how long
+  it waits before letting a spare worker go.
+- **Construction prices** (Nathan, 2026-12-02: "construction prices fall when buyers can't pay"): each builder quotes a
+  price a unit of building, priced like a shop but tested over months; never below its crew cost. The going (lowest)
+  quote values business buildings. Construction output per worker was doubled (Nathan, 2026-12-06).
+- **Apartments** (Nathan, 2026-12-03): each is its own home record sharing a lot; building cost × (0.9 + 0.02 × (n − 1));
+  at most 30 per building. One fire, storm or quake fate per building.
+- **Building permits** (setting, default 5 a year): caps buildings put up for sale in any 365 days, a house or a whole
+  apartment building each (Nathan: no zoning). Owners rebuild their own destroyed home without one.
+- **Repairs and wear**: condition drops ~12 a year; at 0 the home is torn down (the owner keeps the lot). Owners buy a
+  repair when it adds more than it costs, counting the extra time it keeps the home standing (`repairWorth`).
+
+### Business property
+- **Business real estate** (Nathan): every business but a bank stands on lots; a lot holds a home or a business. Values
+  = replacement cost × recent business-property sales' price ÷ replacement cost; market rent = value × (required yield +
+  wear) ÷ 12.
+- **Rents**: owners choose an empty building's ask like landlords (`askFor`); a sitting tenant renews at its next-best
+  cost (`renewRent`, `tenantAlt`), never above the ask to a newcomer. Tenants compare on rent day and move if another
+  building or a lot pays better (`tenantMoves`). Empty buildings are listed after 60 days and sold to a builder after a
+  year; for sale they use a single best ask (`sellerAsk`). Investors buy a listed business building when its rent yields 7%+.
+
+## Research and disasters
+- **Research** (Nathan: "add research spending"): each business sends the share of its workers that maximises its output
+  after the gain; breakthroughs multiply tech 1.05-1.15; rivals close 10% of the gap a year.
+- **Disasters** (Nathan: "random (unlikely) events that destroy capital"): Off / Rare / Normal / Frequent. Fire ~0.3% of
+  buildings a year, a storm about every 20 years, a quake about every 100. No insurance: a destroyed home's mortgage
+  becomes the owner's debt; owners rebuild (on credit if it pays) or sell the lot to a builder.
+
+## Measures and charts
+- **CPI**: fixed basket from days 0-60, then frozen. **GDP**: expenditure side (household purchases, rent and imputed
+  rent, new construction at what was paid, machines), yearly rate from the last 30 days, real = ÷ CPI.
+- **Hours to buy the basket** (Nathan's "Big Mac index"); saving rate and money velocity over whole pay periods.
+- **Charts** (Nathan, 2026-12-06): nine sections, five graphs a row, each price its own graph; every graph can be hidden
+  or deleted (`econ.graphs`, `ui.js`). Charts, not header chips (only Day stays); no wellbeing score; no land in the UI.
+  Per-business market value and total return (`S.hist.biz`).
+- Single-line text fits at 1280 px; tables widen columns to their widest cell (`DataTable.fitCells`, `ui.js`).
+
+## Settings (`PARAM_DEFS` in `ui.js`)
+Speed, Price change per week, Raise to switch at once, Skill gaps, Builder layoffs after, Start a business after,
+Startup costs, Research payoff, Payday every, How fast wants grow, Sickness, Retired year is worth, Birth rate,
+Disasters, Building permits, Starting mortgage rate, Starting savings rate, Down payment, Starting cash, Industry owners.
+Kept limits besides these: 10% reserve and 8% equity (law), 35% payment-to-income (banks), 40-hour week, 30 apartments a
+building, want meter −50..200, retirement contributions ≤ 15% and pensions ≤ 25% of wages, share issues 90 days apart,
+output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule.
+
+## Open problems
+- **Startups**: ~80% close within 3 years, mostly when the founder leaves for a job; founders' forecasts still run high
+  (a newcomer's expected price where demand doesn't respond, e.g. repairs, is unsolved).
+- **Minimum-output rule** (`K_FLOOR`/`K_CAP`) is the last big fixed rule; removing it needs startups not to wait months
+  for machines and buildings.
+- **One-person businesses** make most short paydays (sales under a full wage); the only business in a trade never closes.
+- **Machine maker** crews still swing with investment waves; it can over-stock.
+- **Young banks** can make one loan many times their equity (construction promises aren't in `canLend`; company loans to
+  young builders are priced at the trade's low prior).
+- **Market rent from a few leases** still drives `essDay` (and so `investable` and other cushions), landlords' yardstick
+  and owners' keep/repair sums; "Price ÷ yearly rent" reads oddly.
+- **Home glut**: asks fall to `HZ_LO` and each sale pulls the level down; builders mostly put up Basic studios.
+- **Shares**: thin market; holders are almost all-in on shares so they trim at ~0.75 of value; values switch between the
+  carrying-on and closing figures.
+- **Fixed numbers left**: `reqYield`'s 7% floor (`INVEST_YIELD`), investors' 7% test for business buildings, `MOVE_CAP`
+  still limiting new-share issue and forced-sale prices.
+- **Price level**: the first-year surge from the start's spare money; some towns drift down as money piles into vaults.
+- High inequality (Gini ~0.7).

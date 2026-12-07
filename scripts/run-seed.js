@@ -1,4 +1,4 @@
-// One seed, N years, in Node: the stats behind the DECISIONS.md results table. usage: node scripts/run-seed.js SEED YEARS OUT.json
+// One seed, N years, in Node: the stats behind the HISTORY.md results tables. usage: node scripts/run-seed.js SEED YEARS OUT.json
 const seed=+process.argv[2], years=+(process.argv[3]||20), file=process.argv[4];
 const out = require('./load-sim.js')(`
 newSim(${seed}); let bad=0, maxU=0, run=0, worst=0, emptyDays=0;

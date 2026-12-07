@@ -1,6 +1,6 @@
 #!/bin/bash
 # Full check before finishing: 16 seeds x 20 years in Node, 4 at a time (~35 min; each ~150 MB), then the whole
-# DECISIONS.md results table. Raw per-seed JSON stays in OUTDIR (default: a temp dir, deleted afterwards).
+# HISTORY.md results tables. Raw per-seed JSON stays in OUTDIR (default: a temp dir, deleted afterwards).
 # usage: scripts/full.sh [years] [outdir]
 cd "$(dirname "$0")" || exit 1
 Y=${1:-20}

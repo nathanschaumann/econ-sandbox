@@ -1,3 +1,8 @@
+# History — Econ Sandbox
+
+The dated history of how each rule came about: rounds, traces, before/after numbers (this file was DECISIONS.md).
+The rules as they stand are in `RULES.md`. Nothing here needs reading to work on the code.
+
 # Decisions — Econ Sandbox
 
 The rules the sim follows now, and why, by topic. History (superseded rules, old result tables, day-by-day notes)
