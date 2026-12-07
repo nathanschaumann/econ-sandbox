@@ -792,6 +792,8 @@ const MINIS = [
   { id: "msupply", title: "Money supply (M1, M2)", full: true, get ref() { return typeof S !== "undefined" && S ? S.total / 100 : null; },
     tip: "M1: money people and businesses can spend any day, their cash plus their bank savings. M2: M1 plus the retirement funds' cash and savings, locked until people retire. Dashed line: the town's base money, which never changes. They grow above it as banks lend savings back out: a loan's money gets spent and saved again, while the first saver still has theirs.",
     series: [{ d: () => S.hist.m1 || [], name: "M1" }, { d: () => S.hist.m2 || [], name: "M2" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true },
+  { id: "mm", title: "Market makers", tip: "People trading shares for a living: each day they offer to buy every business's shares a little under what it's worth and sell what they hold a little over, and earn the gap. People join when they expect it to pay more than their job, and quit when it doesn't.",
+    series: [{ d: () => S.hist.mmN || [] }], fmt: v => fmtNum(v), int: true, lo: 0 },
   { id: "firms", title: "Businesses", tip: "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close.",
     series: [{ d: () => S.hist.firms }], fmt: v => fmtNum(v), int: true, lo: 0 },
   { id: "tenure", title: "Median days in job", tip: "Half of working people have been in their current job longer than this. Workers switch for a raise on a smooth curve: the bigger the raise, the likelier.", series: [{ d: () => S.hist.tenure }], fmt: v => fmtNum(v), int: true },
@@ -938,7 +940,7 @@ cvHist.addEventListener("mousemove", e => {
   ui.bars.rich = hit ? hit.g : null;
   if (hit) {
     const c = richest[hit.g];
-    showChartTip(`<b>${esc(c.name)}</b> · ${c.job < 0 ? "Unemployed" : esc(IND[indOf(c)].ind)}<br>Net worth ${fmtC(netWorth(c))}<br>Cash ${fmtC(c.cash)} · savings ${fmtC(c.dep)} · shares ${fmtC(shareValue(c))}<br>Homes ${homesOf(c).length} worth ${fmtC(homeValue(c))}${loanOf(c) + owes(c) ? " · owes " + fmtC(loanOf(c) + owes(c)) : ""}${c.hold.length ? "<br>Owns " + esc(ownsText(c)) : ""}<br>Click for details`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(c.name)}</b> · ${c.mm ? "Market maker" : c.job < 0 ? "Unemployed" : esc(IND[indOf(c)].ind)}<br>Net worth ${fmtC(netWorth(c))}<br>Cash ${fmtC(c.cash)} · savings ${fmtC(c.dep)} · shares ${fmtC(shareValue(c))}<br>Homes ${homesOf(c).length} worth ${fmtC(homeValue(c))}${loanOf(c) + owes(c) ? " · owes " + fmtC(loanOf(c) + owes(c)) : ""}${c.hold.length ? "<br>Owns " + esc(ownsText(c)) : ""}<br>Click for details`, e.clientX, e.clientY);
     cvHist.style.cursor = "pointer";
   } else { hideChartTip(); cvHist.style.cursor = ""; }
   drawHist();
@@ -1371,7 +1373,7 @@ const tCit = new DataTable({
     { id: "planRet",  label: "Plans to retire at", type: "num", w: 70, get: c => inWorkforce(c) && c.planAge != null ? c.planAge : null, tip: "The age they plan to retire at: when a year of free time (the Retired year is worth setting × their full pay) beats a year's pay as age slows them, plus any pension it adds. They save toward it, and at that age retire if their money and pension cover their essentials and housing for the rest of their expected life; if not, they put it off a year. Re-planned every birthday. Blank for children and retirees." },
     { id: "hh",       label: "Household",      type: "text", w: 110, get: c => householdText(c), tip: "Whose home they live in and how many people live there. Children live with a parent until 18; grown children stay until they can afford rent." },
     { id: "kids",     label: "Children",       type: "num",  w: 60,  get: c => S.live.filter(x => x.par === c.id - 1).length || null, tip: "Their children alive today. Blank if none." },
-    { id: "job",      label: "Job",            type: "text", w: 100, get: c => c.job < 0 ? (isMinor(c) ? "Child" : c.retired ? "Retired" : "Unemployed") : IND[indOf(c)].ind, tip: "The industry they work in today, or Child, Retired, Unemployed." },
+    { id: "job",      label: "Job",            type: "text", w: 100, get: c => c.mm && !c.dead ? "Market maker" : c.job < 0 ? (isMinor(c) ? "Child" : c.retired ? "Retired" : "Unemployed") : IND[indOf(c)].ind, tip: "The industry they work in today, Market maker (trades shares for a living), or Child, Retired, Unemployed." },
     { id: "biz",      label: "Business",       type: "text", w: 130, get: c => c.job < 0 ? null : S.firms[c.job].name, tip: "The business they work for." },
     { id: "founded",  label: "Businesses started", type: "num", w: 70, get: c => c.founded, tip: "Businesses they've opened themselves, after a stretch of low pay or where prices ran well over cost." },
     { id: "idle",     label: "Days unemployed", type: "num", w: 74,  get: c => c.job < 0 ? c.idleDays : null, tip: "How long they've been out of work this time. After a week they offer to work for 5% less than a business pays, and 1% less again each further week, with no floor. Blank if they have a job." },
@@ -1636,7 +1638,7 @@ function closeDetail() { ui.detailId = null; detailEl.hidden = true; hideChartTi
 document.getElementById("dClose").onclick = closeDetail;
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !detailEl.hidden && !openPopEl) closeDetail(); });
 // Detail tooltip: where their productivity comes from, and the industry's typical ceiling.
-function lifeStatus(c) { return c.dead ? "Died" : isMinor(c) ? "Child" : c.retired ? "Retired" : c.job >= 0 ? "Working" : "Unemployed"; }
+function lifeStatus(c) { return c.dead ? "Died" : isMinor(c) ? "Child" : c.retired ? "Retired" : c.job >= 0 || c.mm ? "Working" : "Unemployed"; }
 let hhCache = { day: -1, size: null };
 function householdText(c) {
   if (hhCache.day !== S.day || hhCache.n !== S.cit.length) { const sz = new Array(S.cit.length).fill(0); for (const x of S.live) sz[headOf(x).id - 1]++; hhCache = { day: S.day, n: S.cit.length, size: sz }; }
@@ -1714,7 +1716,7 @@ const GRAPH_SECTIONS = [
   ["Housing", ["homePrice", "bldPrice", "rent", "ratio", "m_own", "m_homeless"]],
   ["Cost of living", ["cpi", "m_infl", "bigMac"]],
   ["Money & banking", ["money", "save", "vel", "rate", "m_msupply"]],
-  ["Stock market", ["index", "bizMv", "bizTr"]],
+  ["Stock market", ["index", "bizMv", "bizTr", "m_mm"]],
   ["Output & growth", ["gdp", "gdpPc", "m_techAll", "tech", "m_capital"]],
   ["Businesses & jobs", ["m_firms", "m_unemp", "m_tenure", "workers", "wages", "m_bk"]],
   ["Wealth & inequality", ["rich", "worth", "m_top10", "m_gini"]],

@@ -4351,6 +4351,9 @@ function shareTrade(f, buyer, seller, q, p, kind) {
   if (seller < 0) { f.cash += q * p; f.fund += q * p; f.issued += q; S.issued += q * p; } else S.cit[seller].cash += q * p;
   moveShares(f, seller, buyer, q);
   S.soldBy[kind] = (S.soldBy[kind] || 0) + q * p;
+  if (f.fundPrev > 0) S.gapToday = (S.gapToday || 0) + Math.abs(f.fundPrev - p) * q;   // money left on the table vs what it's worth (mmJoin)
+  if (S.cit[buyer].mm) S.cit[buyer].mmFlow = (S.cit[buyer].mmFlow || 0) - q * p;
+  if (seller >= 0 && S.cit[seller].mm) S.cit[seller].mmFlow = (S.cit[seller].mmFlow || 0) + q * p;
   f.sp = p; f.volDay += q * p; f.tradesDay++; S.trades++; S.sharesTraded += q; S.volume += q * p; S.tradesDay++; S.volDay += q * p;
   return q;
 }
@@ -4375,6 +4378,19 @@ function placeOrder(f, side, o, noRest) {
   }
   if (o.qty > 0 && !noRest) { o.t = S.ordSeq = (S.ordSeq || 0) + 1; (side === "b" ? B.b : B.a).push(o); }
   return done;
+}
+// Sell c's shares of f into the waiting buy orders, best price first, until `amt` cents are raised or the bids run out.
+function sellIntoBids(c, f, amt, kind) {
+  const B = obook(f.id), ci = c.id - 1; let got = 0;
+  B.b.sort((x, y) => y.lim - x.lim || x.t - y.t);
+  for (let k = 0; k < B.b.length && got < amt;) {
+    const h = holdOf(c, f); if (!h) break;
+    const r = B.b[k]; if (r.ci === ci) { k++; continue; }
+    const q = shareTrade(f, r.ci, ci, Math.min(r.qty, h.shares, Math.ceil((amt - got) / r.lim)), r.lim, kind);
+    if (q <= 0) { B.b.splice(k, 1); continue; }   // that buyer can't pay: cancelled
+    got += q * r.lim; r.qty -= q; if (r.qty <= 0) B.b.splice(k, 1);
+  }
+  return got;
 }
 // Cancel ci's orders on f (or on every business when f is null), on one side ("b"/"a") or both.
 function cancelOrders(ci, f, side) {
@@ -4440,6 +4456,67 @@ function forceSell(c, f, essDay, fund) {
   S.forcedSales++;
   return c.cash - cash0;
 }
+/* ---- Market makers (Nathan, 2026-12-06): townspeople whose whole job is trading shares for a profit. Each day a market
+   maker puts a buy order on every open business at a little under what it's worth (fundPS) and a sell order for what
+   they hold at a little over: the gap (their spread, c.mmH, each side) is what they earn when someone trades with them.
+   - Joining: someone in the workforce takes it up when they expect it to pay more than their job plus what their money
+     would earn as savings. What they expect: the money left on the table each day by trades far from what shares are worth
+     (S.gapEma: |value - price| × shares, the last month), their share of it by trading money against the market makers
+     already at it. It shrinks as market makers trade those gaps away, so entry stops by itself. They quit their job.
+   - Their trading money: their cash and savings beyond two months of costs, spread evenly over the businesses; a buy order
+     only for what that business's share of it doesn't already hold. Sell orders: everything they hold of it.
+   - Spread: learned for profit, as banks learn their rates. Each MM_WIN days they trade at their spread plus MM_STEP, then
+     minus it, add up what each earned and move toward the better (at least MM_STEP).
+   - Earnings: each day, what they got from sales less what they paid, plus dividends, plus the change in what they hold
+     at today's prices; counted as income when positive. Quitting: after MM_TRY days, when the last month's earnings a day
+     fall short of the town's average pay plus what their money would earn saved; they go back to looking for work and keep
+     what they hold as an ordinary investor. They're out of the workforce while at it (not unemployed, not job hunting). */
+const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60;
+function mmMoney(c, essDay) { return Math.max(0, cashAvail(c) - (60 * essDay + 2 * housingCost(c)) * (1 + depsOf(c))); }
+function mmDay(open, fund, essDay) {
+  S.gapEma = (S.gapEma ?? 0) * (29 / 30) + (S.gapToday || 0) / 30; S.gapToday = 0;
+  const mms = S.cit.filter(c => c.mm && !c.dead), avgPay = (S.avgWk || 0) / 7;
+  const mmCap = c => mmMoney(c, essDay) + stocksOf(c);
+  // Their earnings yesterday, the spread test, and quitting.
+  for (const c of mms) {
+    const i = c.id - 1, inv = c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);
+    const divs = c.lastDivDay === S.day - 1 ? c.lastDiv || 0 : 0, pnl = (c.mmFlow || 0) + divs + inv - (c.mmInv ?? inv);
+    c.mmFlow = 0; c.mmInv = inv; c.mmPnl = (c.mmPnl ?? pnl) * (29 / 30) + pnl / 30;
+    if (pnl > 0) { c.incRing[S.day % INC_DAYS] += pnl - divs > 0 ? pnl - divs : 0; c.inc += pnl - divs > 0 ? pnl - divs : 0; }
+    const t = c.mmT || (c.mmT = { k: 0, days: 0, w: [0, 0] });
+    t.w[t.k] += pnl;
+    if (++t.days >= MM_WIN) { t.days = 0; if (++t.k === 2) { if (t.w[0] !== t.w[1]) c.mmH = Math.max(MM_STEP, (c.mmH ?? MM_H0) + Math.sign(t.w[0] - t.w[1]) * MM_STEP); t.k = 0; t.w = [0, 0]; } }
+    const sav = (S.firms[c.bk]?.sav || 0) / 100 / 365;
+    if (S.day - c.mmSince >= MM_TRY && c.mmPnl < avgPay + mmCap(c) * sav) { c.mm = false; cancelOrders(i, null); S.mmQuit = (S.mmQuit || 0) + 1; }
+  }
+  // Joining: someone in the workforce who expects more from it than their job pays plus their money's savings interest.
+  const capAll = mms.filter(c => c.mm).reduce((a, c) => a + mmCap(c), 0);
+  for (const c of S.live) {
+    if (c.mm || !inWorkforce(c) || owes(c) > 0 || S.rng() >= lookChance(c)) continue;
+    const cap = mmCap(c); if (!(cap > 0)) continue;
+    const expect = S.gapEma * cap / (cap + capAll), pay = c.job >= 0 ? (S.firms[c.job].weeklyWage || 0) / 7 : 0, sav = (S.firms[c.bk]?.sav || 0) / 100 / 365;
+    if (expect > pay + cap * sav && expect > avgPay * 0.5) {
+      if (c.job >= 0) { settleJob(c); c.job = -1; }
+      Object.assign(c, { mm: true, mmSince: S.day, mmH: c.mmH ?? MM_H0, mmFlow: 0, mmInv: c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0), mmPnl: expect, mmT: null });
+      S.mmJoined = (S.mmJoined || 0) + 1; break;   // one a day: the next one sees this one's share
+    }
+  }
+  // Quotes.
+  const quoted = open.filter(f => !f.ipo && fund[f.id] > 1);
+  for (const c of S.cit) {
+    if (!c.mm || c.dead) continue;
+    const i = c.id - 1, t = c.mmT || { k: 0 }, h = Math.max(MM_STEP / 2, (c.mmH ?? MM_H0) + (t.k === 0 ? MM_STEP : -MM_STEP));
+    cancelOrders(i, null);
+    const per = mmMoney(c, essDay) / Math.max(1, quoted.length);
+    for (const f of quoted) {
+      const v = fund[f.id], hd = holdOf(c, f), held = hd ? hd.shares : 0;
+      const bid = Math.max(1, Math.round(v * (1 - h))), ask = Math.max(bid + 1, Math.round(v * (1 + h)));
+      const bq = Math.floor(Math.max(0, per - held * v) / bid);
+      if (bq > 0) placeOrder(f, "b", { ci: i, lim: bid, qty: bq });
+      if (held > 0 && holdOf(c, f)) placeOrder(f, "a", { ci: i, k: "mm", lim: ask, qty: holdOf(c, f).shares });
+    }
+  }
+}
 // Opening a new business's shares (Nathan 2026-12-06; replaces opening at what went into it, cost ÷ shares, which put Kai
 // H.'s Construction at $15.72 against the ~$140 its founder expected it to be worth): its founder asks a high price and
 // lowers it each day nobody buys, until someone does or it reaches what they think a share is worth themselves (below that
@@ -4498,24 +4575,25 @@ function stockDay(essDay) {
     if (f.owners.length === 1) cancelOrders(f.owners[0].ci, f, "a");   // yesterday's opening ask, replaced by today's
     const a = openingAsk(f, fund, essDay); if (a) placeOrder(f, "a", a);
   }
+  mmDay(open, fund, essDay);
   for (const i of shuffledOrder(S.cit.length, rng)) {
     const c = S.cit[i];
-    if (c.dead || isMinor(c)) continue;
+    if (c.dead || isMinor(c) || c.mm) continue;   // (market makers trade by their own rules: mmDay)
     const spare = investable(c, essDay), stocks = stocksOf(c);
     let selling = false;
     // Sellers. Short of cash (or in debt): sell enough at a small discount to cover it.
     const need = owes(c) > 0 ? owes(c) : Math.max(0, 30 * essDay + housingCost(c) - c.cash - c.dep);
     if (need > 0 && c.hold.length) {
-      // Short of cash: no bids, and today's sales re-priced: a little under the last sale's price, or under their own unsold
-      // offer from before if that was lower (each day it goes unsold they cut it again).
-      const prev = new Map(); for (const id of Object.keys(S.book || {})) for (const o of S.book[id].a) if (o.ci === i) prev.set(+id, Math.min(prev.get(+id) ?? Infinity, o.lim));
+      // Short of cash: no bids; they sell today into the waiting buy orders, best price first, as low as it takes, until
+      // they've raised what they need (Nathan, 2026-12-06: "cut price all the way until it sells, all within the same day";
+      // waiting orders only). What doesn't sell they try again tomorrow. (Before: an offer 5% under the price, cut 5% a day
+      // while unsold; seed 4: a $3,350 share sold for $28 after 116 days.)
       cancelOrders(i, null);
       let left = need * 1.5;
       for (const h of c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares)) {
         if (left <= 0) break;
-        const f = S.firms[h.f], lim = Math.max(1, Math.round(Math.min(f.sp, prev.get(f.id) ?? Infinity) * NEED_ASK)), qty = Math.min(h.shares, Math.ceil(left / lim));
-        if (f.closed) continue;
-        placeOrder(f, "a", { ci: i, k: "need", lim, qty }); left -= qty * lim; selling = true;
+        const f = S.firms[h.f]; if (f.closed) continue;
+        const cash0 = c.cash; sellIntoBids(c, f, left, "need"); left -= c.cash - cash0; selling = true;
       }
     } else if (c.hold.length && rng() < lookChance(c)) {
       cancelOrders(i, null, "a");   // looking at the market: their offers re-decided
@@ -4790,7 +4868,7 @@ function sellBusiness(f, essDay) {
 const ageOf = c => (S.day - c.born) / 365;
 const isMinor = c => S.day - c.born < ADULT * 365;
 const isAdult = c => !c.dead && !isMinor(c);
-const inWorkforce = c => !c.dead && !c.retired && !isMinor(c);             // can work: adults not retired
+const inWorkforce = c => !c.dead && !c.retired && !isMinor(c) && !c.mm;   // (market makers: working, but not for an employer)             // can work: adults not retired
 function headOf(c) { let x = c; for (let n = 0; x.with >= 0 && n < 8; n++) x = S.cit[x.with]; return x; }
 const dwelling = c => headOf(c).home;                                    // the home they live in (-1: none)
 const adultsLive = () => S.live.filter(c => !isMinor(c));
@@ -6197,6 +6275,8 @@ function recordHistory() {
     const t = S.trust != null ? S.cit[S.trust] : null, m2 = m1 + (t ? t.cash + t.dep : 0);
     for (const k of ["m1", "m2"]) if (!h[k]) h[k] = Array(h.rsAvg.length).fill(null);
     h.m1.push(m1 / 100); h.m2.push(m2 / 100); }
+  if (!h.mmN) h.mmN = Array(h.rsAvg.length).fill(null);
+  h.mmN.push(S.cit.filter(c => c.mm && !c.dead).length);   // market makers at work
   h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());
   h.rate.push(S.rate); h.bizRate.push(bizRateAvg());
   // Each bank's mortgage and savings rates (null while it isn't open), and the interbank rate.

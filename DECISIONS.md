@@ -2872,3 +2872,16 @@ Nathan: every person and business chooses for itself; no fixed formulas or floor
 - After: no oversized requests. Seeds 1, 3, 4 to day 450: rates peak 27.5%, 30.2%, 10.3%. In 1 and 3 the last bank has
   lent nearly everything (loans ~$1.9M, vault near its 10% reserve) and still turns away mortgages ($375-390k) and
   business loans that borrowers would take at that rate: real scarcity, priced by b.lam as designed.
+
+## Same-day sales and market makers (Nathan, 2026-12-06)
+- "Cut price all the way until it sells, all within the same day": an owner who needs cash sells into waiting buy
+  orders, best price first, until the need is covered (`sellIntoBids`). Only orders already on the book; whatever
+  doesn't sell waits until tomorrow (his pick: "Waiting buy orders only"). Replaces the 5%-a-day cut.
+- Market makers (his picks: "Townspeople choose it", "Learn it for profit"). Any debt-free adult looking for work takes
+  it up when the expected take (today's buyer/seller gap across the market, shared by trading money) beats their pay;
+  they trade only their own savings and quit after 60 days if it earns less than average pay plus a return on savings.
+  Each day they bid every open business at value×(1−spread) and offer what they hold at value×(1+spread); bids shrink
+  as they hold more. Spread starts at 2% and is learned: every 30 days they compare a wider and a narrower spread and
+  move toward whichever earned more. No new money. Graph "Market makers" in Stock market; job shows "Market maker".
+- Seeds 1 and 3, 1,000 days, money adds up: ~20-28 at work in year 1 (sales on 40% of business-days), then 1-5 once
+  pay rises (sales on 7-24%), spreads settle 0.5-3%.
