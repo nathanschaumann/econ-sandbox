@@ -33,7 +33,7 @@ const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20,
 // - Marginal cost: the pay for a unit of output at its hourly rate, ÷ labour's share of output (1 − aB − aM: more output
 //   also needs more buildings and machines). Stock on hand is worth less: a unit it already has replaces one it would
 //   otherwise make X days later, and loses (1 − spoil)^X meanwhile, so with X days of extra stock it counts that much less.
-//   A service with more staff than it needs, after this week's layoffs, counts only the share of its capacity it sells.
+//   A service down to its last worker, who makes more than it sells, counts only the share of its capacity it sells.
 // - Sets output to match: units wanted at the new price (the last 4 weeks' average, moved by the price change at its
 //   elasticity, with no limit on how far it moves), plus for goods that keep, the gap to STOCK_NORM of a day's sales closed over
 //   RD_DAYS. It hires (daily) while it makes less than that, and once a week lets go of workers whose output it doesn't
@@ -105,8 +105,8 @@ const BED_UNITS = [0.5, 0.7, 1, 1.3, 1.65], APT_MAX = 30, APT_SAVE = 0.1, APT_ST
 const REQ_PREMIUM = 0.05, MOVE_CAP = 0.05, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
   ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
-// Startup costs and business loans (see "7. Startups" and bizLoanDay). A startup costs IND[g].capWk weeks of the average
-// wage (× the "Startup costs" setting), paid to the builders. Founders pay what they can, keeping a month of costs; a bank
+// Startup costs and business loans (see "7. Startups" and bizLoanDay). A bank startup costs IND[g].capWk weeks of the average
+// wage; any other costs the premises and equipment it plans (entryView), × the "Startup costs" setting, paid to the builders. Founders pay what they can, keeping a month of costs; a bank
 // lends the rest over the term they pick (BL_TERMS) at a rate priced for that founder (see "Pricing each loan": what the business should earn
 // plus their pay there, their savings, debts and record, and its capital as collateral). The industry's track record is
 // its default rate per loan-year (weighted by each loan's expected risk), shrunk toward all industries, shrunk toward
@@ -117,7 +117,7 @@ const REQ_PREMIUM = 0.05, MOVE_CAP = 0.05, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OP
 // means bigger payments, so a likelier default and a higher rate). Money earning more than the loan's rate makes a long
 // term worth more; money earning less, a short one.
 const BL_TERMS = [12, 24, 36, 60, 84, 120, 180, 240, 300, 360], BL_MARGIN = 1.5, BL_PRIOR_DR = 0.08, BL_PRIOR_LGD = 0.5, BL_PW = 10, BL_IW = 5, BL_LW = 2, BL_KEEP = 1 - 1 / (5 * 365);
-// Research (see researchDay). Each business sends a share of its workers (f.rs, 0-RS_MAX) to research instead of
+// Research (see researchDay). Each business sends a share of its workers (f.rs, 0-1) to research instead of
 // producing. Its yearly chance of a breakthrough is RD_P × the industry's payoff (IND[g].rd) × the "Research payoff" setting
 // × √(rs × its share of the industry's workforce / RS_MAX) (diminishing returns); a breakthrough multiplies its technology
 // (f.tech, output per worker) by 1 + RD_GAIN_LO..RD_GAIN_HI. Rivals copy: each closes RD_DIFFUSE of the gap to the industry's
@@ -647,7 +647,7 @@ function typicalOwn() {
 // at bizRate, over the term they'd pick). gainAt(p) = what it would earn net of need if the cheapest price were p;
 // profitH = that at today's cheapest + need; pLim = the lowest p at which gainAt turns positive (the entry price, dollars;
 // Infinity if none: nobody buys enough even there). canFund() = someone in the workforce could pay for it today. null for
-// banks and an industry with nobody selling.
+// banks, and for an industry with nobody selling where nobody would buy enough at any price to cover its cost.
 let EV_FUND = null;   // canFund() answers, cached for the day
 // The startup track record (see DECISIONS, "Fixed money stock" and "Startups learn by industry"). Each startup's founder
 // wrote down what it would earn a month (f.ev0, entryView's estimate). What it actually earned (sales less wages ÷ labour's
@@ -791,7 +791,7 @@ function bestPrice(pr, lo, TD) {
 // cheapest). Shoppers buy from the cheapest seller with stock, and each seller makes what it plans to sell, so sellers
 // compete by how much they make: each makes its share of what the town buys at the price, and none would gain by making
 // more or less (Cournot): (p − mc) × N × (how many fewer units the town buys for each dollar more) = what the town buys.
-// Found by climbing from the cost of a unit (mc, dollars) in 1% steps up to hi. Builders (a constant-elasticity curve):
+// Found by iterating each seller's best reply (see the Eleventh round note; mc: the cost of a unit, dollars) up to hi. Builders (a constant-elasticity curve):
 // the markup N·s ÷ (N·s − 1).
 // (Eleventh round) On the households' curve the price is found as the sellers themselves would reach it: each, given what
 // the others make, picks the price that earns it most on the rest of the town's purchases, (p − mc) × (D(p) − others'),
