@@ -6168,6 +6168,15 @@ function recordHistory() {
     let sw = 0, st = 0; for (let g = 0; g < NG; g++) if (g !== BANK && n[g] > 0) { const v = h.tech[g][h.tech[g].length - 1]; if (v > 0) { sw += n[g]; st += n[g] * v; } }
     if (!h.techAll) h.techAll = Array(h.tech[0].length - 1).fill(null);
     h.techAll.push(sw > 0 ? st / sw : null); }
+  // Money supply (Nathan via a side chat, 2026-12-06). M1: the money people and businesses can spend on demand, their cash
+  // plus their bank savings (withdrawable any day), banks' own cash left out. It starts at the town's base money (S.total,
+  // ~M0) and grows as banks lend savings back out. M2: M1 plus the retirement funds' cash and savings, which belong to
+  // savers but are locked until they retire; the game has no time deposits or money-market funds, so that is the only
+  // less-liquid money. A save from before these existed starts them blank.
+  { let m1 = 0; for (const c of S.cit) if (!c.trust) m1 += c.cash + c.dep; for (const f of S.firms) if (f.g !== BANK) m1 += f.cash + (f.dep || 0);
+    const t = S.trust != null ? S.cit[S.trust] : null, m2 = m1 + (t ? t.cash + t.dep : 0);
+    for (const k of ["m1", "m2"]) if (!h[k]) h[k] = Array(h.rsAvg.length).fill(null);
+    h.m1.push(m1 / 100); h.m2.push(m2 / 100); }
   h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());
   h.rate.push(S.rate); h.bizRate.push(bizRateAvg());
   // Each bank's mortgage and savings rates (null while it isn't open), and the interbank rate.

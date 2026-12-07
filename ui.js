@@ -789,6 +789,9 @@ const MINIS = [
     extra: () => `<br><span style="opacity:.7">Today: ${fmtC(coLoanTotal(), 0)} owed on business loans for capital; ${fmtC(S.kScrap, 0)} scrapped and ${fmtC(S.kLostDis, 0)} destroyed by disasters since day 0</span>` },
   { id: "techAll", title: "Technology (overall)", tip: "How much the town's workers produce per hour with today's methods, against day 0 (1.00× = day 0): each industry's technology, weighted by how many people work in it today. Banks aren't counted. Technology by industry shows each one.",
     series: [{ d: () => S.hist.techAll || [] }], fmt: v => v.toFixed(2) + "×", axis: v => v.toFixed(v < 2 ? 2 : 1) + "×", ref: 1 },
+  { id: "msupply", title: "Money supply (M1, M2)", full: true, get ref() { return typeof S !== "undefined" && S ? S.total / 100 : null; },
+    tip: "M1: money people and businesses can spend any day, their cash plus their bank savings. M2: M1 plus the retirement funds' cash and savings, locked until people retire. Dashed line: the town's base money, which never changes. They grow above it as banks lend savings back out: a loan's money gets spent and saved again, while the first saver still has theirs.",
+    series: [{ d: () => S.hist.m1 || [], name: "M1" }, { d: () => S.hist.m2 || [], name: "M2" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true },
   { id: "firms", title: "Businesses", tip: "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close.",
     series: [{ d: () => S.hist.firms }], fmt: v => fmtNum(v), int: true, lo: 0 },
   { id: "tenure", title: "Median days in job", tip: "Half of working people have been in their current job longer than this. Workers switch for a raise on a smooth curve: the bigger the raise, the likelier.", series: [{ d: () => S.hist.tenure }], fmt: v => fmtNum(v), int: true },
@@ -1704,13 +1707,13 @@ const GRAPHS = [
 ];
 for (const g of GRAPHS) { g.title = g.sec.querySelector(".sec-h b").textContent; g.sec.dataset.graph = g.id; }
 // Graphs with long legends or many labels take two of the five columns, so the plot itself isn't squeezed (Nathan, 2026-12-06).
-const WIDE_GRAPHS = ["money", "tech", "worth", "bizMv", "bizTr", "m_retsave", "m_retinc", "m_births", "m_ages", "m_capital", "m_gini"];
+const WIDE_GRAPHS = ["money", "m_msupply", "tech", "worth", "bizMv", "bizTr", "m_retsave", "m_retinc", "m_births", "m_ages", "m_capital", "m_gini"];
 for (const g of GRAPHS) if (WIDE_GRAPHS.includes(g.id)) g.sec.classList.add("g-wide");
 const GRAPH_SECTIONS = [
   ["Goods & services prices", PANELS.slice(0, 10).map(P => P.id)],
   ["Housing", ["homePrice", "bldPrice", "rent", "ratio", "m_own", "m_homeless"]],
   ["Cost of living", ["cpi", "m_infl", "bigMac"]],
-  ["Money & banking", ["money", "save", "vel", "rate"]],
+  ["Money & banking", ["money", "save", "vel", "rate", "m_msupply"]],
   ["Stock market", ["index", "bizMv", "bizTr"]],
   ["Output & growth", ["gdp", "gdpPc", "m_techAll", "tech", "m_capital"]],
   ["Businesses & jobs", ["m_firms", "m_unemp", "m_tenure", "workers", "wages", "m_bk"]],
