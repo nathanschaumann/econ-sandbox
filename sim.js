@@ -1692,7 +1692,7 @@ function rebuildOnCredit(c, lot, u, cost, spare, bf) {
   if (!o) return false;
   const b = o.b; b.res -= amt; c.cash += amt;
   if (!payOut(c, cost)) { c.cash -= amt; b.res += amt; return false; }
-  const L = S.lots[lot], l = { id: S.loans.length, h: null, lot, ci: c.id - 1, bk: b.id, bal: amt, amt, rate: o.r, pay: mortgagePay(amt, o.r), pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day, reb: true };
+  const L = S.lots[lot], l = { id: S.loans.length, h: null, lot, ci: c.id - 1, bk: b.id, bal: amt, amt, rate: o.r, pay: mortgagePay(amt, o.r), pd: o.pd, lgd: o.lgd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day, reb: true };
   S.loans.push(l); signLoan(b, o, amt, 360); S.rebLoans = (S.rebLoans || 0) + 1;
   bf.cash += cost; bf.totalSales += cost; bf.pre += cost; S.hq.push({ lot, ci: L.own, bed: L.bed, q: L.q, u, c: cost, c0: cost, f: bf.id, day: S.day, loan: l.id }); L.ord = true; orderSeen(bf, u);
   return true;
@@ -1775,31 +1775,61 @@ const depBasics = c => depsOf(c) * 30 * (cents(indPrice(0)) + cents(indPrice(1))
 const fundCost = b => Math.max(b.sav, b.ibOwe > 0 && S.ib ? S.ib.rate : 0);   // what a lent dollar costs it: savings, or overnight money while it borrows
 const mortBase = () => (S.mr.def + MR_PRIOR * MR_PW) / (S.mr.exp + MR_PW);
 function riskAt(q, r) {
-  const pay = annuity(q.amt, r, q.n), dsr = q.Y > 0 ? Math.min(10, (pay + q.O) / q.Y) : 10;
+  const pay = annuity(q.amt, r, q.n), dsr = q.flat ? PD_DSR0 : q.Y > 0 ? Math.min(10, (pay + q.O) / q.Y) : 10;   // (flat: a construction loan, see conQ)
   const m = Math.exp(PD_K * (dsr - PD_DSR0)) * q.hist / (1 + q.buf / Math.max(1, pay + q.O) / PD_BUF), pd = 1 - Math.exp(-q.base * m);
   return { pd, m, pay, s: (1 - pd) * r - 100 * pd * q.lgd };
 }
 // The rate that earns the most a year from this borrower (where s peaks): a coarse scan, then a ternary search. Cached on q.
-function riskPeak(q) {
-  if (q.peak) return q.peak;
+// f(r): what the lender nets at rate r (default: riskAt's s).
+function peakOf(q, f) {
   let best = 0, bs = -Infinity;
   // every rate up, until well past the best (the expected return only falls beyond it: defaults rise with the payments)
-  for (let r = 0, i = 0; i < PRICE_LADDER && !(r > 2 * best + 10 && riskAt(q, r).s < bs); r += 2, i++) { const s = riskAt(q, r).s; if (s > bs) { bs = s; best = r; } }
+  for (let r = 0, i = 0; i < PRICE_LADDER && !(r > 2 * best + 10 && f(r) < bs); r += 2, i++) { const s = f(r); if (s > bs) { bs = s; best = r; } }
   let a = Math.max(0, best - 2), z = best + 2;
-  for (let i = 0; i < 16; i++) { const m1 = a + (z - a) / 3, m2 = z - (z - a) / 3; if (riskAt(q, m1).s < riskAt(q, m2).s) a = m1; else z = m2; }
-  const r = Math.round((a + z) / 2 * 100) / 100;
+  for (let i = 0; i < 16; i++) { const m1 = a + (z - a) / 3, m2 = z - (z - a) / 3; if (f(m1) < f(m2)) a = m1; else z = m2; }
+  return Math.round((a + z) / 2 * 100) / 100;
+}
+function riskPeak(q) {
+  if (q.peak) return q.peak;
+  const r = peakOf(q, r => riskAt(q, r).s);
   return (q.peak = { r, ...riskAt(q, r) });
 }
-// Bank b's offer to borrower q: { b, r, pd, m, pay, s } or null (refused: no rate earns more than the money costs it).
+/* (Night round 4) The owners' stake. A bank's equity is its owners' own money, and every loss comes out of it first. One
+   borrower's default costs the bank X = amt × lgd (plus X0, what that borrower already owes it, which goes bad in the same
+   default), all at once. The owners weigh that as they weigh any holding of their own (wantStock: their risk aversion on
+   the variance of what they hold): a chance pd a year of losing X0 + X instead of X0 costs them riskAversion ÷ 2 ×
+   pd(1 − pd) × ((X0 + X)² − X0²) ÷ their stake (b.eq) a year, in rate points per 100 lent (stakeCost). Many small loans
+   add almost nothing; one loan near or above the whole stake costs a lot, so the bank charges for it, and a bank with a
+   bigger stake (or holding little of that borrower) can offer less. Construction promises count at their full size. */
+let EXPO = null;
+function exposureOf(b, who) {                                           // what borrower who owes bank b now (construction promises at their full size)
+  if (!EXPO || EXPO.S !== S || EXPO.day !== S.day || EXPO.n !== S.loans.length + S.bl.length + S.cl.length) {
+    const m = new Map(), add = (bk, k, x) => { const key = bk + ":" + k; m.set(key, (m.get(key) || 0) + x); };
+    for (const l of S.loans) if (!l.closed) add(l.bk, "c" + l.ci, l.bal);
+    for (const l of S.bl) if (!l.closed) add(l.bk, "c" + l.ci, l.bal);
+    for (const l of S.cl) if (!l.closed) add(l.bk, "f" + l.f, l.con && l.h == null && !l.seized ? Math.max(l.bal, l.lim) : l.bal);
+    EXPO = { S, day: S.day, n: S.loans.length + S.bl.length + S.cl.length, m };
+  }
+  return who == null ? 0 : EXPO.m.get(b.id + ":" + who) || 0;
+}
+const ownersRA = b => { let a = 0, n = 0; for (const o of b.owners || []) { a += riskAversion(S.cit[o.ci]) * o.shares; n += o.shares; } return n > 0 ? a / n : 4; };
+function stakeCost(b, q, pd) {
+  const X = q.amt * q.lgd, X0 = exposureOf(b, q.who) * q.lgd; if (!(X > 0)) return 0;
+  return 100 * ownersRA(b) / 2 * pd * (1 - pd) * ((X0 + X) ** 2 - X0 ** 2) / Math.max(1, b.eq) / q.amt;
+}
+// Bank b's offer to borrower q: { b, r, pd, m, pay, s, lgd } or null (refused: no rate earns more than the money costs it).
+// s here is what the loan earns the bank after its owners' cost of carrying it (stakeCost).
 function offerFrom(b, q) {
-  const pk = riskPeak(q), floor = fundCost(b) + (b.lam || 0), T = b.rate + (q.biz ? BL_MARGIN : 0);
+  const net = r => { const x = riskAt(q, r); return { ...x, s: x.s - stakeCost(b, q, x.pd) }; };
+  const r0 = peakOf(q, r => net(r).s), pk = { r: r0, ...net(r0) };
+  const floor = fundCost(b) + (b.lam || 0), T = b.rate + (q.biz ? BL_MARGIN : 0);
   if (pk.s <= floor) return null;
-  if (pk.s <= T) return { b, ...pk, peak: true };
+  if (pk.s <= T) return { b, ...pk, lgd: q.lgd, peak: true };
   let a = 0, z = pk.r;
-  if (riskAt(q, a).s >= T) z = a;
-  else for (let i = 0; i < 20; i++) { const m = (a + z) / 2; if (riskAt(q, m).s >= T) z = m; else a = m; }
+  if (net(a).s >= T) z = a;
+  else for (let i = 0; i < 20; i++) { const m = (a + z) / 2; if (net(m).s >= T) z = m; else a = m; }
   const r = Math.ceil(z * 100) / 100;
-  return { b, r, ...riskAt(q, r) };
+  return { b, r, ...net(r), lgd: q.lgd };
 }
 // The borrower takes the lowest offer they'd accept (accept(offer): e.g. a home buyer's payment against their rent) from a
 // bank that has the money (canLend). The bank whose acceptable offer was lowest but couldn't fund it counts it as turned
@@ -1828,7 +1858,7 @@ const otherPays = c => S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id 
 // turned down for any loan: seed 4, days 900-1000, half the refusals).
 function mortQ(c, amt, value, own, rentIn = 0) {                        // a mortgage of amt on a home worth value; own: their down payment
   const O = otherPays(c);
-  return { kind: "m", amt, n: 360, Y: incMonth(c) - depBasics(c) + rentIn, O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c), base: mortBase(),
+  return { kind: "m", who: "c" + (c.id - 1), amt, n: 360, Y: incMonth(c) - depBasics(c) + rentIn, O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c), base: mortBase(),
     lgd: Math.max(0, (amt - FORE_REC * value) / amt * bizLGD()) };
 }
 // What one repair adds to a home's value (cents): REPAIR_PTS of condition, at the gap between good-repair and run-down
@@ -1871,7 +1901,7 @@ function repairLoan(c, h, p) {
   if (!o) return false;
   const b = o.b; b.res -= amt; c.cash += amt; c.repFund = (c.repFund || 0) + amt; signLoan(b, o, amt, 360); S.repLoans = (S.repLoans || 0) + 1; S.repLent = (S.repLent || 0) + amt;
   if (owed) { const r = (owed.bal * owed.rate + amt * o.r) / (owed.bal + amt); owed.bal += amt; owed.amt += amt; owed.rate = r; owed.pay = mortgagePay(owed.bal, r); }
-  else { const l = { id: S.loans.length, h: h.id, ci: c.id - 1, bk: b.id, bal: amt, amt, rate: o.r, pay: mortgagePay(amt, o.r), pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day, rep: true };
+  else { const l = { id: S.loans.length, h: h.id, ci: c.id - 1, bk: b.id, bal: amt, amt, rate: o.r, pay: mortgagePay(amt, o.r), pd: o.pd, lgd: o.lgd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day, rep: true };
     S.loans.push(l); h.loan = l.id; }
   return true;
 }
@@ -1881,12 +1911,12 @@ const histOf = c => c.bkUntil > S.day ? PD_HIST_BK : (c.bks > 0 || c.bizDefAmt >
 // coll: what its capital would fetch secondhand) backs the loan; it goes to the bank first if the business closes.
 function bizQ(c, amt, coll, g, earnMonth, profitMonth, own, n) {
   const O = S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0) + bizPayOf(c) + Math.round(c.debt / 24);
-  return { kind: "b", amt, n, Y: earnMonth + Math.max(0, profitMonth) - depBasics(c), O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c),
+  return { kind: "b", who: "c" + (c.id - 1), amt, n, Y: earnMonth + Math.max(0, profitMonth) - depBasics(c), O, buf: Math.max(0, cashAvail(c) - own), hist: histOf(c),
     base: bizDefaultRate(g, "b"), biz: true, lgd: Math.max(0, (amt - coll) / amt * bizLGD()) };
 }
 // A business borrowing in its own name: its monthly sales carry the payments, its cash is the cushion, the capital it buys backs it.
 function coQ(f, amt, n, coll, kind = "c") {
-  return { kind, amt, n, Y: f.revY * 365 / 12, O: coPayOf(f), buf: Math.max(0, fLiq(f) - f.fund - f.pre - f.mBud), hist: f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1,
+  return { kind, who: "f" + f.id, amt, n, Y: f.revY * 365 / 12, O: coPayOf(f), buf: Math.max(0, fLiq(f) - f.fund - f.pre - f.mBud), hist: f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1,
     base: bizDefaultRate(f.g), biz: true, lgd: Math.max(0, (amt - coll) / amt * bizLGD()) };
 }
 // What a startup in g is expected to earn a month after paying its founder: entryView's profit at its planned price
@@ -2423,13 +2453,10 @@ const bizPayOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 
 // owing it). The exposure is weighted by each loan's multiplier at signing (l.m, see riskAt), so
 // a prior "worth" BL_PW loan-years is counted at the kind's own typical multiplier (exposure ÷ plain loan-years, S.bb.y /
 // fy): founders' multipliers run 0.1-0.4, and a prior counted at 1 outweighed 30 real founder loan-years 2 to 1.
-// (Tenth round) Construction loans (kind "k") keep a record of their own too: they are secured on the home being built and
-// go bad when that home doesn't sell in time, nothing like a startup's machine loan or an unsecured wage loan. Pooled with
-// those, a builder with a clean record was priced on other trades' startups closing (seed 5, year 3: 0.8-1.0 defaults a
-// loan-year, construction loans at 40-60%).
+// Construction loans keep a record of their own, per dollar paid out (conBase, Night round 4).
 function bizDefaultRate(g, kind) {
-  const x = S.bb, f = kind === "b", k = kind === "k", mk = n => x[n] || (x[n] = IND.map(() => 0));
-  const exp = mk(f ? "fexp" : k ? "kexp" : "exp"), def = mk(f ? "fdef" : k ? "kdef" : "def"), yr = mk(f ? "fy" : k ? "ky" : "y");
+  const x = S.bb, f = kind === "b", mk = n => x[n] || (x[n] = IND.map(() => 0));
+  const exp = mk(f ? "fexp" : "exp"), def = mk(f ? "fdef" : "def"), yr = mk(f ? "fy" : "y");
   const sum = a => a.reduce((s, v) => s + v, 0), E = sum(exp), D = sum(def), Y = sum(yr);
   const mb = (E + BL_PW) / (Y + BL_PW), mg = (exp[g] + BL_IW * mb) / (yr[g] + BL_IW);   // typical multiplier: the kind's, then the industry's (shrunk toward 1 and the kind's)
   const pooled = (D + (f ? closeRate() : BL_PRIOR_DR) * BL_PW) / (E + BL_PW * mb);
@@ -2438,7 +2465,7 @@ function bizDefaultRate(g, kind) {
 const bizLGD = () => Math.min(1, (S.bb.wo + BL_PRIOR_LGD * BL_LW) / (S.bb.n + BL_LW));   // share of a default it ends up writing off
 // A typical borrower's business-loan rate in industry g (for plans, entryView and the chart; actual loans are priced per
 // borrower): the lowest bank rate + BL_MARGIN + the industry's expected yearly loss.
-const bizPremium = (g, kind) => BL_MARGIN + 100 * (1 - Math.exp(-bizDefaultRate(g, kind))) * bizLGD();   // (the chance of a default within a year, as riskAt counts it)
+const bizPremium = (g, kind) => BL_MARGIN + 100 * (1 - Math.exp(-(kind === "k" ? conBase() : bizDefaultRate(g, kind)))) * (kind === "k" ? conLGD() : bizLGD());   // (the chance of a default within a year, as riskAt counts it)
 const bizRate = (g, kind) => Math.round((S.rate + bizPremium(g, kind)) * 100) / 100;   // kind "b": a founder's loan
 const STARTABLE = IND.map((g, k) => k).filter(k => k !== BANK);
 const bizRateAvg = () => STARTABLE.reduce((a, g) => a + bizRate(g), 0) / STARTABLE.length;
@@ -2456,10 +2483,15 @@ function callBizLoan(l, essDay) {                                      // the ba
 }
 function bizLoanDay() {
   const x = S.bb;
-  bizDefaultRate(0, "b"); bizDefaultRate(0); bizDefaultRate(0, "k");   // (makes the records on an older save)
-  for (let g = 0; g < NG; g++) for (const k of ["exp", "def", "y", "fexp", "fdef", "fy", "kexp", "kdef", "ky"]) x[k][g] *= BL_KEEP;
+  bizDefaultRate(0, "b"); bizDefaultRate(0);   // (makes the records on an older save)
+  for (let g = 0; g < NG; g++) for (const k of ["exp", "def", "y", "fexp", "fdef", "fy"]) x[k][g] *= BL_KEEP;
   x.n *= BL_KEEP; x.wo *= BL_KEEP;
-  for (const l of S.cl) if (!l.closed && !(l.con && !(l.bal > 0))) { const c = l.con ? "k" : ""; x[c + "exp"][l.g] += (l.m || 1) / 365; x[c ? "ky" : "y"][l.g] += 1 / 365; }   // company loans share the industry's default record; construction loans (once drawn) their own
+  const kr = conRec(); for (const k in kr) kr[k] *= BL_KEEP;
+  for (const l of S.cl) {
+    if (l.closed) continue;
+    if (!l.con) { x.exp[l.g] += (l.m || 1) / 365; x.y[l.g] += 1 / 365; }   // company loans share the industry's default record
+    else if (l.bal > 0 && !l.seized) { kr.e += (l.m || 1) * l.bal / 365; kr.y += l.bal / 365; kr.ly += 1 / 365; }   // construction loans: their own, per dollar paid out
+  }
   for (const l of S.bl) {
     if (l.closed) continue;
     x.fexp[l.g] += (l.m || 1) / 365; x.fy[l.g] += 1 / 365;                                    // weighted by the risk it was expected to carry (see riskAt)
@@ -2777,7 +2809,7 @@ function coLoan(f, amt, split, rate, rev) {
   const tm = coTerm(f, amt, o => wantAt(o.r) >= amt);   // the term it picks (see coTerm)
   const o = bestOffer(tm.q, bookMap(), null, 0, o => wantAt(o.r) >= amt); if (!o) return null;   // the lowest offer from a bank with the money, at a rate at which it still wants that much capital
   const bank = o.b; rate = o.r; const pay = o.pay;
-  const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, n: tm.n, pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
+  const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, n: tm.n, pd: o.pd, lgd: o.lgd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
   S.cl.push(l); f.cls.push(l.id); bank.res -= amt; S.coLent += amt; signLoan(bank, o, amt, tm.n);
   const kb = Math.floor(amt * split[0] / (split[0] + split[1]));
   orderBuildings(f, kb); f.cash += amt - kb; budgetMachines(f, amt - kb);   // buildings: straight to the builder; machines: set aside to buy
@@ -2796,8 +2828,8 @@ function wageLoan(f, amt) {
   const o = bestOffer(coQ(f, amt, WAGE_LOAN_MONTHS, 0, "w"), bookMap(), null, 0, fits); if (!o) return 0;   // nothing to sell if it fails: priced unsecured
   const bank = o.b, rate = o.r, old = olds.find(l => l.bk === bank.id);
   const pay = old ? annuity(amt + old.bal, rate, WAGE_LOAN_MONTHS) : o.pay;
-  if (old) { old.bal += amt; old.amt += amt; old.rate = rate; old.pay = pay; old.pd = o.pd; old.m = o.m; }
-  else { const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, pd: o.pd, m: o.m, due: S.day + 30, missed: 0, closed: false, start: S.day, wage: true }; S.cl.push(l); f.cls.push(l.id); }
+  if (old) { old.bal += amt; old.amt += amt; old.rate = rate; old.pay = pay; old.pd = o.pd; old.lgd = o.lgd; old.m = o.m; }
+  else { const l = { id: S.cl.length, f: f.id, g: f.g, bk: bank.id, bal: amt, amt, rate, pay, pd: o.pd, lgd: o.lgd, m: o.m, due: S.day + 30, missed: 0, closed: false, start: S.day, wage: true }; S.cl.push(l); f.cls.push(l.id); }
   bank.res -= amt; S.coLent += amt; S.wageLent += amt; f.cash += amt; signLoan(bank, o, amt, WAGE_LOAN_MONTHS);
   return amt;
 }
@@ -2823,18 +2855,51 @@ const conLoans = f => f.cls.map(id => S.cl[id]).filter(l => l.con);
 const conOwed = f => f.cls.reduce((a, id) => a + (S.cl[id].con ? S.cl[id].bal : 0), 0);
 // Still to be drawn on its construction loans: what the banks have promised for the home being built and not yet paid out.
 const conUndrawn = f => f.cls.reduce((a, id) => { const l = S.cl[id]; return a + (l.con && l.h == null && !l.seized ? Math.max(0, l.lim - l.bal) : 0); }, 0);
+/* (Night round 4, 2026-12-07) What a bank knows about construction loans: how they have actually fared, per dollar paid out.
+   The money goes out as the crew works, so a builder that fails mid-build leaves at most what it has finished (homes it can
+   put up from built stock) and its cash: the finished home's value never backs the loan until the home stands. So a bank
+   prices a builder's loan from (1) the record of defaults per dollar-year paid out (S.kr: cents paid out on loans that went
+   bad ÷ the cents-years drawn, each weighted by the odds multiplier it was priced at, as the other records are), started
+   from builders' public closure record (builderCloseRate: before any construction loan has gone bad, a builder's loan goes
+   bad when the builder closes; shrunk toward the town's closure rate a business-year, what founders use) as if BL_PW
+   loan-years of a typical construction loan had done as well; and (2) the share of a bad loan's payout it lost (written off ÷ paid out, settled loans only), started from the
+   town's write-off share of business defaults (bizLGD) as if BL_LW typical defaults had. Before, it counted the finished
+   home (90% of its expected sale value) as covering nearly all of a default, and scaled the odds by loan ÷ that value,
+   which swung $0.4-3M within days: seeds 2-4 priced 4-7% a year of defaults against 30-50% actual, and lost 34-59% of
+   what they paid out to builders over three years. Records fade like the others (BL_KEEP). */
+const conRec = () => S.kr || (S.kr = { e: 0, y: 0, ly: 0, d: 0, nd: 0, dr: 0, ns: 0, lost: 0 });
+// Builders' closures a builder-year (who closed is public), shrunk toward the town's closure rate as if EY_PRIOR_Y builder-years
+// had closed at it. Cached for the day.
+let BC_CACHE = null;
+function builderCloseRate() {
+  if (BC_CACHE && BC_CACHE.S === S && BC_CACHE.day === S.day) return BC_CACHE.v;
+  let n = 0, y = 0;
+  for (const f of S.firms) if (f.g === B) { if (f.closed) n++; y += Math.max(0, (f.closed ? f.closedDay ?? S.day : S.day) - Math.max(0, f.founded)) / 365; }
+  const v = (n + closeRate() * EY_PRIOR_Y) / (y + EY_PRIOR_Y);
+  BC_CACHE = { S, day: S.day, v }; return v;
+}
+function conBase() {                                                   // defaults a year per dollar paid out (an average builder)
+  const k = conRec(), p = builderCloseRate(); if (!(k.ly > 1e-9)) return p;
+  const W = BL_PW * k.y / k.ly, mb = (k.e + W) / (k.y + W);            // the prior's weight: BL_PW years of the typical loan, at the typical multiplier
+  return (k.d + p * W * mb) / (k.e + W * mb);
+}
+function conLGD() {                                                    // the share of a bad loan's payout lost
+  const k = conRec(), p = bizLGD(); if (!(k.ns > 1e-9) || !(k.dr > 0)) return p;
+  const W = BL_LW * k.dr / k.ns;
+  return Math.min(1, (k.lost + p * W) / (k.dr + W));
+}
 function conQ(f, amt, V) {
   const age = S.day - f.founded, rec = f.cls.some(id => S.cl[id].missed > 0) ? PD_HIST_DEF : 1;
-  return { kind: "k", amt, n: CON_MONTHS, Y: V / CON_MONTHS, O: coPayOf(f) + (conOwed(f) + conUndrawn(f)) / CON_MONTHS, buf: Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)),
-    hist: rec * (1 + Math.max(0, 1 - age / 365)), base: bizDefaultRate(f.g, "k"), biz: true, lgd: Math.max(0, (amt - FORE_REC * V) / amt * bizLGD()) };
+  return { kind: "k", flat: true, who: "f" + f.id, amt, n: CON_MONTHS, Y: V / CON_MONTHS, O: coPayOf(f) + (conOwed(f) + conUndrawn(f)) / CON_MONTHS, buf: Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)),
+    hist: rec * (1 + Math.max(0, 1 - age / 365)), base: conBase(), biz: true, lgd: conLGD() };
 }
 function conLoan(f, amt, V, accept) {
   if (!(amt > 0) || !(V > 0) || f.g === BANK) return null;
   const o = bestOffer(conQ(f, amt, V), bookMap(), null, 0, accept); if (!o) return null;
   const b = o.b, old = conLoans(f).find(l => l.h == null && l.bk === b.id);   // a loan from the same bank on the home not yet finished is topped up (rate blended)
   let l = old;
-  if (old) { old.rate = Math.round((old.lim * old.rate + amt * o.r) / (old.lim + amt) * 100) / 100; old.lim += amt; old.pd = o.pd; old.m = o.m; }
-  else { l = { id: S.cl.length, f: f.id, g: f.g, bk: b.id, bal: 0, amt: 0, lim: amt, rate: o.r, pay: 0, acc: 0, pd: o.pd, m: o.m, peak: !!o.peak, due: Infinity, missed: 0, closed: false, start: S.day, con: true, h: null }; S.cl.push(l); f.cls.push(l.id); }
+  if (old) { old.rate = Math.round((old.lim * old.rate + amt * o.r) / (old.lim + amt) * 100) / 100; old.lim += amt; old.pd = o.pd; old.lgd = o.lgd; old.m = o.m; }
+  else { l = { id: S.cl.length, f: f.id, g: f.g, bk: b.id, bal: 0, amt: 0, lim: amt, rate: o.r, pay: 0, acc: 0, pd: o.pd, lgd: o.lgd, m: o.m, peak: !!o.peak, due: Infinity, missed: 0, closed: false, start: S.day, con: true, h: null }; S.cl.push(l); f.cls.push(l.id); }
   S.conCommit = (S.conCommit || 0) + amt; if (!old) S.conN = (S.conN || 0) + 1; signLoan(b, o, amt, CON_MONTHS);
   return l;
 }
@@ -2857,7 +2922,7 @@ function conRepay(l, f, write) {
   fDraw(f, want + f.pre); const x = Math.max(0, Math.min(want, Math.floor(f.cash - f.pre)));
   const prin = Math.min(x, l.bal); f.cash -= x; bank.res += prin; bank.cash += x - prin; l.bal -= prin; l.acc = Math.max(0, l.acc - (x - prin));
   if (l.bal > 0 && !write) return l.bal;
-  if (l.bal > 0) { const lost = l.bal; coDefRec(l); S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
+  if (l.bal > 0) { const lost = l.bal; coDefRec(l); conSettled(l, lost); S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
   coEnd(l); return 0;
 }
 // The bank takes the builder's unsold home (and its lot) and sells it like a foreclosure; the loan stays on its books until then.
@@ -2876,7 +2941,7 @@ function conSold(l, price) {
   const bank = S.firms[l.bk], prin = Math.min(price, l.bal);
   bank.res += prin; bank.cash += price - prin; l.bal -= prin;
   if (l.bal > 0 && (l.hs || []).some(id => S.houses[id].conL === l.id && !S.houses[id].gone)) return;
-  const lost = l.bal;
+  const lost = l.bal; conSettled(l, Math.max(0, lost));
   if (lost > 0) { S.bb.wo += lost / l.amt; S.coWritten += lost; l.lost = lost; bankLoss(bank, lost, lost); }
   coEnd(l);
 }
@@ -2917,11 +2982,17 @@ function coDefault(f, closing) {
   for (const id of f.cls.slice()) {
     const l = S.cl[id], bank = S.firms[l.bk], x = Math.max(0, Math.min(l.bal, f.cash - f.pre));
     f.cash -= x; bank.res += x; l.bal -= x;
-    if (l.bal > 0) { const lost = l.bal; coDefRec(l); S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
+    if (l.bal > 0) { const lost = l.bal; coDefRec(l); if (l.con) conSettled(l, lost); S.bb.n++; S.bb.wo += lost / l.amt; S.coDefaults++; S.coWritten += lost; l.lost = lost; l.bal = 0; bankLoss(bank, lost, lost); }
+    else if (l.con && l.kDef) conSettled(l, 0);
     coEnd(l);
   }
 }
-function coDefRec(l) { bizDefaultRate(l.g, "k"); S.bb[l.con ? "kdef" : "def"][l.g]++; }   // a default goes on its kind's record
+function coDefRec(l) {                                                // a default goes on its kind's record
+  if (!l.con) { S.bb.def[l.g]++; return; }
+  if (l.kDef) return; l.kDef = true; const k = conRec(); k.d += l.amt; k.nd++;   // (once a loan: a seized loan can be written off later too)
+}
+// A construction loan that went bad is settled: what was paid out on it (l.amt) and what was lost go on the loss record.
+function conSettled(l, lost) { if (l.kSet) return; l.kSet = true; const k = conRec(); k.dr += l.amt; k.ns++; k.lost += lost; }
 // Sells `share` of f's buildings and machines secondhand, at RESALE of replacement cost, to the other businesses in its
 // industry (most cash first, each paying up to half its free cash). Returns the cents raised; what nobody buys stays with f.
 function sellCapital(f, share) {                                       // machines only: buildings stay on their lots (see closeProps)
@@ -3312,7 +3383,7 @@ function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's of
   h.distress = false;
   h.ownerC = buyerCi; h.ownerF = -1; h.sale = null; h.lastSale = price; h.lastSaleDay = S.day; h.fore = false; S.sales++;
   if (loanAmt > 0) {
-    const l = { id: S.loans.length, h: h.id, ci: buyerCi, bk: lender.id, bal: loanAmt, amt: loanAmt, rate: o.r, pay: mortgagePay(loanAmt, o.r), pd: o.pd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
+    const l = { id: S.loans.length, h: h.id, ci: buyerCi, bk: lender.id, bal: loanAmt, amt: loanAmt, rate: o.r, pay: mortgagePay(loanAmt, o.r), pd: o.pd, lgd: o.lgd, m: o.m, peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
     S.loans.push(l); h.loan = l.id; signLoan(lender, o, loanAmt, 360);
   }
   if (moveIn) {
@@ -4796,7 +4867,7 @@ function foundBusiness(c, g, t) {
   } else {
   if (t.loan > 0) {
     const bank = S.firms[t.bk];
-    const l = { id: S.bl.length, f: fi, g, ci: c.id - 1, bk: bank.id, bal: t.loan, amt: t.loan, rate: t.rate, pay: t.pay, n: t.n, pd: t.o.pd, m: t.o.m, peak: !!t.o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
+    const l = { id: S.bl.length, f: fi, g, ci: c.id - 1, bk: bank.id, bal: t.loan, amt: t.loan, rate: t.rate, pay: t.pay, n: t.n, pd: t.o.pd, lgd: t.o.lgd, m: t.o.m, peak: !!t.o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
     S.bl.push(l); f.loan = l.id; bank.res -= t.loan; S.bizLent += t.loan; signLoan(bank, t.o, t.loan, t.n);   // lent straight to the builder
   }
   // The cost buys its premises (see spaceOptions: a lease's first month, a building, or a lot and its first buildings from
@@ -4911,7 +4982,7 @@ function sellBusiness(f, essDay) {
     seller.cash += rest;
     moveShares(f, seller.id - 1, c.id - 1, h.shares);
     if (t.loan > 0) {
-      const l = { id: S.bl.length, f: f.id, g: f.g, ci: c.id - 1, bk: t.bk, bal: t.loan, amt: t.loan, rate: t.rate, pay: t.pay, n: t.n, pd: t.o.pd, m: t.o.m, due: S.day + 30, missed: 0, closed: false, start: S.day, buy: true };
+      const l = { id: S.bl.length, f: f.id, g: f.g, ci: c.id - 1, bk: t.bk, bal: t.loan, amt: t.loan, rate: t.rate, pay: t.pay, n: t.n, pd: t.o.pd, lgd: t.o.lgd, m: t.o.m, due: S.day + 30, missed: 0, closed: false, start: S.day, buy: true };
       S.bl.push(l); f.loan = l.id; S.bizLent += t.loan; signLoan(S.firms[t.bk], t.o, t.loan, t.n);
     }
     if (f.starter == null) f.starter = f.founder;
