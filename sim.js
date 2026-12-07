@@ -3358,12 +3358,12 @@ function buildWeek(f) {
    while the work the next one would do over BUILD_T is worth more than their crew cost (their pay ÷ labour's share); the
    orders' share of the planned work is the share of output that goes to orders (f.ordFrac). A builder with more workers
    than that lets one go after "Builder layoffs after" days in a row (f.slow). */
-// (Twenty-third round) The rates (for a 1.0× worker, cents an hour) at which business f could draw each of the town's
+// The rates (for a 1.0× worker, cents an hour) at which business f could draw each of the town's
 // workers it doesn't employ within its plan's span T, cheapest first: someone out of work at their asking share of the
 // going rate; someone employed at the pay that gives them even odds of switching within half the span (their pay × (1 +
 // loyalty) × (1 + that raise), jobHop), per unit of what they would make there (prodRel). A founder of their own business
 // is not counted. A business planning more hands than it holds sizes its crew on this, not on an unlimited supply at its
-// own rate (round 22: a builder planned 41-122 workers in a town of 57 with nobody out of work).
+// own rate.
 function drawRates(f, T) {
   const pd = 1 - Math.pow(0.5, 2 / Math.max(2, T));                  // the daily chance that gives even odds over T/2
   let lo = 0, hi = 5; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (jobHop(m) < pd) lo = m; else hi = m; }
@@ -3387,12 +3387,10 @@ function buildPlans() {
     for (const o of f.bo) if (!S.firms[o.f].closed && o.u > 1e-9) work.push([o.u, o.c / o.u, o.c / o.u]);
     for (const o of S.hq) if (o.f === f.id) { const v = o.c > 0 ? o.c / o.u : f.bpc; work.push([o.u, v, v]); }
     const owedU = work.reduce((a, w) => a + w[0], 0), expU = (f.ordRate || 0) * BUILD_T;
-    // (Tenth round) Orders it expects at its quote are worth what one more of them adds to its sales, its marginal revenue
+    // Orders it expects at its quote are worth what one more of them adds to its sales, its marginal revenue
     // f.bpc × (1 + 1/e) on its learned response of orders to its quote (e), not the quote itself: to take more of them it
-    // must quote less on all of them. Valued at the quote, a builder whose quote is a markup on its own crew cost bid its
-    // pay up whenever short of hands, which raised its quote and so the worth of a hire again (seed 5: its crew cost a unit
-    // went $50k → $240k in three years in a fully employed town, while homes sold for $52k-104k and it built none). Its
-    // books still count those orders at the quote (the third entry).
+    // must quote less on all of them. (Valued at the quote, bidding pay up raised its quote and so the worth of a hire again: a
+    // runaway.) Its books still count those orders at the quote (the third entry).
     const eQ = f.bpx ? f.bpx.e : PX_E0, mrQ = eQ < -1 ? f.bpc * (1 + 1 / eQ) : 0;
     if (expU > 0) work.push([expU, mrQ, f.bpc]);
     // Homes for sale are paid for until they sell: it plans only those whose crew cost its own spare money covers (cash
@@ -3416,12 +3414,10 @@ function buildPlans() {
         if (!conLoan(f, need, val, o => (val / Math.pow(1 + o.r / 100 + REQ_PREMIUM, yrs) - L.paid) / d.U >= cu)) return false;
         fund += need; return true;
       };
-      // (Twenty-third round) The best design it can't finance: the best one its own money covers instead, not none (seed 1,
-      // day 210: a 13-unit building half under way gave way to an 81-unit design no bank would fund, and its crew of 25
-      // stood idle until a short payday let 11 go at once).
+      // The best design it can't finance: the best one its own money covers instead, not none.
       let d = bestSite(cu, ahead + specN, taken, free); if (!d) break;
-      // (2026-12-06, Nathan via a side chat: "builders should switch to smaller projects if there isn't enough money to fund
-      // bigger ones") First the best design its own money plus the most any bank has to lend covers, then its own money's.
+      // A builder short of money switches to a smaller project (Nathan, 2026-12-06).
+      // First the best design its own money plus the most any bank has to lend covers, then its own money's.
       if (!fits(d)) {
         const m2 = (fund + lendMax) / cu - specU, d2 = m2 > 0 && lendMax > 0 ? bestSite(cu, ahead + specN, taken, free, m2) : null;
         if (d2 && fits(d2)) d = d2;
@@ -3439,14 +3435,13 @@ function buildPlans() {
     for (const w of work) { const y = Math.min(st, w[0]); w[0] -= y; st -= y; }
     let n = 0, mv = null;
     const valOf = m => { let lo = m * x, hi = lo + x, val = 0, pos = 0; for (const [q, v] of work) { const a = Math.max(lo, pos), b = Math.min(hi, pos + q); if (b > a) val += (b - a) * v; pos += q; if (pos >= hi) break; } return val; };
-    // (Twenty-third round) Workers beyond its staff must be drawn from the town (drawRates): the (n+1)th costs the rate that
+    // Workers beyond its staff must be drawn from the town (drawRates): the (n+1)th costs the rate that
     // draws them, paid to the whole crew, so it is added while its work is worth more than what the crew's pay rises by.
     const totW = work.reduce((a, w) => a + w[0], 0);
     let sup = null; const ns = staff.length, rateAt = m => m <= ns ? f.hr : Math.max(f.hr, (sup || (sup = drawRates(f, BUILD_T)))[m - ns - 1] ?? Infinity);
     if (x > 0 && cu < Infinity) for (;;) {                             // the (n+1)th worker does units [n·x, (n+1)·x) of what's left
-      // (Twenty-fourth round) A hire for the last of the work is paid only while that work lasts (un of its x units), not the
-      // whole span: a builder 0.23 units short of finishing a 1.3-unit rebuild counted a full span's pay against 0.23 units'
-      // worth and hired nobody (richOwnerRebuilds: the home took 848 days, then never came).
+      // A hire for the last of the work is paid only while that work lasts (un of its x units), not the whole span (else a
+      // builder a little short of finishing a small rebuild would count a full span's pay against a sliver of work and hire nobody).
       const val = valOf(n), un = Math.min(x, Math.max(0, totW - n * x)); if (!(un > 0) || !(val > cu * un * ((n + 1) * rateAt(n + 1) - n * rateAt(n)) / f.hr)) break;
       mv = val / x; n++;
     }
@@ -3456,7 +3451,7 @@ function buildPlans() {
     // more worker's output is worth: how far its pay may go, see "Hourly rates"). No work planned: its crew cost.
     f.crewEdge = x > 0 && cu < Infinity ? [n ? valOf(n - 1) / (cu * x) : null, valOf(n) / (cu * x)] : null;   // the last worker's work ÷ its crew cost (> 1), the next one's (≤ 1)
     f.specNeed = cu < Infinity ? Math.ceil(cu * Math.max(0, specU - Math.max(0, f.stock - owedU))) : 0;   // crew money for its homes for sale not yet built (kept back from payouts, see keepCash)
-    // (Twenty-fourth round) The rate its plan priced that crew at: what draws its last planned hire (rateAt). Raising past it
+    // The rate its plan priced that crew at: what draws its last planned hire (rateAt). Raising past it
     // to fill the crew pays for workers the plan never counted on (see rateChoice).
     f.crewHr = n > ns ? rateAt(n) : null;                              // (none: it draws nobody new, and may still raise to keep its own)
     f.crew = n; f.specK = k; f.specV = specV; f.planU = tot; f.yK = tot / BUILD_T; f.av = tot > 0 ? totV / tot : cu; f.mv = mv ?? cu;
@@ -3494,8 +3489,7 @@ function specBuild(f) {
   for (const l of conLoans(f)) if (l.h == null && !l.seized) { if (!(l.bal > 0)) { coEnd(l); continue; } l.h = ids[0]; if (d.apt) l.hs = ids.slice(); l.lim = l.bal; }   // (the building is up: nothing more to draw; a promise never drawn ends)
   return true;
 }
-/* ---- How fast things let or sell at an asking price (Nathan, 2026-12-02: every landlord and seller chooses for itself; no
-   vacancy target, weekly cuts, starting markups or give-up dates) ----
+/* ---- How fast things let or sell at an asking price (Nathan, 2026-12-02: every landlord and seller chooses for itself) ----
    One record per market (S.hz): homes to let (R: ask vs what renters earn, letRef), business buildings to let (B: ask vs
    bizRentMkt), homes for sale (S: ask vs the home's value), business property for sale (P: ask vs propVal). Every day each
    empty or listed one adds a day at z = log(ask ÷ reference) and each letting or sale an event at its z; both fade with a
@@ -3564,19 +3558,18 @@ function wageRefDay() { const w = avgWageNow() * 30 / 7; if (w > 0) { S.wRefM = 
 const ownLet = h => h.lk ? (h.lk.d + 1) / (h.lk.L + 1) : 1;
 const rentTarget = h => Math.max(rentFloor(), Math.round(askFor(S.hz.R, letRef(h), ownLet(h), S.hz.RE)));
 const stepTo = (x, target, k) => Math.round(Math.max(x * (1 - k), Math.min(x * (1 + k), target)));   // at most k of the way a step
-/* ---- Asks start high and come down (Nathan, 2026-12-03; replaces choosing one ask from the market record, plan items 3 and
-   6). Every home put up for sale or to let (new homes from builders, resales, banks' foreclosures, apartments, re-lets)
-   starts where its owner chooses (startZ; was ASK_HIGH, 2× its going rate), and
+/* ---- Asks start high and come down (Nathan, 2026-12-03). Every home put up for sale or to let (new homes from builders,
+   resales, banks' foreclosures, apartments, re-lets) starts where its owner chooses (startZ), and
    its owner cuts it every day by the share it chooses (k, log points a day) until someone buys or rents it. Faster cuts
    sell sooner at a lower price, with less holding cost and waiting; slower ones get more but wait longer. Each owner picks
    the k that makes the listing worth most to them (cutPlan), from the market's record of how fast homes sell or let at
-   each ask (hzFit: still kept, now over the whole range of asks the falling asks pass through), their own holding cost a
+   each ask (hzFit, over the whole range of asks the falling asks pass through), their own holding cost a
    day (c) and what waiting costs them (ρ a day). Re-chosen weekly from where the ask stands. A seller who needs the money
    weighs it the same way: its money runs out in D days, and then the bank takes the home and sells it (forcedWorth: what
    such a sale brings, less foreclosure costs), so it cuts faster; in debt, waiting costs it the debt's rate; a bank holding
    a foreclosure waits at its mortgage rate plus how short of money it is. Asks are measured against the home's
-   comparables' value (saleRef) and the landlords' yardstick (letRef: what renters earn). Renewing a sitting tenant's rent is unchanged
-   (rentTarget, plan item 3), as are business property's rents and asks. ---- */
+   comparables' value (saleRef) and the landlords' yardstick (letRef: what renters earn). Renewing a sitting tenant's rent
+   (rentTarget) and business property's rents and asks are not part of it. ---- */
 const CUT_KS = [   // a starting grid; the best speed is then narrowed to any value between its neighbours (see cutPlan)
   0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.004, 0.007, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.35, 0.6, 1], CUT_DZ = 0.02;
 // What a listing falling at k a day from z0 (log ask ÷ ref) is worth today: deals come at f·λ(z) a day (H's record); pay(z):
@@ -3617,7 +3610,7 @@ function cutPlan(H, z0, f, rho, c, pay, zMin, D = 0, dv = 0, payJ = null, zF = z
   if (v1 > best.w) best = { k: Math.exp(x1), w: v1 }; if (v2 > best.w) best = { k: Math.exp(x2), w: v2 };
   return best;
 }
-// Business property's asking price (plan item 6, unchanged: homes now start high and come down, see above). Listed at price
+// Business property's asking price (not part of the falling-ask scheme above). Listed at price
 // p, a sale comes at λ(p) a day (its market's record), holding costs c a day and waiting costs ρ a day: W(p) = (λ(p)·p − c) ÷
 // (λ(p) + ρ); the seller asks the p that makes it largest, within the asks the record has tried; one who needs the money
 // within D days asks no more than sells within D on average. Returns { z: log(ask ÷ ref), w: W }.
@@ -3637,7 +3630,7 @@ const letPay = (h, rho) => z => { const r = letRef(h) * Math.exp(z), m = hzRate(
 const letJ = rho => z => { const m = hzRate(S.hz.RE, z); return m / (m + rho); };
 // A landlord's waiting cost: their mortgage rate on it, else their bank's savings rate (a day).
 const llRho = h => { const o = S.cit[h.ownerC], l = h.loan != null ? S.loans[h.loan] : null; return Math.max(1e-6, (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500); };
-// The starting ask is the owner's own choice too (replaces ASK_HIGH: every ask started at 2× the going rate): among the
+// The starting ask is the owner's own choice too: among the
 // asks the market's record has tried (hzSeen), the start that, with its best cut speed, makes the listing worth most
 // (startZ). Cached on the home for the day (rentCut asks it weekly).
 function startZ(H, plan) {
@@ -3658,17 +3651,14 @@ function rentCut(h) {                                                  // the la
 }
 // A home falls empty: its owner starts the asking rent high and picks how fast to cut it.
 function homeVacant(h) { h.vacantSince = S.day; h.rentAsk = h.ownerC >= 0 ? rentStart(h) : 0; h.rent0 = h.rentAsk; h.rk = h.ownerC >= 0 ? rentCut(h) : 0; }
-// (Night round 1, 2026-12-07: buyers no longer count on the town's past home-price trend, homeGainExp. A rising price tells
-// a buyer nothing about where it goes next (as with shares, "No momentum"); counting it had them expect +130-200% a year
-// after the first year's run-up and take 30-45% mortgages, and expect -70% a year in the slump and stop buying. A home's
-// wear is already in its keeping cost.)
+// Buyers don't count on the town's past home-price trend: a rising price tells a buyer nothing about where it goes next
+// (as with shares, "No momentum"). A home's wear is already in its keeping cost.
 const homeWear = h => houseValue(h) - valueAt(h, h.cond - DECAY);       // value a day of wear takes off it (cents)
 // The share of its worth a day of wear takes (κ × a day's wear): what it would sell for and the rent it brings both fall at it.
 const wearRate = h => S.mkt.th[3] * Math.min(DECAY, Math.max(0, h.cond)) / 100;
-// Keeping a home is its owner's choice (night round 2, 2026-12-07): repair it as it wears (a month of repairs, upkeepMonth),
-// or let it run down and come down at condition 0 in lifeYears. Buyers, landlords and sellers used to count the repairs as
-// a cost in every case, though owners repair only when a repair pays (repairWorth); when repairs cost more than the rent
-// they keep (seed 3: $1,950 a month against rents of ~$1,000), every home looked worth nothing as an investment.
+// Keeping a home is its owner's choice: repair it as it wears (a month of repairs, upkeepMonth), or let it run down and come
+// down at condition 0 in lifeYears. Owners repair only when a repair pays (repairWorth), so buyers, landlords and sellers
+// count the cheaper of the two, not repairs in every case.
 const upkeepMonth = () => cents(indPrice(REP)) * DECAY * 30 / REPAIR_PTS;
 const lifeYears = h => Math.max(0, h.cond) / (DECAY * 365);
 // Running it down costs, a year per dollar of its worth, what must be set aside at y to have that dollar back when it's gone.
@@ -3682,9 +3672,8 @@ const incomeValue = (h, r, y) => { y = Math.max(1e-4, y); return Math.max(0, 12 
 const letShareAt = (h, r) => { const z = Math.log(r / letRef(h)), l = ownLet(h) * hzRate(S.hz.R, z); return l / (l + hzRate(S.hz.RE, z)); };
 const letWorth = h => h.occ >= 0 && h.occ !== h.ownerC && h.rent > 0 ? h.rent : rentTarget(h) * letShareAt(h, rentTarget(h));
 // Who is selling home h and what waiting costs them. pressed: they need the money (the sale won't be a comparable).
-// (Ninth round: wear is a share of what the home will fetch, added to the waiting cost ρ, not a fixed cost a day at the
-// comparables' value: a seller whose ask had fallen to 1% of the comparables still counted a day's wear at their full value,
-// $152 a day on a home it then sold for $50 (seed 1, day 647-660), so cutting to any price beat waiting.)
+// Wear is a share of what the home will fetch, added to the waiting cost ρ, not a fixed cost a day at the comparables' value
+// (that would make a deeply cut ask look worse than any price).
 function homeSeller(h) {
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), o = h.ownerC >= 0 ? S.cit[h.ownerC] : null;
   const rentIn = o && h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 30 : 0, c = -rentIn, w = wearRate(h);
@@ -3694,16 +3683,11 @@ function homeSeller(h) {
   const od = Math.max(1, ownDay(o, essDay)), pressed = owes(o) > 0 || o.cash + o.dep < 14 * od, dr = o.debt > 0 && S.firms[o.debtBk] ? S.firms[o.debtBk].rate / 36500 : 0;   // in debt: what the debt costs them
   return { rho: Math.max(1e-6, rho, dr > 0 ? dr + w : 0), c, D: pressed ? Math.max(7, (o.cash + o.dep) / od) : 0, pressed, forced: false, o };
 }
-// Sellers measure asks against the home's comparables' value (saleRef). (With one ask chosen from the record, plan item 6,
-// that fed sellers' low asks back into the value, so it was a year of the rent yardstick at the opening price-to-rent ratio;
-// with asks falling from high until a buyer's own most is reached, the price is set by what buyers would pay, and the wage
-// yardstick drifted 20× away from what homes fetch, so asks measured against it fell outside the record.)
-// Since the eighth round also the home's rent value: what the rent it would really bring (letWorth: a sitting tenant's rent, else
-// the rent its owner would ask times the share of the time it would be let; Night round 4: it was the town's average sitting
-// rent scaled to the home), kept up or run down (incomeValue), is worth to a buyer whose money
-// earns the town's required yield elsewhere (reqYield). A trickle of cash sales can drag the comparables far below what
-// homes earn (seed 5: one sale at 0.5% of its predicted price, while 47-64 homes sat listed), but no buyer who could let it
-// out values it below that, so a seller doesn't measure its ask against less. (Banks still appraise from the comparables.)
+// Sellers measure asks against the home's comparables' value (saleRef) and its rent value: the rent it would really bring
+// (letWorth: a sitting tenant's rent, else the rent its owner would ask times the share of the time it would be let), kept
+// up or run down (incomeValue), is worth that to a buyer whose money earns the town's required yield elsewhere (reqYield).
+// A trickle of cash sales can drag the comparables far below what homes earn, but no buyer who could let it out values it
+// below that, so a seller doesn't measure its ask against less. (Banks still appraise from the comparables.)
 const rentValue = h => incomeValue(h, letWorth(h), reqYield());
 const saleRef = h => Math.max(1, houseValue(h), rentValue(h));
 function saleStart(h) {                                                // (see rentStart)
@@ -3758,7 +3742,7 @@ function housingDay(essDay) {
   //    up front, no permit needed), then the building for sale it planned (specBuild: a house or an apartment building,
   //    whichever design earns it the most, see bestDesign), if a building permit is left. Lots of apartment buildings
   //    whose apartments are all gone are sold (aptLotSell). The lot's part of a sale on a lot the builders never paid for goes to the
-  //    builder's owners (it was the town's undeveloped land they held); see transfer.
+  //    builder's owners (the town's undeveloped land they held); see transfer.
   S.lots.forEach((L, i) => { if (L.own >= 0 && !L.ord) lotDecide(i, essDay); });
   if (S.lots.some(L => L.held)) { const used = new Set(liveHouses().map(h => h.lot)); S.lots.forEach((L, i) => { if (L.held && !used.has(i)) aptLotSell(i); }); }
   for (const f of openFirms(B)) for (let guard = 0; guard < 20; guard++) {
@@ -3792,7 +3776,7 @@ function housingDay(essDay) {
   for (const h of liveHouses()) {
     if (h.occ < 0 || h.ownerC < 0 || h.occ === h.ownerC || h.due !== S.day) continue;
     const t = S.cit[h.occ];
-    { const was = h.rent; h.rent = rentTarget(h); if (h.rent > was) h.rentUpDay = S.day; }   // renews at what the landlord would ask now (was at most a weekly price step from the old rent)
+    { const was = h.rent; h.rent = rentTarget(h); if (h.rent > was) h.rentUpDay = S.day; }   // renews at what the landlord would ask now
     const moveCost = MOVE_DAYS * monthlyInc(t) / 30;
     let cheaper = null;
     if (h.owed <= 0) {                                                 // a better home for them: worth more to them, less its rent, by more than moving costs
@@ -3808,7 +3792,7 @@ function housingDay(essDay) {
   }
   // 4. Mortgage payments: interest is the bank's income, principal goes back to its reserves.
   //    Three missed payments and the bank forecloses and sells the house. An owner who owes more than the home is
-  //    worth weighs walking away on each due date (plan item 14; replaces 1.2× the value and a 0.2% daily chance; walkAway).
+  //    worth weighs walking away on each due date (walkAway).
   S.mr.exp *= BL_KEEP; S.mr.def *= BL_KEEP;                          // the town's mortgage record (see mortBase): ~5-year memory
   for (const l of S.loans) {
     if (l.closed) continue;
@@ -3838,8 +3822,8 @@ function housingDay(essDay) {
     const bank = fBank(f), int = Math.min(Math.max(0, bank.cash), Math.floor(f.dep * bank.sav / 100 / 12));
     if (int > 0) { bank.cash -= int; bank.res += int; f.dep += int; f.depInt = (f.depInt || 0) + int; }
   }
-  // 6. Listings: long-empty rentals, owners short of cash, and landlords cashing out (plan item 14; replaces a 0.03% daily
-  //    chance): on each rent day a landlord sells a let home when a year of its rent, less keeping it, earns less on its value
+  // 6. Listings: long-empty rentals, owners short of cash, and landlords cashing out:
+  //    on each rent day a landlord sells a let home when a year of its rent, less keeping it, earns less on its value
   //    than their savings would (holdPays).
   for (const h of liveHouses()) {
     if (h.sale || h.ownerC < 0) continue;
@@ -3862,11 +3846,11 @@ function housingDay(essDay) {
       if ((S.day - h.sale.since) % 7 === 0) {
         const a = homeCut(h);
         if (a.s.pressed) h.sale.pressed = true;                          // an owner selling under pressure: the sale won't be a comparable
-        if (!a.s.forced && !a.s.pressed && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it (a landlord cashing out too, eighth round: it listed because the comparables valued the home above what its rent earns, and sold it at 3-10% of its rent value once its ask fell)
+        if (!a.s.forced && !a.s.pressed && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it (a landlord cashing out too: the comparables may value the home above what its rent earns)
         else h.sale.k = a.k;
       }
       // (Its plan, cutPlan, stops the ask at the lowest the record has seen, HZ_LO below the reference, and waits there; the ask
-      // kept falling past it, to a cent: seed 1, day 660, a home valued $465k sold for $0.00 after 119 days.)
+      // is floored there too, so it can't fall to a cent.)
       if (h.sale) h.sale.ask = Math.max(1, Math.round(Math.max(Math.min(h.sale.ask, saleRef(h) * Math.exp(HZ_LO)), h.sale.ask * Math.exp(-h.sale.k))));
     }
     if (h.occ < 0 && h.ownerC >= 0 && !h.fore && S.day > h.vacantSince) {
@@ -3874,16 +3858,16 @@ function housingDay(essDay) {
       h.rentAsk = Math.max(S.rentFl = rentFloor(), Math.round(h.rentAsk * Math.exp(-h.rk)));   // (S.rentFl: the floor today, for the self-test)
     }
   }
-  // 7. Buyers. Renters and the homeless buy to live in when owning pays them (Nathan, 2026-12-02, plan item 7; by their own
-  //    taste 2026-12-03). The full monthly cost of owning: interest on the loan (at the offer's rate), the interest the down
+  // 7. Buyers. Renters and the homeless buy to live in when owning pays them (Nathan, 2026-12-02; by their own
+  //    taste). The full monthly cost of owning: interest on the loan (at the offer's rate), the interest the down
   //    payment no longer earns (their bank's savings rate), keeping it (the cheaper of a month of repairs and running it down,
-  //    keepMonth: night round 2); no bet on the price
-  //    trend (night round 1); principal repaid is saving, not a cost. (Buying counts no moving costs.) Each listed home is
+  //    keepMonth); no bet on the price
+  //    trend; principal repaid is saving, not a cost. (Buying counts no moving costs.) Each listed home is
   //    worth something to them a month (homeTaste); they pick the one whose worth less the cost of owning it at its ask is
   //    highest, and buy it when that beats where they live now (its worth to them less their rent; living with family: a
   //    standard home at the market rent; homeless: anything beats it) and a bank will lend (the bank judges whether their
   //    income carries the payment, and lends against the comparables' value).
-  //    Anyone not buying a home to live in may buy one to let (night round 2): the listing whose rent they'd really get
+  //    Anyone not buying a home to live in may buy one to let: the listing whose rent they'd really get
   //    (letWorth), kept up or run down, is worth most over its price, with what their money earns elsewhere on their own
   //    part and a mortgage's rate on the rest; their shares count when the home earns more than the shares pay them.
   //    Each buyer has a most they'd pay (bidMax): a buyer moving in, the price at which owning it (at the lowest rate in town)
@@ -3941,14 +3925,14 @@ function housingDay(essDay) {
       else if (why.money) rationed += why.money;                        // turned down only because no bank had the money
     }
     if (!bidIn) {
-      // A home to let (night round 2: anyone not buying one to live in; was owner-occupiers only, paying cash). Their shares
+      // A home to let (anyone not buying one to live in). Their shares
       // count too (at what a quick sale fetches, HOME_DISC) for a home whose rent earns more than the shares pay them (last
       // year's dividends on what they're worth): they'd sell some to pay for it (see below).
       const sv = stocksOf(c), divs = c.hold.reduce((a, x) => a + divYear(S.firms[x.f]) * x.shares, 0), shareYield = sv > 0 ? divs / sv : 0;
-      // What their own money earns elsewhere (eighth round): their shares, or their savings plus the risk premium.
+      // What their own money earns elsewhere: their shares, or their savings plus the risk premium.
       const yI = Math.max(shareYield, S.firms[c.bk].sav / 100 + REQ_PREMIUM);
-      // (Night round 2) The rent they'd really get (letWorth: a sitting tenant's, or the ask they'd set times the share of the
-      // time the letting record says it would be let; was the town's average sitting rent, as if always let), kept up or run
+      // The rent they'd really get (letWorth: a sitting tenant's, or the ask they'd set times the share of the
+      // time the letting record says it would be let), kept up or run
       // down, whichever pays (incomeValue), and they may borrow the rest past a down payment like any buyer: at price p, the
       // money in it costs them yI on their own part and the loan's rate (the lowest in town until a bank quotes) on the rest.
       const liquidFor = h => avail + (lw(h) * 12 / Math.max(1, h.sale.ask) > shareYield ? Math.floor(sv * HOME_DISC) : 0);
@@ -3983,7 +3967,7 @@ function housingDay(essDay) {
       if (loan > 0 && !o) continue;
       const mine = S.firms[c.bk];
       if (c.cash + loan + Math.min(c.dep, mine.res - (o && o.b === mine ? loan : 0)) < price) continue;
-      const so = h.ownerC >= 0 ? S.cit[h.ownerC] : null; h.distress = !!so && owes(so) > 0;   // a seller with debts in collection (public record): not a comparable. (Night round 4: how much cash a seller holds isn't public; that test left out 31 of 41 sales on seed 3, years 2-3, most at ~1.0 of value)
+      const so = h.ownerC >= 0 ? S.cit[h.ownerC] : null; h.distress = !!so && owes(so) > 0;   // a seller with debts in collection (public record): not a comparable. (how much cash a seller holds isn't public, so it isn't tested)
       h.lastBid = { day: S.day, n: bs.length - k, runner: k + 1 < bs.length ? bs[k + 1].max : null };   // (how many bid when it sold, and the runner-up's most: a price over the ask comes only from a second bidder)
       transfer(h, b.i, price, loan, b.moveIn, o); if (o) books.get(o.b.id).L += loan; break;
     }
@@ -4014,7 +3998,7 @@ function housingDay(essDay) {
   // 9. Market rent = average current rent (at full condition). Builders plan their work and crews (buildPlans).
   const leases = liveHouses().filter(h => h.occ >= 0 && h.occ !== h.ownerC && h.rent > 0);
   if (leases.length) S.mkt.rent = Math.round(leases.reduce((a, h) => a + h.rent / rentF(h), 0) / leases.length);
-  // Home values no longer follow this figure (Night round 4): the price level moves only on sales (compSale).
+  // Home values no longer follow this figure: the price level moves only on sales (compSale).
   S.wantedB = wanted;                                                  // buyers who found nothing to buy (builders' wait to sell, see buildK)
   buildPlans();
   // Banks: each needs one worker per 20 of its open loans (mortgages and business loans), plus one; each sets its mortgage rate.
@@ -4040,7 +4024,7 @@ function prodOf(talent, classes, days, g) {
 }
 // Output and pay weight ("output units"; output = units × per). A seasoned typical worker
 // (typical talent, 10 years in, fully schooled) makes SEASONED_EFF units in every industry,
-// the same as a fully trained worker under the old flat model, so `per` keeps its scale and
+// so `per` keeps its scale and
 // housing still gets built.
 const seasoned = g => prodOf(1, Infinity, 3650, g) / SEASONED_EFF;
 const eff = (c, g) => prodRel(c, g) / seasoned(g);
@@ -4054,7 +4038,7 @@ const openFirms = g => S.firms.filter(f => !f.closed && (g == null || f.g === g)
 // An industry's price: today's output-weighted average over its open businesses.
 function indPrice(g) {
   const fs = openFirms(g), m = fs.reduce((a, f) => a + f.made, 0);
-  if (!fs.length) return (S.lastP && S.lastP[g]) || IND[g].price;     // (Eighteenth round) a trade with nobody in it: its last price
+  if (!fs.length) return (S.lastP && S.lastP[g]) || IND[g].price;     // a trade with nobody in it: its last price
   return (S.lastP || (S.lastP = []))[g] = m > 0 ? fs.reduce((a, f) => a + f.price * f.made, 0) / m : fs.reduce((a, f) => a + f.price, 0) / fs.length;
 }
 
@@ -4087,17 +4071,16 @@ function zUpper(q) {
   return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
 }
 // Payday: what its free cash did since the last payout (free now, after wages and loan payments, less free then).
-// What a business earns its owners a year, as they judge it when choosing whether to carry on (Seventeenth round): their own
+// What a business earns its owners a year, as they judge it when choosing whether to carry on: their own
 // record of what it earns a payday (the change in its free cash, flowSeen); for a business opened after day 0, weighed
 // with the profit its founder opened it on (scaled by how the town's startups have done against their forecasts, suTrack)
 // as if that were a year of record.
-// (Twenty-eighth round) The forecast weighs as much as its owners can trust it against their own record, not as a year of
+// The forecast weighs as much as its owners can trust it against their own record, not as a year of
 // record: each payday's change in free cash is one reading with its own swing (f.flowV, its variance), and the forecast one
 // whose error is as wide as founders' forecasts have turned out (forecastSpread: the variance of earnings a month run ÷
 // forecast over the town's finished startups, as if SU_PRIOR of them had been off by their whole forecast either way). The
 // forecast then counts as flowV ÷ (forecast² × spread) paydays (the usual weighting of two noisy estimates by their
-// precision). As a full year, round 27 (seed 1, day 184): a repair cohort losing $17-256 a payday on 1-3 paydays of record
-// still read $1.5-9k a month, and its owners kept paying crews its sales didn't carry.
+// precision), not as a full year of record.
 function forecastSpread() {
   const t = S.su || {}, n = t.mN || 0, v = n > 1 ? (t.m2 - t.m1 * t.m1 / n) / (n - 1) : 0;
   return (n * v + SU_PRIOR * 1) / (n + SU_PRIOR);
@@ -4108,21 +4091,16 @@ function ownersEarnY(f) {
   const tau2 = (f.ev0 * params.payday / 30) ** 2 * forecastSpread(), k = tau2 > 0 ? Math.max(0, f.flowV || 0) / tau2 : kP;
   return (nR + k > 0 ? (nR * (f.flowM || 0) + k * ev) / (nR + k) : ev) * kP;
 }
-/* (Twenty-first round) A payday it can't cover: its owners' choice. The wages are owed for work already done; what the
+/* A payday it can't cover: its owners' choice. The wages are owed for work already done; what the
    coming months hold is what its weekly plan expects to sell (its crew is sized to that each week, see priceWeek), so a
    short payday whose sales carry the crew says its cash ran low, not that the crew is wrong. Its owners put in what it
    lacks, up to the payroll those sales carry (the rest is too many workers for its sales: they go), from their own money (each
    their share, then any of them with more to spare; at the share price, for new shares) when carrying on is worth more to
    them than closing: what it earns them a year as they judge it (ownersEarnY: their record, and a young one's forecast as
    the town's startups have done) at their required yield, against its capital sold (RESALE). Otherwise it comes short and
-   cuts its crew to what it can pay, as before. Each owner puts in only what they could invest (investable: above their
-   rainy-day money and a down payment they're saving for). Before, a short payday paid what the till held that day and
-   cut the crew to the larger of that and a payday of sales, with nobody's own money behind it: seed 2 (round 20, 5 years),
-   day 798, three businesses came short the same payday and let 7 go (a farm 9 → 5, then 7 → 3 two weeks later), the town
-   went from 12% to 24% out of work and stayed over 20% for 193 days as spending fell. (That farm's sales, $7,824 a
-   payday, did not carry its $5,032 payroll and $3,975 of loan payments and rent: by this rule its owners bridge only part
-   and it still lets some go.) Tried first: the owners bridging the whole payroll whenever carrying on was worth it. They
-   paid crews their sales could not carry (the self-check's case: sales fallen to 40% of the payroll, paid in full). */
+   cuts its crew to what it can pay. Each owner puts in only what they could invest (investable: above their
+   rainy-day money and a down payment they're saving for). The owners don't bridge the whole payroll whenever carrying on
+   is worth it: that would pay crews their sales can't carry. */
 function ownersBridge(f, gap, essDay) {
   if (!(gap > 0) || !f.owners.length || !(ownersEarnY(f) / reqYield() > RESALE * capVal(f))) return 0;
   const p = Math.max(1, Math.round(f.sp)), sh0 = f.shares, os = f.owners.slice(), spare = new Map();
@@ -4138,11 +4116,9 @@ function ownersBridge(f, gap, essDay) {
   if (got > 0) { S.bridges = (S.bridges || 0) + 1; S.bridged = (S.bridged || 0) + got; }
   return got;
 }
-// (Thirtieth round) owedShort: wages it owed this payday and didn't pay (a crew paid short; not an owner-operator's draw).
+// owedShort: wages it owed this payday and didn't pay (a crew paid short; not an owner-operator's draw).
 // Carrying on means paying its crew in full (nobody keeps working for a third of their pay), so that pay counts against what
-// it earned. Read without it, seed 5 (round 30 before this, 10 years) had 1,265 of its 1,329 short paydays at one-worker
-// businesses whose sales were a median 0.35 of the payroll: the part never paid left their free cash untouched, the record
-// read about even, and the owners kept carrying on (a record of about 0 against little capital sold).
+// it earned. Otherwise the part never paid would leave free cash untouched and the record would read about even.
 function flowSeen(f, free, wages, owedShort = 0) {
   if (f.freeAfter == null) { f.flowN = 0; f.flowM = 0; f.flowV = (wages / 2) ** 2; f.freeAfter = free; return; }   // before any record: a guess of half a payroll either way
   const x = free - f.freeAfter - owedShort, w = Math.max(FLOW_W, 1 / (++f.flowN + 1));
@@ -4173,9 +4149,8 @@ function prepayLoans(f, amt) {
 }
 // capital: the part of it that hands back the owners' own money (a bank's released equity): theirs like any payout (and in
 // the index's total return), but kept out of divLog, the record buyers judge future dividends by. A bank's equity already
-// counts in what a share is worth (cashPS); logged too, its first payday handing back day 0's spare equity ($18 a share,
-// seed 1) read as $147 a share a year, valued First Bank's $127 shares at ~$2,100, and the first buyer to bid near that
-// moved its price 51x in a day (the index 208 -> 5,499); a year later it left the record and the price fell 95% in 4 days.
+// counts in what a share is worth (cashPS); logged too, a first payday handing back day 0's spare equity would read as a
+// huge yearly dividend and send the price far up.
 function payOwners(f, amount, capital = 0) {
   let dpaid = 0;
   for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
@@ -4200,9 +4175,7 @@ function divYear(f) {
   if (age >= 365) return s;
   // A business started after day 0, under a year old: what it is expected to earn its owners a year (ownersEarnY: its
   // founder's forecast, with its own record taking over as it builds one), not its payouts or sales so far scaled to a year.
-  // (Nathan 2026-12-06.) Its first sales are lumpy: Kai H.'s Construction (seed 1) sold one home two days in, its sales
-  // scaled to a year valued its shares at $21,600 against the ~$140 its founder expected, and one trade moved the price from
-  // $12.72 to $3,415.
+// (Nathan 2026-12-06.) Its first sales are lumpy, so scaling them to a year would value its shares far too high.
   if (f.ev0 != null) return Math.max(0, ownersEarnY(f)) / f.shares;
   if (age >= 2 * params.payday && s > 0) return s * 365 / age;
   return f.revEma * 365 * OWNER_SHARE / f.shares;
@@ -4219,7 +4192,7 @@ const bookPS = f => cashPS(f) + (capVal(f) + (f.closed ? 0 : f.onB * kPrices().b
 // RESALE; a bank never closes by choice, and the last business in a trade keeps looking), it is what they'd get on closing:
 // its cash, plus its buildings and machines sold secondhand, less its company loans and the founder's loan the bank takes
 // first (closeValPS). Buildings and machines count only as the way out, at resale, not as a floor at replacement cost:
-// that floor wore down every day and share prices slid with it (seed 1: the index 100 -> 15 in ~300 days).
+// that floor wore down every day and dragged share prices with it.
 // A business with no record of its own yet (the day-0 ones) is judged on the dividends it is expected to pay.
 const closeValPS = f => Math.max(0, cashPS(f) + (RESALE * capVal(f) - (f.loan != null ? S.bl[f.loan].bal : 0)) / f.shares);
 function fundPS(f) {
@@ -4229,8 +4202,7 @@ function fundPS(f) {
   return earnY / reqYield() <= RESALE * capVal(f) ? closeValPS(f) : carry;
 }
 // No momentum (Nathan 2026-12-06): a rising share price tells a buyer nothing about what the business will pay them (growing
-// earnings would). It multiplied everyone's value by e^(last month's price change), with no limit: one startup trade 50x
-// over yesterday's price made the next buyers value it ~50x too (the index up 1.4-2x in a day, seeds 1, 4, 5).
+// earnings would). Counting it would let one wild trade feed straight into the next buyers' values.
 // Each citizen's own view of a business, a deterministic ±OPINION_SD that changes monthly (no rng draws).
 function opinion(c, f) {
   let x = (c.id * 73856093) ^ (f.id * 19349663) ^ (Math.floor((S.day + c.id * 7) / 30) * 83492791);
@@ -4240,7 +4212,7 @@ function opinion(c, f) {
 // How active an investor each citizen is (Nathan, 2026-12-06): a fixed 0..1 drawn once per person (deterministic, no rng
 // draws). The most active (1) check the market every day and look at every business; the most passive (0) check once every
 // LOOK_MAX_DAYS and look at LOOK_FEW businesses. In between, the gap between checks and the number of businesses scale
-// smoothly (the gap on a log scale). (Replaces TRADE_P, one look in 10 days at 3 businesses for everyone.)
+// smoothly (the gap on a log scale).
 const LOOK_MAX_DAYS = 90, LOOK_FEW = 3;
 function investAct(c) {
   let x = Math.imul(c.id ^ 0x5bd1e995, 0x27d4eb2d); x = Math.imul(x ^ (x >>> 15), 0x165667b1); x ^= x >>> 13;
@@ -4248,10 +4220,10 @@ function investAct(c) {
 }
 const lookChance = c => Math.pow(LOOK_MAX_DAYS, -(1 - investAct(c)));          // chance of checking today: 1 (active) .. 1/90 (passive)
 const lookCount = (c, n) => Math.min(n, Math.round(LOOK_FEW + investAct(c) * Math.max(0, n - LOOK_FEW)));   // businesses looked at
-// Home shopping uses the same number (Nathan, 2026-12-07: "that fixed number between 0 and 1 should apply to home buying too"),
+// Home shopping uses the same number (Nathan, 2026-12-07),
 // the household head's, for buying to live in or to let. The most active check the listings daily and ask every bank for a
 // mortgage quote; the most passive check once every HOME_LOOK_MAX_DAYS and ask only their own bank. Pressure gives a partial
-// boost (HOME_PRESS_BOOST, his "partial boost for homeless ... similar treatment for others under pressure"): the homeless,
+// boost (HOME_PRESS_BOOST): the homeless,
 // and renters whose rent rose at their last renewal or who are behind on rent. The day's draw is a hash of person and day,
 // its own stream (no rng draws).
 const HOME_LOOK_MAX_DAYS = 180, HOME_PRESS_BOOST = 0.5;
@@ -4276,9 +4248,8 @@ function homeBanks(c, a) {
 const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + opinion(c, f));
 const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
 const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);   // market value (cents)
-/* How much each investor holds in a business's shares (Nathan 2026-12-02, plan item 11; replaces putting half of spare
-   savings in on each buy, half of spare savings per bid, selling a tenth when a price is 30% over value and a tenth of the
-   biggest holding when shares are 95% of wealth). Each investor weighs expected return against risk and cash needs:
+/* How much each investor holds in a business's shares (Nathan 2026-12-02). Each investor weighs expected return against
+   risk and cash needs:
    - the money they can put at risk is what they hold in shares plus their savings free to invest (investable: beyond
      their rainy-day fund or two months of costs and a down payment if they rent) — their cash needs come first;
    - a share's expected return over a year: its dividend yield plus closing the gap to what they think it is worth
@@ -4288,17 +4259,15 @@ const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0)
      all of it; risk aversion is each person's own, 2-6 (spread by id, like loyalty). */
 const RV0 = 0.0004, RV_DAYS = 90, FV_SPAN = 90;
 const riskAversion = c => 2 + 4 * ((c.id * 0.7548776662466927) % 1);
-// Risk (2026-12-06, Nathan via a side chat): an owner who keeps the share bears the business's own ups and downs (the
+// Risk (Nathan, 2026-12-06): an owner who keeps the share bears the business's own ups and downs (the
 // variance of what a share is worth on its earnings, fundPS: f.fv); one who may have to sell soon bears the share
 // price's (f.rv), since they may sell on a bad day. Each weighs the two by their own chance of needing to sell within a
-// year: the part of a year's bills their income won't cover against what they have in cash and savings (needSellP). (Before: the price's variance
-// only, so a falling, jumpy price made holders want less, sell, and push it down further.)
-// The chance of needing to sell (Nathan 2026-12-06: "jumpy prices shouldn't deter buyers very much. a little, but not
-// much"): the part of a year's bills their income won't cover, against what they have in cash and savings to cover it.
+// year: the part of a year's bills their income won't cover against what they have in cash and savings (needSellP).
+// The chance of needing to sell (Nathan 2026-12-06: jumpy prices should deter buyers only a little): the part of a year's
+// bills their income won't cover, against what they have in cash and savings to cover it.
 // Their income is the past 28 days' at a year's rate, discounted by the town's chance of being out of work today. Someone
 // whose pay covers their bills seldom has to sell, so a jumpy price hardly matters to them; a retiree living on savings
-// still weighs it. (Before: a year of bills against their savings, ignoring income: ~0.7 for most buyers, so the price's
-// day-to-day swings, ~130-190% a year, counted almost fully and they wanted ~5% of their money in any one share.)
+// still weighs it.
 function needSellP(c) {
   const bills = 365 * (cents(indPrice(0)) + cents(indPrice(1))) * (1 + depsOf(c)) + 12 * housingCost(c), liquid = Math.max(0, c.cash + c.dep);
   if (S.uDay !== S.day) { S.uDay = S.day; S.uRate = S.hist.unemp.length ? S.hist.unemp[S.hist.unemp.length - 1] / Math.max(1, S.cit.filter(x => inWorkforce(x)).length) : 0; }
@@ -4306,16 +4275,15 @@ function needSellP(c) {
   const gap = Math.max(0, bills - Math.max(0, c.inc) * 365 / INC_DAYS * (1 - u));
   return gap > 0 ? gap / (gap + liquid) : 0;
 }
-// A seller trimming a holding they don't think overpriced (2026-12-06; replaces 1% under the price): the ask between today's
+// A seller trimming a holding they don't think overpriced: the ask between today's
 // price and their own value that brings the most expected money: ask × the chance a buyer values the share at least that
 // much. They know others' views of a share spread around theirs as their own does (opinion, ±OPINION_SD), centred on
 // what it's worth without their own view.
 // What they gain by selling at a is a less what keeping the share is worth to them (keep), so the ask maximizes (a - keep) ×
-// the chance a buyer pays it (Night round 1, 2026-12-07; as the opening ask). Before: a × the chance, as if an unsold share
-// were worth nothing to them: that ask was always the lowest any buyer might value it (~26% under value), every trim
-// sold there, and prices sat at 0.55-0.9 of value. An order that doesn't fill waits and is re-decided on their next look.
+// the chance a buyer pays it (as the opening ask), not a × the chance: an unsold share isn't worth nothing to them. An order
+// that doesn't fill waits and is re-decided on their next look.
 function bestAsk(c, f, v, keep = 0) {
-  const m = v / (1 + opinion(c, f)), wd = OPINION_SD * Math.sqrt(3), U = m * (1 + wd), L = m * (1 - wd), lo = Math.max(keep, Math.min(f.sp, L)), hi = Math.max(f.sp, v, lo);   // (with the order book the last sale's price is no floor: 2026-12-06)
+  const m = v / (1 + opinion(c, f)), wd = OPINION_SD * Math.sqrt(3), U = m * (1 + wd), L = m * (1 - wd), lo = Math.max(keep, Math.min(f.sp, L)), hi = Math.max(f.sp, v, lo);   // (with the order book the last sale's price is no floor)
   const pBuy = a => Math.max(0, Math.min(1, (U - a) / Math.max(1e-9, U - L)));
   let best = lo, bv = (lo - keep) * pBuy(lo);
   for (let k = 1; k <= 20; k++) { const a = lo + (hi - lo) * k / 20, e = (a - keep) * pBuy(a); if (e > bv) { bv = e; best = a; } }
@@ -4388,10 +4356,7 @@ function auction(f, bids, asks) {
   f.sp = p; f.volDay += sold * p; f.tradesDay += n; S.trades += n; S.sharesTraded += sold; S.volume += sold * p; S.tradesDay += n; S.volDay += sold * p;
   return sold;
 }
-/* ---- Standing order book (Nathan via a side chat, 2026-12-06: "share price should only move when there is an actual sale").
-   Replaces a daily call auction whose unfilled orders vanished overnight while still moving the shown price halfway toward
-   them (quote): on ~80% of business-days nobody bid, sellers' offers dragged prices down ~2.5% a day with no share sold,
-   and the first real sale "jumped" them back (the sawtooth; most of the index's slide).
+/* ---- Standing order book (Nathan, 2026-12-06: the share price moves only on an actual sale).
    - Each open business has resting bids and asks (S.book[id]: {b, a}); an order stays until filled or its owner cancels it.
    - A new order trades at once against resting orders on the other side, best price first (then oldest), at the resting
      order's price; what's left rests.
@@ -4575,13 +4540,12 @@ function mmDay(open, fund, essDay) {
     }
   }
 }
-// Opening a new business's shares (Nathan 2026-12-06; replaces opening at what went into it, cost ÷ shares, which put Kai
-// H.'s Construction at $15.72 against the ~$140 its founder expected it to be worth): its founder asks a high price and
+// Opening a new business's shares (Nathan 2026-12-06): its founder asks a high price and
 // lowers it each day nobody buys, until someone does or it reaches what they think a share is worth themselves (below that
 // they'd rather keep it). Each day's ask is the one that brings them the most over keeping the share, (ask - their value) ×
 // the chance a buyer values it at least that much, with buyers' views spread evenly up to a top (as bestAsk). That is halfway
 // between the top and their own value. The top: on the first day the highest any buyer might value it; after a day with no
-// sale, yesterday's ask (nobody valued it above that). Seed 1: openings sell in 1-8 days. They offer the shares
+// sale, yesterday's ask (nobody valued it above that). They offer the shares
 // they wouldn't want to hold at that price (wantStock). Its price is the ask until its first sale; only then does it count
 // in the index and its own charts (f.spPrev stays 0 and f.tr unset until then).
 function openingAsk(f, fund, essDay) {
@@ -4612,15 +4576,14 @@ function stockDay(essDay) {
   for (const f of open) {
     f.volDay = 0; f.tradesDay = 0;
     // Its sales a day, a ~33-day average. A business opened after day 0 starts with no record: until it has 1/REV_EMA days it
-    // averages the days it has (Seventeenth round). From 0 at 3% a day it read a new business's sales at a third of what
-    // they were after two weeks, and the tests that ask whether its sales carry its crew (a short payday's layoffs, its
-    // owners' choice to close) read every startup as failing.
+    // averages the days it has: a slow start from 0 would read its sales far too low at first, and the tests that ask whether
+    // its sales carry its crew (a short payday's layoffs, its owners' choice to close) would read every startup as failing.
     { const n = f.revN = (f.revN || 0) + 1, a = f.founded > 0 ? Math.max(REV_EMA, 1 / n) : REV_EMA;
       f.revEma = (1 - a) * f.revEma + a * (f.totalSales - f.salesPrev); f.salesPrev = f.totalSales; }
     f.shortRun = f.short > 0 ? f.shortRun + 1 : 0;
     // New shares: a business turning shoppers away for SHORT_RUN days in a row whose shares
     // trade at or above what its dividends and cash are worth, at most once every ISSUE_GAP days, sells as many as raise
-    // the money it can use (plan item 14; replaces a fixed 5%): the cost of making the units it turns away (today's,
+    // the money it can use: the cost of making the units it turns away (today's,
     // at its marginal cost) for FUND_PAYDAYS paydays, less the spare cash it already has. The cash goes into extra
     // wages over the next few paydays. Selling at or above what a share is worth costs its owners nothing.
     if (f.g !== BANK && f.shortRun >= SHORT_RUN && S.day - f.lastIssue >= ISSUE_GAP && f.sp >= fund[f.id] && S.cit.some(c => c.job === f.id)) {
@@ -4643,9 +4606,8 @@ function stockDay(essDay) {
     const need = owes(c) > 0 ? owes(c) : Math.max(0, 30 * essDay + housingCost(c) - c.cash - c.dep);
     if (need > 0 && c.hold.length) {
       // Short of cash: no bids; they sell today into the waiting buy orders, best price first, as low as it takes, until
-      // they've raised what they need (Nathan, 2026-12-06: "cut price all the way until it sells, all within the same day";
-      // waiting orders only). What doesn't sell they try again tomorrow. (Before: an offer 5% under the price, cut 5% a day
-      // while unsold; seed 4: a $3,350 share sold for $28 after 116 days.)
+      // they've raised what they need (Nathan, 2026-12-06: cut the price all the way until it sells, within the same day;
+      // waiting orders only). What doesn't sell they try again tomorrow.
       cancelOrders(i, null);
       let left = need * 1.5;
       for (const h of c.hold.slice().sort((a, b) => S.firms[b.f].sp * b.shares - S.firms[a.f].sp * a.shares)) {
@@ -4670,8 +4632,8 @@ function stockDay(essDay) {
     }
     // Buyers: anyone with spare savings, on the days they check (lookChance), looks at lookCount businesses and bids on every
     // one they think is worth more than its price, up to what they want to hold in it (wantStock less what they hold), most
-    // wanted first, until their spare savings run out (Nathan via a side chat, 2026-12-06; before: only the one they wanted
-    // most, so ~80% of business-days had no bid and unsold offers dragged prices down). They bid what they think it's worth.
+    // wanted first, until their spare savings run out (Nathan, 2026-12-06).
+    // They bid what they think it's worth.
     if (selling) { cancelOrders(i, null, "b"); continue; }
     if (spare < MIN_ORDER || rng() >= lookChance(c)) {   // not looking today: their bids wait, trimmed to their spare savings
       if ((bidMoney.get(i) || 0) > Math.max(0, spare)) trimBids(i, Math.max(0, spare));
@@ -4717,13 +4679,13 @@ function stockDay(essDay) {
   for (const f of open) {
     if (f.spPrev > 0) { const r = Math.log(f.sp / f.spPrev); f.rv = (f.rv ?? RV0) + (r * r - (f.rv ?? RV0)) / RV_DAYS; }
     else if (!f.ipo) f.tr = 100;
-    // Its earnings value's variance a day (wantStock), measured over FV_SPAN-day changes (2026-12-06): what a share is worth
+    // Its earnings value's variance a day (wantStock), measured over FV_SPAN-day changes: what a share is worth
     // is re-estimated daily from lumpy dividends and sales, and those day-to-day wobbles mostly cancel out; counted day by
-    // day and scaled to a year they read as ~250% a year (seed 1) and buyers wanted ~1% of their money in any one share.
+    // day and scaled to a year they would read as huge risk and buyers would hold almost none.
     { const R = f.fRing || (f.fRing = []); R.push(fund[f.id]); if (R.length > FV_SPAN + 1) R.shift();
-      // Its spread around its own trend, not the raw size of its changes (Night round 1, 2026-12-07): a value that grows
-      // steadily (year one's prices rising ~4x) is no risk to a holder, who knows what it will be; only the part they can't
-      // foresee is. Counting the trend too read Farming Co.'s steady rise as swings of ~130% a year.
+      // Its spread around its own trend, not the raw size of its changes: a value that grows
+      // steadily is no risk to a holder, who knows what it will be; only the part they can't
+      // foresee is.
       if (R.length === FV_SPAN + 1 && R[0] > 0) { const r = Math.log(fund[f.id] / R[0]); f.fr1 = (f.fr1 ?? 0) + (r - (f.fr1 ?? 0)) / RV_DAYS; f.fr2 = (f.fr2 ?? RV0 * FV_SPAN) + (r * r - (f.fr2 ?? RV0 * FV_SPAN)) / RV_DAYS; f.fv = Math.max(0, f.fr2 - f.fr1 * f.fr1) / FV_SPAN; } }
     f.fundPrev = fund[f.id];
     f.spPrev = f.ipo ? 0 : f.sp; f.shPrev = f.shares;
@@ -4736,7 +4698,7 @@ function startupTerms(c, g, avgWage, essDay, books) {
   const staff = f => S.cit.filter(x => x.job === f.id).length;
   const builder = openFirms(B).map(f => [f, staff(f)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id)[0]?.[0];
   if (g !== BANK && (!builder || !openFirms(MFG).length)) return null;   // a bank buys no premises: its cost is the equity it starts with
-  // Its equipment: what entryView's plan buys (eighth round: sized for its expected sales at the cheapest mix of inputs).
+  // Its equipment: what entryView's plan buys (sized for its expected sales at the cheapest mix of inputs).
   // A bank: at least BANK_EQ0 of all money as equity (and what an equal share of the loans needs, S.bankEq).
   const v = g === BANK ? null : entryView(g); if (g !== BANK && (!v || !(v.cost > 0) && params.startCostX > 0)) return null;   // nothing it could sell pays for equipment
   const cost = g === BANK ? Math.round(Math.max(IND[g].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total, S.bankEq || 0)) : v.cost;
