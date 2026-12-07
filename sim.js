@@ -1813,14 +1813,17 @@ function exposureOf(b, who) {                                           // what 
   return who == null ? 0 : EXPO.m.get(b.id + ":" + who) || 0;
 }
 const ownersRA = b => { let a = 0, n = 0; for (const o of b.owners || []) { a += riskAversion(S.cit[o.ci]) * o.shares; n += o.shares; } return n > 0 ? a / n : 4; };
-function stakeCost(b, q, pd) {
-  const X = q.amt * q.lgd, X0 = exposureOf(b, q.who) * q.lgd; if (!(X > 0)) return 0;
-  return 100 * ownersRA(b) / 2 * pd * (1 - pd) * ((X0 + X) ** 2 - X0 ** 2) / Math.max(1, b.eq) / q.amt;
+// stakeCost(b, q) gives the cost as a function of pd: the owners' risk aversion and the borrower's exposure don't change
+// while one offer is worked out, so they're found once per offer, not at every rate tried (same arithmetic, same order).
+function stakeCost(b, q) {
+  const X = q.amt * q.lgd, X0 = exposureOf(b, q.who) * q.lgd; if (!(X > 0)) return () => 0;
+  const A = 100 * ownersRA(b) / 2, D = (X0 + X) ** 2 - X0 ** 2, E = Math.max(1, b.eq);
+  return pd => A * pd * (1 - pd) * D / E / q.amt;
 }
 // Bank b's offer to borrower q: { b, r, pd, m, pay, s, lgd } or null (refused: no rate earns more than the money costs it).
 // s here is what the loan earns the bank after its owners' cost of carrying it (stakeCost).
 function offerFrom(b, q) {
-  const net = r => { const x = riskAt(q, r); return { ...x, s: x.s - stakeCost(b, q, x.pd) }; };
+  const sc = stakeCost(b, q), net = r => { const x = riskAt(q, r); return { ...x, s: x.s - sc(x.pd) }; };
   const r0 = peakOf(q, r => net(r).s), pk = { r: r0, ...net(r0) };
   const floor = fundCost(b) + (b.lam || 0), T = b.rate + (q.biz ? BL_MARGIN : 0);
   if (pk.s <= floor) return null;
