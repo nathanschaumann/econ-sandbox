@@ -4924,9 +4924,7 @@ function researchDay() {
     // Once a year (on its founding date): estimate what research earns per full-effort year from its own record, shrunk
     // toward its industry's (shrunk toward a guess of RD_PRIOR), and move toward the share that earns the most net of the
     // output it gives up. A breakthrough raises what its producing workers make, so with rs of them researching it makes
-    // (1 − rs) × (1 + earned × √(rs × share / RS_MAX)): the share that makes that most (a ternary search; the old
-    // earned × √(…) − rs counted the gain on output it no longer made, and a lone seller put all its workers on research:
-    // seed 4, a textile maker made nothing for years at a price doubling every two months).
+    // (1 − rs) × (1 + earned × √(rs × share / RS_MAX)): the share that makes that most (a ternary search).
     if (S.day > f.founded && (S.day - f.founded) % 365 === 0) {
       const ind = (S.rd.val[g] + RD_SHRINK_I * RD_PRIOR) / (S.rd.exp[g] + RD_SHRINK_I), est = (f.rdVal + RD_SHRINK_F * ind) / (f.rdExp + RD_SHRINK_F);
       const a = est * Math.sqrt(share / RS_MAX), F = x => (1 - x) * (1 + a * Math.sqrt(x));
@@ -4959,7 +4957,7 @@ function sellBusiness(f, essDay) {
   const floor = Math.max(1, Math.ceil((cashPS(f) + RESALE * capVal(f) / f.shares) * h.shares)), ask = Math.max(floor, Math.round(fundPS(f) * h.shares)), earnMonth = f.lastWk * 30 / 7, low = params.startupDays || 30;
   const pays = c => c.job < 0 ? 0 : S.firms[c.job].weeklyWage || 0;
   let c = null, price = 0;
-  const books = bookMap(), pm = Math.max(0, ownersEarnY(f)) * h.shares / f.shares / 12;   // what the stake earns its owner a month besides their pay (Nineteenth round: its owners' record, ownersEarnY, not the dividends it paid)
+  const books = bookMap(), pm = Math.max(0, ownersEarnY(f)) * h.shares / f.shares / 12;   // what the stake earns its owner a month besides their pay (its owners' record, ownersEarnY, not the dividends it paid)
   for (const b of S.cit) {
     if (b === seller || !inWorkforce(b) || b.lowDays < low || (b.job >= 0 && S.firms[b.job].founder === b.id) || !(f.lastWk > pays(b))) continue;
     const p = maxOffer(b, ask, f, earnMonth, essDay, books, pm);
@@ -5008,7 +5006,7 @@ function countDeps() {
   S.depN = d;
 }
 const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
-/* ---- Spending vs saving (Nathan 2026-12-02, plan item 5: each person weighs buying today against saving) ----
+/* ---- Spending vs saving (Nathan 2026-12-02, each person weighs buying today against saving) ----
    Each payer (whoever buys for a household) chooses a daily spending plan once a day by consumption smoothing at their
    own bank's savings rate r: everything they can count on, valued today, is spread evenly over the years they expect to
    live (LIFE_LEFT, from the sim's own death rates):
@@ -5030,19 +5028,16 @@ const depsOf = c => (S.depN && S.depN[c.id - 1]) || 0;
    how many times the plan covers what a person's tastes cost at today's prices (between 0 and RICH_CAP). */
 const LIFE_LEFT = (() => { const a = []; for (let age = 0; age <= 120; age++) { let s = 1, e = 0; for (let x = age; x < 140; x++) { const q = 1 - Math.exp(-(MORT_M + MORT_A * Math.exp(MORT_B * (x + 0.5)))); e += s * (1 - q / 2); s *= 1 - q; } a.push(e); } return a; })();
 const lifeLeft = age => Math.max(1, LIFE_LEFT[Math.max(0, Math.min(120, Math.floor(age)))]);
-const PLAN_HABIT = 90;   // days: the average of a payer's spending plan their essentials are budgeted from (fourteenth round)
+const PLAN_HABIT = 90;   // days: the average of a payer's spending plan their essentials are budgeted from
 const SPELL0 = 60, SEP0 = 0.001, U0 = 0.05, MEMORY_DAYS = 3 * 365, MEMORY_HIRES = 200;
 // Someone out of work hired (weekly pay wk): the town's record of how long spells last (~MEMORY_HIRES hires) and what they are hired at lately (~50).
 function rehired(c, wk) { S.spell = (S.spell ?? SPELL0) + (c.run - (S.spell ?? SPELL0)) / MEMORY_HIRES; if (wk > 0) S.rehireWk = S.rehireWk == null ? wk : S.rehireWk + (wk - S.rehireWk) / 50; }
 // The household's rainy-day fund (cents): its daily costs over a typical spell out of work. Retirees and children: none.
-// (Twenty-eighth round) A household's own daily costs: groceries and power for everyone it pays for, plus its OWN housing
+// A household's own daily costs: groceries and power for everyone it pays for, plus its OWN housing
 // (rent or mortgage; the homeless, the rent they'll need). essDay's "day's rent" is the town's average lease, a cost an
-// owner-occupier doesn't pay and a renter would count twice: seed 5 (round 26), with 2 leases left in town that average went
-// $332 -> $5,504 a month, every household's pocket money and rainy-day fund followed it, the town wanted $1.55M in pocket
-// out of $1.0M of money, and the vaults ran dry (13 bank failures). (Night round 3, 2026-12-07) The month's cushions people
+// owner-occupier doesn't pay and a renter would count twice, and it swings when few leases are left. The month's cushions people
 // keep before spending on something else (a home, a repair, a rebuild, their retirement account, a business property; when
-// a seller is pressed; what a debt collector leaves) are a month of this too: they were essDay × the household's size, the
-// town's average lease once a head, which an owner doesn't pay, and a renter's own rent counted again on top.
+// a seller is pressed; what a debt collector leaves) are a month of this too.
 const ownDay = (p, essDay) => (essDay - Math.round(S.mkt.rent / 30)) * (1 + depsOf(p)) + planHousing(p) / 30;
 const rainyFund = (p, essDay) => inWorkforce(p) ? Math.round(ownDay(p, essDay) * (S.spell ?? SPELL0)) : 0;
 // Value today of 1 a year of today's pay for the next n years as age lowers their output (outAt), discounted at r.
@@ -5054,9 +5049,7 @@ function workPV(age, n, r) {
 const savRate = c => Math.max(0.001, (S.firms[c.bk]?.sav || 0) / 100);
 // Cents a day the payer plans to spend (essentials and extras; housing and loan payments are already taken out of income).
 // The rent a homeless adult expects to pay once housed: the cheapest empty home's asking rent (else the market rent),
-// cached for the day. Their spending plan counts it as a cost (traced 2026-12-04: homeless people, most of them working,
-// planned their spending as if housing were free, spent their pay, and on 95% of homeless days had less cash than the
-// cheapest empty home's first month, while 13-45 homes stood empty).
+// cached for the day. Their spending plan counts it as a cost: otherwise they'd spend their pay as if housing were free.
 let RENT_NEED = null;
 function rentNeed() {
   if (RENT_NEED && RENT_NEED.S === S && RENT_NEED.day === S.day) return RENT_NEED.v;
@@ -5122,7 +5115,7 @@ function retire(c) {
   const a = ageOf(c); S.retN = (S.retN || 0) + 1; S.retSum = (S.retSum || 0) + a; S.retAge = S.retAge == null ? a : S.retAge + (a - S.retAge) / 50;   // the town's record (~50 retirements)
   (S.retAges || (S.retAges = [])).push(+a.toFixed(2));
 }
-/* Retirement (plan item 13, Nathan 2026-12-03: each person picks their own retirement age and saves for it).
+/* Retirement (Nathan 2026-12-03: each person picks their own retirement age and saves for it).
    - Planned age (retPlanAge, once a year on their birthday, and when first needed): the first age at which a year of
      free time, worth the "Retired year is worth" setting (X) × a year of their full pay (before age slowed them), beats
      that year's work: their pay at that age's output (outAt) plus, at an employer with a pension, the pension that year
@@ -5142,14 +5135,8 @@ function techNow() {
 }
 // A year of the household's essentials and housing, cents: essentials at what they've bought of them over about the
 // last year (c.essY; until a year of record, what their wants for them cost), housing at today's cost, all at today's prices.
-// (Fifteenth round) c.essY is what they bought as a share of what their wants for essentials cost on the day they bought
-// (a quantity, not dollars), so a year of record is valued at today's prices. It was a ~1-year average of dollars spent:
-// when prices fell, a year of record from dearer days told households they needed far more for retirement than living
-// would cost, and the plan's retirement test cut their spending to nothing. Seed 5, day 2700: households holding
-// $50k-85k in savings had a spending plan of $0 a day and wants for groceries and power at the most (200), each needing
-// ~$60k a year in retirement (a year's essentials at last year's prices, CPI ~1,000) when that year's cost ~$10k
-// (CPI 176): spending fell from ~$30k to $4-5k a day, sales with it, and short paydays laid off 20-34% of the town
-// (days 2380-2620, the run's 140 days over 20%).
+// c.essY is what they bought as a share of what their wants for essentials cost on the day they bought
+// (a quantity, not dollars), so a year of record is valued at today's prices (a dollar average from dearer days overstated the need when prices fell).
 const essCostY = c => 365 * tasteCost(c, techNow())[0] * (1 + depsOf(c));   // their wants for essentials, a year at today's prices
 const retireNeed = c => {
   const d = c.essY == null ? 0 : S.day - c.essFrom + 1, w = Math.min(1, d / 365), t = essCostY(c);
@@ -5573,7 +5560,7 @@ const saving = c => c.goal && S.day < c.goal.until && cashAvail(c) < c.goal.amt;
 const GOAL_ASK = 30, asksToday = c => !saving(c) || S.day - (c.goal.asked ?? c.goal.start) >= GOAL_ASK;
 function goalFor(c, g, t, essDay) {
   const keep = 30 * essDay + housingCost(c), H = entryYears() * 365;
-  // The smallest stake (a bisection between what they have and the whole cost; was the steps GOAL_STEPS ¼, ½, ¾) at which
+  // The smallest stake (a bisection between what they have and the whole cost) at which
   // some bank would make a loan for the rest that still pays at its rate.
   const ok = o => BL_TERMS.some(n => { const q = bizQ(c, t.cost - o, RESALE * t.cost, g, t.earnMonth, t.pm, o, n); q.buf = 0;
       return bankList().some(b => { const x = offerFrom(b, q); return x && t.pm / 30 * H >= t.cost + loanInterest(t.cost - o, x.r, H, n); }); });
@@ -5603,9 +5590,7 @@ function founderTakes(avgWage) {
     const t = (wn ? ws / wn : avgWage) * 30 / 7 + (v.profitH - v.need) / (v.EY * 12); return Number.isFinite(t) ? t : -Infinity; });
 }
 // What founding in g would pay this person a month: as founderTakes, but their own pay there (the industry's rate × their
-// own productivity in it: a newcomer to a trade earns less than its seasoned workers), not its average worker's (traced
-// 2026-12-04: founders opened in trades they were new to, paid themselves a third of what they had earned in their own,
-// and left for the first job in it, usually within three months).
+// own productivity in it: a newcomer to a trade earns less than its seasoned workers), not its average worker's.
 function typWages(avgWage) {                                            // each industry's average weekly wage (cents)
   const n = new Array(S.firms.length).fill(0); for (const x of S.cit) if (x.job >= 0) n[x.job]++;
   const w = IND.map((_, g) => { let ws = 0, wn = 0; for (const f of openFirms(g)) if (f.weeklyWage != null) { ws += f.weeklyWage * n[f.id]; wn += n[f.id]; } return wn ? ws / wn : avgWage; });
@@ -5617,14 +5602,10 @@ function ownTake(c, g, take, tw) {
 }
 // What this person earns now a month: their job's pay, or out of work, what their own trade pays them (its rate × their
 // productivity in it) times what looking for it is worth to them now (askShare: their own chance of a job, from the town's
-// typical spell out of work plus the days they have already looked, against the town's job-loss rate). (Twenty-ninth round:
-// was the town's employment rate over ~3 years. Seed 5, days 2690-2900: 20-24 of ~58 out of work with no openings, yet each
-// counted 93-98% of their trade's pay as what waiting earned them, so founding never looked better.)
+// typical spell out of work plus the days they have already looked, against the town's job-loss rate).
 const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) : (c.lastG != null && c.lastG >= 0 && tw.hr[c.lastG] > 0 ? tw.hr[c.lastG] * prodRel(c, c.lastG) * HOURS_WEEK : avgWage) * askShare(c) * 30 / 7;
-// (Tenth round) The best job open to them today, a month (yesterday's openings, at what each would pay them: its rate × their
-// own productivity there, a pension counted as in the job market). A founder who could have had it took it within weeks of
-// opening and their business closed (seed 7, days 14-57: six of eight startups closed at 13-27 days old, each founder
-// gone to a job; founding had only been compared with their pay out of work).
+// The best job open to them today, a month (yesterday's openings, at what each would pay them: its rate × their
+// own productivity there, a pension counted as in the job market). Founding is compared with this, not only with their pay out of work.
 const bestOpening = c => { let b = 0; for (const f of S.firms) if (!f.closed && f.openings > (f.hired || 0) && f.id !== c.job && f.g !== BANK) { const v = offerValue(c, f, f.hr * prodRel(c, f.g) * HOURS_WEEK); if (v > b) b = v; } return b * 30 / 7; };
 function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   const P = params;
@@ -5641,10 +5622,8 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   // fixed triggers: after a bank opens, the next founder sees one more bank sharing the same income.
   const bs = bankList(), bankCost = Math.max(IND[BANK].capWk * avgWage * P.startCostX, BANK_EQ0 * S.total);
   const bookL = bs.reduce((a, b) => a + bookOf(b).L, 0), lossY = 12 * (S.bkLoss ? S.bkLoss.m : 0);
-  // (Night round 1, 2026-12-07) A newcomer lends at today's rates, not at what the town's old fixed-rate loans pay: the book's
-  // interest is counted at the rate of the loans signed in the last 90 days (by amount; public, like any price). Seed 3,
-  // days 450-800: new loans went out at 25-60% while the book averaged 10-22%, so a founder saw a thin margin beside a
-  // lone bank turning borrowers away.
+  // A newcomer lends at today's rates, not at what the town's old fixed-rate loans pay: the book's
+  // interest is counted at the rate of the loans signed in the last 90 days (by amount; public, like any price).
   let nA = 0, nR = 0, bA = 0, bR = 0;
   for (const L of [S.loans, S.bl, S.cl]) for (const l of L) { if (l.closed) continue; bA += l.bal; bR += l.bal * l.rate; if (S.day - l.start < 90) { nA += l.amt; nR += l.amt * l.rate; } }
   const reprice = nA > 0 && bA > 0 ? (nR / nA - bR / bA) / 100 * bookL : 0;
@@ -5668,14 +5647,10 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
     if (x !== BANK && candidates.length && (g < 0 || take[x] > take[g])) g = x;
     if (x === BANK) gb = x;
   }
-  // (Twenty-sixth round) Where entry pays in several trades, would-be founders try them best first: someone who can't
-  // open in the best one (no loan, or it wouldn't pay them) still opens in the next. Only the best was tried: the
-  // monopolyDrawsFundedEntrant fixture (round 25), education's paper gain 1.49-1.62 beat the lone farm's 1.38-1.43 on its
-  // first two days, nobody opened a school, the funded farm founder was never asked, and the farm cut its price on day 3.
-  // (Twenty-ninth round) The low-paid likewise try every trade that would pay a typical founder more than nothing, best
-  // first: only the best (by take) was tried, and when it couldn't be opened at all (startupTerms null: no premises to be had,
-  // or nothing it could sell pays for equipment) nobody was asked about any other trade. Seed 5, days 2690-2900: utilities had
-  // the highest take on its workers' pay, could not be opened, and 20-24 idle people never looked at another trade.
+  // Where entry pays in several trades, would-be founders try them best first: someone who can't open in the best one
+  // (no loan, or it wouldn't pay them) still opens in the next. The low-paid likewise try every trade that would pay a
+  // typical founder more than nothing, best first, so a trade that can't be opened at all (startupTerms null: no premises
+  // to be had, or nothing it could sell pays for equipment) doesn't stop them looking at the others.
   const tryG = gp >= 0 ? IND.map((_, x) => x).filter(x => x !== BANK && gain[x] > 1).sort((a, b) => gain[b] - gain[a] || a - b)
     : g < 0 ? [] : IND.map((_, x) => x).filter(x => x !== BANK && draws(x)).sort((a, b) => take[b] - take[a] || a - b);
   let pool = gp >= 0 ? founderPool(Infinity) : candidates;
@@ -5774,11 +5749,9 @@ function tick() {
   const gIdx = IND.map((_, g) => g);
   const byInd = IND.map((_, g) => openFirms(g).filter(f => !(f.darkUntil > S.day)));   // a business closed for repairs sells nothing
   const isEss = g => IND[g].kind === "Essential";
-  // The going price of each good: the cheapest seller that is making it or has it in stock (twelfth round). An essential is
+  // The going price of each good: the cheapest seller that is making it or has it in stock. An essential is
   // bought whatever the day's budget only at that price: paying a dearer seller while the going price's seller is sold out
-  // for the day is a choice like any extra, made within the budget (or wait for tomorrow's stock). Seed 5, days 1700-2300:
-  // a utility at $7k-45k a unit beside a rival at $0.4-8 sold to everyone the rival turned away, from their savings; the
-  // town's households went from $2.1M to $23k and the business held it.
+  // for the day is a choice like any extra, made within the budget (or wait for tomorrow's stock).
   const going = byInd.map(fs => fs.reduce((a, x) => (x.made > 0 || x.stock >= 1) && x.price < a ? x.price : a, Infinity));
   const anyOk = (g, x) => g === REP || !(x.price > going[g]);   // (repairs are judged by what they add to the home: repairs())
   // Daily budget: the payer's spending plan (spendPlan: consumption smoothing at their savings rate, with a rainy-day
@@ -5786,29 +5759,21 @@ function tick() {
   // too. Essentials come out of it first.
   const budgets = new Map();
   const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), saving(p) ? Math.min(planOf(p), Math.floor(p.goal.k * afterHousing(p) / 30)) : planOf(p)); budgets.set(p, b); } return b; };
-  // What one more unit of an essential is worth to the household that pays for it (fourteenth round). Essentials were
-  // bought whatever the budget, so a lone farm, utility or clinic saw almost no sales drop when it raised its price and
-  // raised it weekly (seed 1's doctor visits $170 → $4,000 in two years while pay went ×4.4). Now the household weighs a
-  // unit against its other spending and saving: its money for living (its usual spending plan, a ~3-month average
+  // What one more unit of an essential is worth to the household that pays for it: the household weighs a unit against
+  // its other spending and saving. Its money for living (its usual spending plan, a ~3-month average
   // (PLAN_HABIT): households budget essentials from what they usually have, not today's plan, which swings with every
-  // job loss and rainy-day top-up; on today's plan seed 5's plans fell 70% in four months, groceries with them, and
-  // the lost sales laid off 47% of the town; with no income coming in, at
-  // least what it can draw today spread over a typical spell without work, S.spell: the out-of-work, whose plan is ~0
-  // while they rebuild their rainy-day fund, live on that fund) is shared over everything it
+  // job loss and rainy-day top-up; with no income coming in, at least what it can draw today spread over a typical spell
+  // without work, S.spell: the out-of-work, whose plan is ~0 while they rebuild their rainy-day fund, live on that fund) is shared over everything it
   // wants today, each want weighted by how much it matters (IND w: essentials 3, extras 1-2) and by what a unit of it is
   // worth beside the others (IND price: the town's starting relative values; only a ratio, so it moves with the
   // household's money, not a price cap). That gives the price at which this good takes its fair share of their money.
-  // How much more they'd pay the longer they've gone without (fifteenth round; was × want ÷ BUY_AT, up to a fixed 5× at the
-  // most-wanted): the money they set aside for it while they went without. Their budget puts that fair share aside for
+  // How much more they'd pay the longer they've gone without: the money they set aside for it while they went without. Their budget puts that fair share aside for
   // each unit's worth of want (RELIEF) as it builds up; a unit bought takes their want down by RELIEF, so since they last
   // bought (want then BUY_AT − RELIEF) they have put aside fair share × (want − BUY_AT + RELIEF) ÷ RELIEF, and a unit is
   // worth up to all of it: exactly its fair share when they first want it (want BUY_AT), more the longer they go without,
   // never a fixed multiple. Their money is the ceiling: what they set aside for this good from their own budget (and only
   // what they can pay: canPay). Above it they go without and spend or keep the money instead: the poorer households drop
   // out first, so the seller sees its sales fall (the curve townDemand already assumes). Paid from cash, then savings.
-  // (Tried first: each want weighed against the household's other wants (its money shared over every want in proportion
-  // to how far each has built up). A household short of everything then paid only the fair share for food, and seeds 1 and
-  // 5 slid into falling prices: unemployment 11.2% against 4.4%, CPI at year 10 228 against 861.)
   const vals = new Map();
   const essWorth = (c, hp, g) => {
     let v = vals.get(hp);
@@ -5819,11 +5784,7 @@ function tick() {
   // counts the turned-away if `count`.
   const buy = (c, pc, g, any, count) => {
     let f = null;
-    // Only at a price it's worth to them (Seventeenth round: extras too; was essentials only). An extra was bought whenever
-    // its price fit the day's budget, so how many were bought didn't depend on its price until the price passed whole
-    // budgets: a lone seller read demand that doesn't fall with its price and raised a step a week (seed 1, year 1:
-    // entertainment read inelastic at 72% of its reviews, transit 56%, mean e −0.75 and −1.23; transit at 20-38× its day-0
-    // price by day 420), the bulk of the first-year price surge while pay lagged. The same worth as an essential's: the
+      // Only at a price it's worth to them (extras too, so the number bought falls as the price rises). The same worth as an essential's: the
     // good's fair share of the household's usual budget (by IND w and price), more the longer they have gone without; a
     // later pass (want under BUY_AT) buys only when it is cheap, at a share of that worth, so cheap goods sell more.
     const wv = g === REP ? Infinity : essWorth(c, pc, g);
@@ -5834,11 +5795,9 @@ function tick() {
       // by another unit's worth (RELIEF) since they were last counted is asking for the same unit, not a new one: a sick
       // person turned away for a week is one lost visit, not seven (groceries, wanted about daily, still count daily).
       const ms = c.miss || (c.miss = {}), fresh = ms[g] == null || c.want[g] >= ms[g] + RELIEF;
-      // (Sixteenth round) A turned-away shopper who buys the unit later was one sale, not a lost one and a sale: when they
+      // A turned-away shopper who buys the unit later was one sale, not a lost one and a sale: when they
       // buy it, each business that counted them as lost takes that share back (f.back), so units wanted (sold + lost −
-      // back) counts it once. Counted twice, sellers of things people come back for planned output for both: seed 1,
-      // years 2-3, doctors turned away 0.74 and repairers 1.01 (day-0 dollars a person a day) and made 1.0 and 3.0 more
-      // than they sold.
+      // back) counts it once.
       for (const x of could) { x.short++; if (fresh) x.lost += 1 / could.length; }
       if (could.length && fresh) { ms[g] = c.want[g]; const mq = c.mq || (c.mq = {}); (mq[g] || (mq[g] = [])).push(could.map(x => x.id)); } } return false; }
     const p = cents(f.price);
@@ -5913,10 +5872,7 @@ function tick() {
     }
     f.pw.q += Math.max(0, f.sold + f.lost - f.back); f.pw.d++; f.pw.s += f.lost; if (f.stock < 1) f.pw.out++;
     // Units wanted a day: its ~30-day average and variance. Until it has 30 days of record it averages the days it has
-    // (each new day weighs 1/n): its record starts at 0 and a plain 1/30 step read the day-0 town's farm, selling ~103 a
-    // day, as wanting 38 on its first review (day 14), and the variance of that climb as its daily swings; with the
-    // planning cap on the town's demand (Q0) and the newsvendor capacity both reading it, the starting businesses let
-    // 59% of the town go on days 14-21 (Seventeenth round).
+    // (each new day weighs 1/n): its record starts at 0, and a plain 1/30 step would read a new business's demand far too low.
     { const x = Math.max(0, f.sold + f.lost - f.back), n = f.qn = (f.qn || 0) + 1;
       if (n < 30) { const a = 1 / n, d = x - f.qd; f.qd += a * d; f.qv = (1 - a) * (f.qv + a * d * d); }
       else { f.qv += ((x - f.qd) ** 2 - f.qv) / 30; f.qd += (x - f.qd) / 30; } }
@@ -5936,29 +5892,24 @@ function tick() {
       if (f.g === BANK) {                                              // a bank first keeps some of its earnings as equity (staff or not);
         const rel = bankEquityPayday(f, S.cit.some(c => c.job === f.id));   // equity above what it chooses to keep goes back to its cash
         f.capBack = (f.capBack || 0) + rel;   // owners' own money handed back when next paid out: not a dividend buyers can expect again (divYear)
-        // What it earned this payday: its cash's growth, less the equity it just released (Eighteenth round). That is its owners'
-        // own money coming back, not income: seed 5, day 799, a new bank lending $2,373 released $66,000 of its founder's
-        // equity, read it as $4,740 a day of income, raised its one worker's rate to $93 an hour (the town's: $10.76), and
-        // then missed 105 paydays over seven years (rates aren't cut for losses).
+        // What it earned this payday: its cash's growth, less the equity it just released. That is its owners'
+        // own money coming back, not income (counting it would inflate pay rates, which aren't cut for losses).
         f.bkInc = (f.bkInc ?? Math.max(0, f.cash - rel) / P.payday) * 0.75 + 0.25 * Math.max(0, f.cash - rel - (f.cashAfter || 0)) / P.payday;
       }
       const staff = S.cit.filter(c => c.job === f.id);
       if (!staff.length) { f.payPerWorker = null; if (!f.vacant) f.weeklyWage = null; f.cashAfter = f.g === BANK ? f.cash : fLiq(f); f.payShort = false; continue; }   // dormant: nothing paid out (one looking for staff still shows what it paid)
       if (f.cls.length) coPayDay(f);                                   // company loans are paid before wages and dividends
       const owed = staff.map(c => Math.max(0, Math.floor(c.acc))), due = owed.reduce((a, b) => a + b, 0);
-      // A business pays from its till, then from its savings by transfer into the worker's account (sixteenth round): a
-      // transfer moves deposits and the banks settle between themselves (ibPay), so it needs no cash from its bank's vault.
-      // Paid in cash out of the vault, businesses paying later on a payday found their banks' vaults emptied by those paying
-      // before them (the wages sat in workers' pockets until they banked them the next day) and missed payrolls with savings
-      // on hand: seed 1, day 336, a farm short with $48,920 of its own in the bank.
-      // (Everything else it pays in cash, as before: its till, then its savings as far as its bank's vault can pay.)
+      // A business pays from its till, then from its savings by transfer into the worker's account: a
+      // transfer moves deposits and the banks settle between themselves (ibPay), so it needs no cash from its bank's vault
+      // (paid in cash, businesses paying later on a payday would find their banks' vaults emptied by earlier ones).
+      // Everything else it pays in cash: its till, then its savings as far as its bank's vault can pay.
       const liq = () => f.g === BANK ? f.cash : fLiq(f), pay = x => { if (f.g === BANK) f.cash -= x; else fPay(f, x); };
-      // (Twenty-first round) A bank pays from its cash, then from its owners' equity above what it chooses to hold (bankEqNeed:
+      // A bank pays from its cash, then from its owners' equity above what it chooses to hold (bankEqNeed:
       // the legal minimum on its loans plus its buffer against losses), by transfer into the worker's account (its vault pays
       // their bank, or owes it overnight). A cent of payroll short costs more (MISS_COST) than a cent of equity earns, so
       // equity it doesn't need pays wages before any is missed. Its income is interest (paid into its cash monthly) and a new
-      // bank's money is all equity: seed 5 (round 20, 5 years), banks opened on days 368-369 with $33k of equity, no loans
-      // yet and $0-6 of cash, paid their one worker 0-19% of their pay for months: 88 of the town's 361 short paydays.
+      // bank's money is all equity.
       const eqFree = f.g === BANK ? Math.max(0, Math.floor(f.eq - bankEqNeed(f, bookOf(f)).need)) : 0;
       const liqW = () => f.g === BANK ? Math.max(0, f.cash) + eqFree : Math.max(0, f.cash) + Math.max(0, f.dep);
       let eqUsed = 0;
@@ -5968,9 +5919,8 @@ function tick() {
         if (amt > t) { f.dep -= amt - t; c.dep += amt - t; ibPay(fBank(f), S.firms[c.bk], amt - t); }
         return t;
       };
-      // Wages come before machines still to be bought (eighth round): the machine budget is its own money set aside, and an
-      // owner would rather buy machines a little later than miss a payroll (losing its crew and its standing). A startup's
-      // budget held its whole till on paydays, when its bank's vault ran low, and it missed payrolls with savings on hand.
+      // Wages come before machines still to be bought: the machine budget is its own money set aside, and an
+      // owner would rather buy machines a little later than miss a payroll (losing its crew and its standing).
       const liq0 = liqW(), freeB = Math.max(0, liq0 - f.pre - f.mBud);
       let avail = Math.max(0, liq0 - f.pre);
       // A builder's prepaid orders pay the crew that builds them: the orders' share of its output (f.ordFrac) of this
@@ -5978,20 +5928,16 @@ function tick() {
       if (f.g === B && f.pre > 0) avail = Math.max(0, Math.min(liq0, avail + Math.min(f.pre, Math.ceil(due * (f.ordFrac ?? 1)))));
       // Its homes for sale's share of the payroll that its own money doesn't cover: drawn on its construction loans.
       if (f.g === B && avail < due) avail += conDraw(f, Math.min(due - avail, Math.ceil(due * (1 - (f.ordFrac ?? 1)))));
-      // (Twenty-first round) What it can't cover, its owners put in from their own money when carrying on is worth more to
+      // What it can't cover, its owners put in from their own money when carrying on is worth more to
       // them than closing (the same choice as below), so a payday that comes short is a gap they bridge, not a reason to
       // let the crew go (see ownersBridge).
-      // (Twenty-first round) A founder working alone in their own business is its owner-operator: what it pays them is a
+      // A founder working alone in their own business is its owner-operator: what it pays them is a
       // draw on what it has, not a wage owed (their pay and its profit are the same pocket), so what it can't pay them is
       // no missed payroll: no layoff, no bridge from their own savings to pay themselves. Whether it is worth running is
       // their own choice in the job market (mineOf: what they draw here and their stake, against the best job offered).
-      // Seed 1 (an earlier version of this round, years 8-10): one-person repairers and clinics paying their founder the trade's rate ($1,700-2,400
-      // a week) on $1,000-3,500 of sales a fortnight came short every payday, their owners closed them (letting the founder
-      // go) and they took the founder back the same day: 190-210 such short paydays a year.
       const solo = staff.length === 1 && staff[0].id === f.founder && f.g !== BANK && f.g !== B && !!holdOf(staff[0], f);
       // An owner-operator draws what is left after the business's bills for the coming payday period (its rent and company
-      // loan payments). Drawing everything leaves nothing for the rent (two months behind is an eviction; seed 1, an earlier
-      // version of this round: 7 of 25 startups that closed within three years closed for want of premises).
+      // loan payments). Drawing everything leaves nothing for the rent (two months behind is an eviction).
       if (solo) avail = Math.max(0, Math.min(avail, liq0 - f.pre - Math.round((bizRentOf(f) + coPayOf(f)) * P.payday / 30)));
       else if (avail < due) avail += wageLoan(f, due - avail);
       // What the coming payday's sales carry (its ~30-day average, and a maker's orders in hand, less its loan payments and rent; a builder's lumpy sales:
@@ -6011,33 +5957,25 @@ function tick() {
       if (k < 1 && solo) S.soloDraws = (S.soloDraws || 0) + 1;
       if (k < 1 && !solo) {                                                     // couldn't make payroll: let people go until it fits what it could pay
         const keep = staff.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || prodRel(a, f.g) - prodRel(b, f.g) || b.id - a.id);
-        // (Thirteenth round) ... until it fits what it can pay by the next payday: what it has now or what its sales bring in a
+        // ... until it fits what it can pay by the next payday: what it has now or what its sales bring in a
         // payday (its ~30-day average) less its loan payments and rent, whichever is more. A payday that comes short while its
-        // sales carry its crew is a timing gap, not too many workers. (It cut to what it had in the till that day: seed 5's
-        // spells over 20% out of work were 30-35 such layoffs on single paydays.) Builders' sales are lumpy: what they have.
+        // sales carry its crew is a timing gap, not too many workers. Builders' sales are lumpy: what they have.
         const carry = Math.max(avail, carryS);
         let cost = due;
         for (const c of keep) { if (cost <= carry || S.cit.filter(x => x.job === f.id).length <= 1 || c.id === f.founder) break; cost -= owed[staff.indexOf(c)]; layOff(c, f); S.payLayoffs = (S.payLayoffs || 0) + 1; }
-        // Its owners then choose between carrying on and closing (Seventeenth round; replaces round 16's fixed rule: closed on a
-        // second short payday in a row with a payday of sales under the kept crew's pay). Carrying on with this crew is worth what it is
+        // Its owners then choose between carrying on and closing. Carrying on with this crew is worth what it is
         // expected to bring them: their own record of what it earns a payday (the change in its free cash, flowSeen), for a
         // business opened after day 0 weighed with the profit its founder opened it on (scaled by how the town's startups have
         // done against their forecasts, suTrack) as if that were a year of record, a year of that at their required yield;
         // closing brings what its capital would fetch secondhand (RESALE). The pay it couldn't pay today is past, not part of
         // what carrying on brings. They close it when carrying on is worth no more, and a rival is open to serve its customers
-        // (the last business in a trade keeps looking, as an empty one does). Kept open regardless, it ran on pay it never
-        // paid: seed 1, years 8-9, 467 short paydays, every one at a business run by one person, most priced under their
-        // cost, the worker paid 3-50% of their rate each payday for years: everything it took in went in pay, its free cash
-        // never grew (a record of 0). Tried and dropped: a payday of sales less the kept crew's full pay and its capital's
-        // wear. The layoffs above size the kept crew to what its sales carry, so that is about 0 after any short payday, and
-        // it closed nearly every business that had one (seed 5: 14% out of work, 296 startups in 10 years, 284 closed within 3).
-        // Also tried and dropped: closing it outright that day. Let go of its crew, an empty business makes the owners' choice
-        // below (keeps looking for staff while its earnings are worth more than its capital sold, else sells or closes);
-        // closed outright, seed 5 spent 413-504 days over 20% out of work.
+        // (the last business in a trade keeps looking, as an empty one does). Kept open regardless, it would run on pay it never
+        // paid. Not measured as a payday of sales less the kept crew's full pay and its capital's wear: the layoffs above size the
+        // kept crew to what its sales carry, so that is about 0 after any short payday and it would close nearly every business that had one.
+        // Not closed outright that day either: let go of its crew, an empty business makes the owners' choice
+        // below (keeps looking for staff while its earnings are worth more than its capital sold, else sells or closes).
         f.missRun = (f.missRun || 0) + 1;
-        // (Nineteenth round) Builders make the same choice once they hold no prepaid orders: kept out of it, seed 5's builder
-        // startups ran alone for years on no orders (one founder, 130 short paydays in seven years, paid $25.73 an hour beside
-        // the town's $21 with no homes to build); their record of what they earn is a year's average like anyone's.
+        // Builders make the same choice once they hold no prepaid orders; their record of what they earn is a year's average like anyone's.
         if (f.g !== BANK && !(f.pre > 0) && openFirms(f.g).length >= 2 && ownersEarnY(f) / reqYield() <= RESALE * capVal(f)) {
           for (const c of S.cit) if (c.job === f.id) layOff(c, f);
           S.ownerCloses = (S.ownerCloses || 0) + 1;   // (then, empty, it closes or looks for a new crew by the same choice as any empty business, below)
@@ -6101,37 +6039,29 @@ function tick() {
     const f = S.firms[c.job];
     const p = pay30(c), w = p != null ? offerValue(c, f, p) : c.offerAt != null && c.offerSince === c.jobSince ? c.offerAt : expected(c, f);   // before the first paycheck: what they were offered
     if (f.founder !== c.id) return w;
-    // Their stake: its dividends, or, in its first year (no year of dividends yet; was a fixed year, FOUNDER_DAYS, before
-    // they'd look at all), what they expected it to earn a month (f.ev0) as the startup record now scales it.
-    // (Tenth round) After its first year: what it earns its owners, paid out or kept (its free cash's growth a payday after
+    // Their stake: its dividends, or, in its first year (no year of dividends yet), what they expected it to earn a month (f.ev0) as the startup record scales it.
+    // After its first year: what it earns its owners, paid out or kept (its free cash's growth a payday after
     // wages and loan payments, flowM, see flowSeen), not only the dividends: a startup keeping its profit for machines or a
-    // cushion paid none, so on its first birthday its founder's stake fell to nothing and they left for the first job paying
-    // a little more than their own pay, closing it (seed 1: three of four farm startups closed on exactly day 365).
+    // cushion pays none, which would send its founder to the first job paying a little more than their own pay.
     const h = holdOf(c, f), young = S.day - (f.opSince ?? f.founded) < 365 && f.ev0 > 0;
     const earnWk = Math.max(divYear(f) * f.shares * 7 / 365, (f.flowM || 0) * 7 / params.payday);
     const stake = !h ? 0 : (young ? Math.max(divYear(f) * h.shares * 7 / 365, f.ev0 * 7 / 30 * h.shares / f.shares) : earnWk * h.shares / f.shares);
     return w == null ? null : w + stake;
   };
   // Job seekers apply to the best-paying opening first; one turned down there (or that filled up) tries the next best
-  // still hiring the same day, and so on down their list (people apply to more than one job; before 2026-12-04 each
-  // applied to one a day, so on 90% of days a business with openings got no applicants at all while the town had people
-  // out of work, and short-handed businesses bid pay up toward the whole value of a worker).
+  // still hiring the same day, and so on down their list (people apply to more than one job).
   const tried = new Map(), mineC = new Map();
-  // (Fifteenth round) A founder about to leave the business they run alone (nobody else working there, so it would stand
+  // A founder about to leave the business they run alone (nobody else working there, so it would stand
   // empty and most likely close) is first offered more by its other owners, who lose their stake's worth too: they raise
   // the founder's own pay (c.disc) to what keeps them (the offer less their loyalty: no raise left to tempt them), if that
-  // costs less a year than the business earns over what its capital would earn sold (what closing costs the owners). Seed
-  // 1, first two years: 26 founders left for other jobs and 14 of their businesses closed, while their co-owners (most
-  // founders held under a fifth of the shares by then) were never asked.
+  // costs less a year than the business earns over what its capital would earn sold (what closing costs the owners).
   const keepRaise = (c, f, bestPay, mine) => {
     if (f.founder !== c.id || counts[f.id] !== 1 || f.g === BANK || !(mine > 0)) return 0;
     const h = holdOf(c, f); if (h && h.shares >= f.shares) return 0;   // no other owners to ask
     const need = bestPay / (1 + loyaltyOf(c)) - mine; if (!(need > 0)) return 0;
-    // (Sixteenth round) The test counts everything the founder is paid over the posted rate, not this raise alone: what the
-    // business earns its owners is measured at a payday, after the founder's pay of that day (f.fdisc), so raises granted
-    // since stacked unseen, and a year's average of dividends lags them further. Seed 1: a lone restaurant's founder raised
-    // to 12× its posted rate, its sales a tenth of its payroll, missing every payday; solo founders' short paydays were
-    // most of the town's missed payrolls.
+    // The test counts everything the founder is paid over the posted rate, not this raise alone: what the
+    // business earns its owners is measured at a payday, after the founder's pay of that day (f.fdisc), so earlier raises
+    // would otherwise stack unseen.
     // And not while it couldn't pay its last payroll: what it "earned" then was the pay it owed and didn't pay.
     const base = hourly(c, f) / c.disc * HOURS_WEEK; if (!(base > 0) || f.payShort) return 0;
     const earnY = f.flowN > 0 ? (f.flowM || 0) * 365 / params.payday : divYear(f) * f.shares;
@@ -6178,7 +6108,7 @@ function tick() {
       f.applicants += list.length;
       const z = st0.get(f);
       // (What a hire adds with the buildings and machines it really has: the minimum-output rule's floor is no reason to hire
-      // a worker it has nothing for, eighth round: startups hired 11-32 before their machines came.)
+      // a worker it has nothing for.)
       const outAt = u => u > 0 ? IND[f.g].per * f.tech * (1 - f.rs) * capMult(f, u, false) * u : 0;
       list.sort((a, b) => eff(b, f.g) - eff(a, f.g) || a.id - b.id);
       for (const c of list) {
@@ -6202,7 +6132,7 @@ function tick() {
   }
   undercutDay();                                                      // people out of work offer to work for less
   // Hourly rates, once a week (never twice within 7 days): each business picks the rate that earns it the most over the
-  // next year (rateChoice, Nathan 2026-12-02, plan item 9-10: pay up to the value of one more worker). Losing money is not a
+  // next year (rateChoice, Nathan 2026-12-02, pay up to the value of one more worker). Losing money is not a
   // reason to cut: a business may cut only when the job market lets it (it turned applicants away or got offers from
   // people asking less); otherwise it holds or raises. A business losing money raises its price (if its customers bear
   // it), makes less and lays off (see "Pricing"), or closes. Every worker's pay moves with it.
@@ -6231,7 +6161,7 @@ function tick() {
   //    equipment), paid to the builders as a sale. They pay what they can from cash and savings,
   //    keeping a month of costs, and borrow the rest from the bank if it will lend (see bizLoanDay).
   //    They own all of it and start just under the industry's cheapest price.
-  //    As many a day, and per industry, as find it worth it (no 5-per-industry or one-a-day limit since 2026-12-04).
+  //    As many a day, and per industry, as find it worth it.
   for (const x of counts.keys()) counts[x] = 0;
   for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
   let wSum = 0, wN = 0;
@@ -6258,8 +6188,7 @@ function tick() {
   for (const f of S.firms) {
     if (f.closed) continue;
     // A business that has had no premises for BIZ_GRACE days (evicted, or its leased building burned, and nothing it can
-    // afford since) closes: its workers are let go (not the last in its industry, which never closes: it keeps looking;
-    // Eighteenth round, tried and dropped: letting the last one close too, see DECISIONS).
+    // afford since) closes: its workers are let go (not the last in its industry, which never closes: it keeps looking).
     const noSpace = f.g !== BANK && ((f.noSp > BIZ_GRACE && openFirms(f.g).length >= 2));
     if (noSpace) { for (const c of S.cit) if (c.job === f.id) layOff(c, f); S.noSpaceClosed++; }
     if (S.cit.some(c => c.job === f.id)) {
@@ -6271,13 +6200,11 @@ function tick() {
     // (A builder holding customers' prepaid orders looks for a crew too, rather than closing on work it was paid for.)
     // Its owners keep looking for staff while it is worth more running than closed (its earnings at the owners' required
     // yield, against what its capital would fetch secondhand) by more than the waiting has cost so far (rent, company-loan
-    // payments and the earnings forgone, a day). Replaces a fixed 30 days (VACANT_DAYS) for a business that paid at
+    // payments and the earnings forgone, a day). Only for a business that paid at
     // least half the average wage (HANDOFF_PAY).
-    // (Nineteenth round) Its earnings are the same measure its owners used when its payroll came short (ownersEarnY), not
-    // the dividends it paid over the last year: a business paying out its cash while it lost money read as earning, kept
-    // looking, hired again at its old rate and came short again. Seed 5 (round 18): 1,774 short paydays in 10 years, the
-    // most at one-worker businesses let go on a short payday and staffed again weeks later (an entertainment business, 37
-    // short paydays in 500 days, paying $16.36 an hour against the town's $11.72 on sales a third of its payroll).
+    // Its earnings are the same measure its owners used when its payroll came short (ownersEarnY), not
+    // the dividends it paid over the last year: a business paying out its cash while it lost money would read as earning, keep
+    // looking, hire again at its old rate and come short again.
     const earnY = Math.max(0, ownersEarnY(f)), gain = earnY / reqYield() - RESALE * capVal(f), waitDay = (bizRentOf(f) + coPayOf(f)) / 30 + earnY / 365;
     if (!noSpace && (f.pre > 0 || (f.hr >= minHr(essDay) && gain > ((f.vacant || 0) + 1) * waitDay))) { f.vacant = (f.vacant || 0) + 1; continue; }   // (only while its pay would keep a worker in essentials: nobody takes less for long)
     if (!noSpace && sellBusiness(f, essDay)) continue;
@@ -6403,7 +6330,7 @@ function recordHistory() {
     let sw = 0, st = 0; for (let g = 0; g < NG; g++) if (g !== BANK && n[g] > 0) { const v = h.tech[g][h.tech[g].length - 1]; if (v > 0) { sw += n[g]; st += n[g] * v; } }
     if (!h.techAll) h.techAll = Array(h.tech[0].length - 1).fill(null);
     h.techAll.push(sw > 0 ? st / sw : null); }
-  // Money supply (Nathan via a side chat, 2026-12-06). M1: the money people and businesses can spend on demand, their cash
+  // Money supply (Nathan, 2026-12-06). M1: the money people and businesses can spend on demand, their cash
   // plus their bank savings (withdrawable any day), banks' own cash left out. It starts at the town's base money (S.total,
   // ~M0) and grows as banks lend savings back out. M2: M1 plus the retirement funds' cash and savings, which belong to
   // savers but are locked until they retire; the game has no time deposits or money-market funds, so that is the only
