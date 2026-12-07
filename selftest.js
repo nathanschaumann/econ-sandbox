@@ -211,7 +211,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.bizLoanMoneyConserved = ok3; });
   // Handing off and selling a business instead of closing it.
   // Loan length (plan item 12 follow-up): a business counts the chance its payments push it under. Same business, same
-  // loan, same offers: with steady cash (no swings) it picks the 3-year loan (its owners' money earns less than the
+  // loan, same offers: with steady cash (no swings) it picks the shortest loan, a year (its owners' money earns less than the
   // loan costs); with cash swinging several payments a month it picks a longer one (smaller payments, less chance of
   // three missed in a row), and the chance a bigger payment pushes it under is higher.
   // Sickness by age (SICK_AGE, US rates): a 90-year-old's daily chance of falling sick is several times a 15-year-old's,
@@ -281,7 +281,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const stillOpen = !f.closed && (f.vacant >= 1 || S.cit.some(c => c.job === f.id) || openFirms(f.g).length < 2)   // (the last of its industry never closes)
          && holdOf(founder, f)?.shares === f.shares && f.founder === founder.id && !l.closed && f.loan === l.id && l.bal === bal0 && ok();
       const hire = S.cit.find(c => c !== founder && c.job >= 0 && S.firms[c.job].founder !== c.id && S.cit.filter(x => x.job === c.job).length > 1);
-      hire.job = f.id; hire.jobSince = S.day; hire.loy = 10; tick();   // (just hired: nobody out of work can undercut them for 30 days, and they stay put)
+      hire.job = f.id; hire.jobSince = S.day; hire.loy = 10; tick();   // (just hired, with a big loyalty bonus so they stay put)
       handed = stillOpen && !f.closed && f.vacant === 0 && S.handoffs === h0 + 1 && holdOf(founder, f)?.shares === f.shares && !l.closed && ok();
       // (b) Sale: everyone leaves and nobody's hired; a low-paid citizen with savings buys the founder's whole
       //     stake as a going concern. The price pays the founder's loan on it first, the rest goes to the founder.
@@ -859,7 +859,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.postedPayIsPaid = hires.length === 8 && paid.length >= 6 && f.hr === hr0 && ratios.every(r => r >= 0.999 && r < 1.3) && Math.abs(ratios[ratios.length >> 1] - 1) < 0.02 && ok; });
   // Rate rules, by fixture (each at the next weekly review; plan item 10): a business whose sales collapse (losing money)
   // and that missed its last payroll keeps its rate (pay answers only to the job market); one paying what a worker's work
-  // is worth and turning away applicants cuts to half of it (the bargain with someone out of work); one paying a quarter
+  // is worth and turning away applicants cuts toward the bargain with someone out of work (see below); one paying a quarter
   // of it, short of workers all week, raises toward it, never past it; and every worker's pay moves with it.
   sec(["rateRules","rateNotCutWhenLosing","rateCutOnPlenty","rateRaisedWhenShort"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     while (S.day % 7 !== 6) tick();
@@ -922,7 +922,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // cash, then a wage loan, pays for it) and fills its crew from people who had jobs. Fixture: the richest citizen orders
   // 12 homes' worth of buildings at its quote for the richest business (topped up from others: money only moves); the builder's rate is a third of the town's; it is left with
   // one worker and the unemployed are given jobs elsewhere. Money must add up every day.
-  // (Fixture: from day 730. In the town's first two years pay climbs about as fast as a rate may rise, 5% a week, so a
+  // (Fixture: from day 730. In the town's first two years pay climbs fast, so a
   // builder that starts far below can't catch up whatever it does; the case itself is built, not found.)
   sec(["rateFillsCrew","rateFillsCrewCounts"], () => { const crewRun = seed => { reset(seed); for (let d = 0; d < 730; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
@@ -1245,7 +1245,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       price(0.9); tick(); for (const c of S.cit) { c.lowDays = 0; c.goal = null; }   // (a day of the brisk sales below the entry price first: its pay and hiring catch up, so its costs, and so the entry price, hold on the day checked)
       price(k); return entryView(f.g); };
     S.lastBankStart = S.day;                                           // (fixture: a bank was just started, so none is founded these days: a new bank goes first)
-    const f = pick(), g = f.g, n0 = openFirms(g).length, su0 = S.startups, m0 = money();   // (one nobody entered lately: at most one newcomer per 60 days)
+    const f = pick(), g = f.g, n0 = openFirms(g).length, su0 = S.startups, m0 = money();   // (one nobody entered in the last 74 days)
     const v0 = setUp(f, 0.9); tick();
     out.noEntryBelowEntryPrice = v0.profitH < v0.need && openFirms(g).length === n0 && !openFirms(g).some(x => x.founded === S.day);
     const v1 = setUp(f, 1.5); tick();
@@ -1495,7 +1495,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.buildingsDelivered = !f.closed && (room0 === 0 || (f.onB < onB0 && f.kb - kbL >= (onB0 - f.onB) * 0.9) || f.kb - kbL >= onB0 * 0.9) && ok(); }
     // A company loan: an old business with no cash to spare borrows in its own name at the business-loan rate.
     // (a business with no capital loans yet; it may owe a wage loan from the pay premium, which stays as it was)
-    // (Banks lend only to a business at least a year old: on a fast town the deliveries above can end well before that.)
+    // (Wage loans go only to a business at least a year old, and this case counts them: on a fast town the deliveries above can end well before that.)
     while (S.day < 366) tick();
     // (Twentieth round: one whose own building stays a building after the 20% cut below (BIZ_EMPTY_U), so that closing it
     // leaves one a new business can lease; on this path the top earner was a school on 0.03 of a unit, 0.023 after the cut.)
@@ -1865,8 +1865,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         && bankList().every(b => H.bkRate[b.id].at(-1) === b.rate && H.bkSav[b.id].at(-1) === b.sav);
       out.bankRateChart = k > 200 && !!rateGeom && rateGeom.open.length === bankList().length && rateGeom.legendAll;
       out.citizenBankColumn = !!tCit.colMap.bank && tCit.colMap.bank.get(S.live[0]) === S.firms[S.live[0].bk].name; } });
-  // Asks start high and come down (Nathan 2026-12-03): every home for sale or to let starts at 2× its going rate and its owner
-  // cuts it daily at the speed it chooses; buyers and renters choose by their own taste; banks still lend on the appraisal.
+  // Asks start high and come down (Nathan 2026-12-03): every home for sale or to let starts where its owner chooses and the
+  // owner cuts it daily at the speed it chooses; buyers and renters choose by their own taste; banks still lend on the appraisal.
   // (Twenty-eighth round) A bank whose vault turned savers away pays more on savings the same day, enough for its own savers
   // to bank the pocket cash it is short (bankRescueSav), not waiting for its monthly review; and the cash comes back.
   // Fixture: it pays all but $10 of its equity out to its owners (a fresh bank has lent little, so its vault is mostly its

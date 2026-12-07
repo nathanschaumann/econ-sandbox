@@ -120,7 +120,7 @@ header .toolbar { flex: 1 1 auto; min-width: 0; margin-left: 4px; }
 #mid-card > .sec, #mid-card > .row2 { flex-shrink: 0 !important; flex-basis: auto !important; }   /* size from content (the chart minimums), then share any spare room */
 /* Every chart keeps a comfortable minimum height at any window size; the card scrolls instead. */
 #mid-card .cv-wrap { min-height: 150px; flex: 1 0 150px; }
-#mid-card .cv-wrap.prices { min-height: 430px; flex-basis: 430px; }   /* 3 rows of panels, each with >= 85px of plot */
+#mid-card .cv-wrap.prices { min-height: 430px; flex-basis: 430px; }   /* (unused now: each price chart is its own graph) */
 #mid-card .cv-wrap.bars { min-height: 250px; flex-basis: 250px; }     /* 12 rows at >= 18px each plus the axis */
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
 .chart-tip { position: fixed; z-index: 60; pointer-events: none; background: #3b3f47; color: #fff;
@@ -240,11 +240,11 @@ body { height: auto; overflow-y: auto; }
 .grid { display: flex; flex-direction: column; }
 #mid-card { overflow: visible; }
 #right-card { height: calc(100dvh - 24px); min-height: 600px; }
-/* Five charts per row (Nathan, 2026-12-06): every chart is one cell of a 5-column grid; Prices (already 5 panels across) spans the row. */
+/* Five charts per row (Nathan, 2026-12-06): every chart is one cell of a 5-column grid. */
 #mid-card { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 16px; align-content: start; }
 #mid-card > .row2 { display: contents; }
 #mid-card .sec-h { flex-wrap: wrap; row-gap: 2px; }
-/* Sections, hide and delete (Nathan, 2026-12-06): full-row section headings; each graph has quiet Hide/Delete icons on hover. */
+/* Sections, hide and delete (Nathan, 2026-12-06): full-row section headings; each graph has a quiet settings gear on hover. */
 #mid-card .charts-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #mid-card .charts-bar .lbl { color: var(--muted); font-size: 12px; margin-left: 6px; }
 #mid-card .g-sec-h { grid-column: 1 / -1; font-weight: 700; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
