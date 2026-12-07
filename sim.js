@@ -1755,8 +1755,8 @@ const cheapestBank = () => bankList().sort((x, y) => x.rate - y.rate || x.id - y
    A bank prices every loan for the borrower in front of it. Borrower q: amt (cents), n (months), Y (monthly income that
    can carry debt: for a person their income less their dependants' basics; for a founder that plus what the business is
    expected to earn; for a company its monthly sales), O (loan payments already owed a month), buf (savings left after the
-   down payment), hist (past record: PD_HIST_BK if bankrupt in the last 7 years, PD_HIST_DEF if ever bankrupt or defaulted
-   on a business loan), lgd (share of a default the bank would lose: the part of the loan the home or the business's
+   down payment), hist (past record: PD_HIST_BK if bankrupt in the last 7 years, PD_HIST_DEF if ever bankrupt, defaulted
+   on a business loan or owing debt now), lgd (share of a default the bank would lose: the part of the loan the home or the business's
    capital doesn't cover, times the share of defaulted personal debt it has ended up writing off) and
    base (the track record: defaults per loan-year of an average borrower, mortgages town-wide or businesses in that industry).
    Default hazard a year at rate r: base × e^(PD_K × (debt payments ÷ Y − PD_DSR0)) × hist ÷ (1 + months of payments its
@@ -1779,8 +1779,8 @@ function riskAt(q, r) {
   const m = Math.exp(PD_K * (dsr - PD_DSR0)) * q.hist / (1 + q.buf / Math.max(1, pay + q.O) / PD_BUF), pd = 1 - Math.exp(-q.base * m);
   return { pd, m, pay, s: (1 - pd) * r - 100 * pd * q.lgd };
 }
-// The rate that earns the most a year from this borrower (where s peaks): a coarse scan, then a ternary search. Cached on q.
-// f(r): what the lender nets at rate r (default: riskAt's s).
+// The rate that earns the most a year from this borrower (where s peaks): a coarse scan, then a ternary search.
+// f(r): what the lender nets at rate r (riskPeak caches it on q).
 function peakOf(q, f) {
   let best = 0, bs = -Infinity;
   // every rate up, until well past the best (the expected return only falls beyond it: defaults rise with the payments)
@@ -1877,7 +1877,7 @@ const repairWorth = h => Math.max(repairValue(h), rentRef(h) / 30 * REPAIR_PTS /
 // A repair loan (home equity): the repairs home h needs, up to a year of upkeep (REPAIR_YEAR repairs at price p), borrowed
 // against it, priced per borrower like a mortgage (mortQ, backed by the home less what's already owed on it). A home with a
 // mortgage adds it to that mortgage, from the same bank (payment recomputed over a fresh term at the blended rate); one
-// without gets a new loan on it. Taken only if it pays and fits: each repair adds more to the home's value than its price
+// without gets a new loan on it. Taken only if it pays and fits: each repair is worth (repairWorth) at least its price
 // plus the interest they expect to pay on borrowing it (repairCostAt), and the payment, with what they already pay, is at most
 // HOME_SHARE of their income. The money is set aside for the repairs (c.repFund) and spent on them as they're wanted; none
 // of it tops up their everyday cash (borrowing for groceries at the repair loan's rate was never part of the deal).
@@ -1923,7 +1923,7 @@ function coQ(f, amt, n, coll, kind = "c") {
     base: bizDefaultRate(f.g), biz: true, lgd: Math.max(0, (amt - coll) / amt * bizLGD()) };
 }
 // What a startup in g is expected to earn a month after paying its founder: entryView's profit at its planned price
-// (5% under the cheapest), cached for the day.
+// (at most a cent under the cheapest), cached for the day.
 let BP_CACHE = null;
 function bizProfitMonth(g, raw) {   // raw: before the startup track record's scaling (what the record checks against)
   if (!BP_CACHE || BP_CACHE.S !== S || BP_CACHE.day !== S.day) BP_CACHE = { S, day: S.day, v: {}, r: {} };
@@ -2383,7 +2383,7 @@ function collect(c, amt, counts = false) {                                      
 const debtIntTotal = (bk) => S.cit.reduce((a, c) => a + (bk == null || c.debtBk === bk ? c.debtInt : 0), 0);
 const bizLoanTotal = () => S.bl.reduce((a, l) => a + (l.closed ? 0 : l.bal), 0);
 // Bankruptcy: cash and savings above a small exemption and any business shares go to the bank
-// first (shares are sold to the richest citizen not in debt, at their value); the rest is
+// first (shares are sold on the market, forceSell); the rest is
 // wiped and the bank takes the loss. Homes stay theirs. No new mortgage for BK_DAYS.
 // Per bank: savings + equity + what it owes other banks = vault + its loans + debt principal owed to it + what it lent other
 // banks. In total: all savings + all equity = all vaults + all loans + all debt principal (interbank positions cancel).
@@ -2736,7 +2736,6 @@ function seedCapital() {
     S.kref[f.g] = { b: f.kb / units, m: f.km / units }; f.yEma = f.revEma; f.revY = f.revEma;
   }
 }
-// Cents it would take to bring each stock (buildings, machines) up to what pays at interest rate r (a fraction a year).
 // Its cost of a unit of output (cents) with every input at the mix that makes it cheapest (2026-12-04, seventh round): output
 // is Cobb-Douglas in labour units U, buildings and machines (capMult), Y = A·U^aL·kb^aB·km^aM; a labour unit costs its
 // rate a day, a unit of buildings or machines its interest r (a fraction a year) plus wear a day, at today's price (new
@@ -2996,7 +2995,7 @@ function coDefRec(l) {                                                // a defau
 }
 // A construction loan that went bad is settled: what was paid out on it (l.amt) and what was lost go on the loss record.
 function conSettled(l, lost) { if (l.kSet) return; l.kSet = true; const k = conRec(); k.dr += l.amt; k.ns++; k.lost += lost; }
-// Sells `share` of f's buildings and machines secondhand, at RESALE of replacement cost, to the other businesses in its
+// Sells `share` of f's machines secondhand, at RESALE of replacement cost, to the other businesses in its
 // industry (most cash first, each paying up to half its free cash). Returns the cents raised; what nobody buys stays with f.
 function sellCapital(f, share) {                                       // machines only: buildings stay on their lots (see closeProps)
   const kp = kPrices();
@@ -3009,7 +3008,7 @@ function sellCapital(f, share) {                                       // machin
   }
   return raised;
 }
-// Closing: everything is sold secondhand if a rival will buy it, the rest scrapped; the proceeds repay company loans
+// Closing: its machines are sold secondhand if a rival will buy them, the rest scrapped (its buildings and land: closeProps); the proceeds repay company loans
 // first (anything still owed is written off) and the rest goes to the owners with its cash.
 const bizHeir = f => { const o = f.owners.find(o => !S.cit[o.ci].dead); return o ? o.ci : S.live.filter(c => !isMinor(c)).sort((a, b) => b.cash + b.dep - a.cash - a.dep || a.id - b.id)[0].id - 1; };   // its biggest living owner (not the retirement funds' pool)
 function closeCapital(f, heir = bizHeir(f)) {
