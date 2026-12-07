@@ -1704,7 +1704,7 @@ const GRAPHS = [
 ];
 for (const g of GRAPHS) { g.title = g.sec.querySelector(".sec-h b").textContent; g.sec.dataset.graph = g.id; }
 // Graphs with long legends or many labels take two of the five columns, so the plot itself isn't squeezed (Nathan, 2026-12-06).
-const WIDE_GRAPHS = ["money", "rate", "tech", "worth", "bizMv", "bizTr", "m_retsave", "m_retinc", "m_births", "m_ages", "m_capital", "m_gini"];
+const WIDE_GRAPHS = ["money", "tech", "worth", "bizMv", "bizTr", "m_retsave", "m_retinc", "m_births", "m_ages", "m_capital", "m_gini"];
 for (const g of GRAPHS) if (WIDE_GRAPHS.includes(g.id)) g.sec.classList.add("g-wide");
 const GRAPH_SECTIONS = [
   ["Goods & services prices", PANELS.slice(0, 10).map(P => P.id)],
