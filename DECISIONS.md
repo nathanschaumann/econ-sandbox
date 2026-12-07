@@ -3033,3 +3033,14 @@ Before → after, 4 years, day 1,460 (money adds up every day in every run):
 | 1 | 104 → 84 | 71 → 70 | 35 (2) → 15 (1) | 8.3 → 3.3 | $178k → $308k | 8.7 → 9.8 | 4 → 3 | $1.90M → $0.38M |
 | 3 | 107 → 89 | 75 → 73 | 44 (12) → 22 (2) | 9.0 → 5.0 | $218k → $317k | 10.0 → 10.0 | 3 → 5 | $1.00M → $1.77M |
 Seeds 2 and 4 (homes, listed): 106 → 89, 54 → 22; 93 → 88, 23 → 19. Taken alone on seed 3, no trend: 105 homes; compounding: 94; both: 89.
+
+### Night round 3: month's cushions are the household's own costs
+The cushion people keep before buying a home, a repair, a rebuild, a business property or paying into their retirement
+account, whether a seller is pressed, and what a debt collector leaves, was a month of `essDay × (1 + dependants)`:
+the town's average lease once per head (an owner pays none; a renter's own rent was then counted again on top, in the
+retirement and debt-collection sums). **Rule now:** a month of `ownDay` (groceries and power per head, plus the household's
+own rent or mortgage), as the rainy-day fund and pocket money already were (twenty-eighth round). The rent-shopping
+budget of someone living with family still uses `essDay` (they're choosing that rent). Effect at year 4 (homes, listed;
+builder change above → both): seed 1 84, 15 → 112, 54 (10.3 started a year; the price spike in "Seen" (3)); seed 2 89, 22
+→ 81, 16; seed 3 89, 22 → 90, 22; seed 4 88, 19 → 94, 27. quick.sh (4 seeds × 5 years, base → both): homes 102 → 99,
+built 6.4 → 5.9 a year, unemployment 1.97% → 1.00%, homeless 0.32 → 0.18, money adds up every day.

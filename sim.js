@@ -374,7 +374,7 @@ function payWorker(f, c, amt, hrs, avgWk, essDay, inCash = amt) {   // inCash: t
   // Retirement account: their share of this paycheck, unless they're in debt or short of a month's costs.
   let x = 0;
   const rate = !c.retired ? Math.min(RA_MAX, raBase(c) * Math.min(2, Math.max(0.5, Math.sqrt(avgWk > 0 ? amt * 7 / P.payday / avgWk : 1)))) : 0;
-  if (rate > 0 && owes(c) <= 0 && c.cash + c.dep - amt * rate >= 30 * essDay * (1 + depsOf(c)) + housingCost(c)) { x = Math.min(Math.max(0, c.cash), Math.floor(amt * rate)); c.cash -= x; c.ra += buyUnits(x); S.raIn += x; S.fi += x; }
+  if (rate > 0 && owes(c) <= 0 && c.cash + c.dep - amt * rate >= 30 * ownDay(c, essDay)) { x = Math.min(Math.max(0, c.cash), Math.floor(amt * rate)); c.cash -= x; c.ra += buyUnits(x); S.raIn += x; S.fi += x; }
   addInc(c, amt - x);
 }
 // Leaving a job between paydays: the business pays the days worked so far (as far as its spare cash goes; the rest is lost).
@@ -1669,7 +1669,7 @@ function lotDecide(lot, essDay) {
   const L = S.lots[lot], c = S.cit[L.own], bs = openFirms(B);
   if (L.ord || L.own < 0 || !bs.length) return;
   const u = BED_UNITS[L.bed] * QUAL_UNITS[L.q], bf = buildingSeller(), cost = Math.round(bQuote(bf) * u);   // the cheapest builder's quote
-  const spare = c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay * (1 + depsOf(c));
+  const spare = c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * ownDay(c, essDay);
   if (owes(c) <= 0 && spare >= cost) {
     if (payOut(c, cost)) { bf.cash += cost; bf.totalSales += cost; bf.pre += cost; S.hq.push({ lot, ci: L.own, bed: L.bed, q: L.q, u, c: cost, c0: cost, f: bf.id, day: S.day }); L.ord = true; orderSeen(bf, u); return; }
   }
@@ -2396,7 +2396,7 @@ function debtDay(essDay) {
     if (owes(c) <= 0) continue;
     if (S.day % 30 === 0 && c.debt > 0) { const i = Math.round(c.debt * (S.firms[c.debtBk].rate - (S.firms[c.debtBk].lam || 0)) / 100 / 12); c.debt += i; c.debtInt += i; }   // the bank's own rate, without the price of scarce new money
     if (S.day % P.payday === 0 && dwelling(c) >= 0) {                 // nothing is taken while homeless, so they can rent again
-      const e = essDay * (1 + depsOf(c));                              // basic costs of the household they pay for
+      const e = (essDay - Math.round(S.mkt.rent / 30)) * (1 + depsOf(c));   // basic costs of the household they pay for (its own housing below)
       const garnish = GARNISH * Math.max(0, c.inc / INC_DAYS - e - housingCost(c) / 30) * P.payday;
       const spare = c.cash + c.dep - 60 * e - 2 * housingCost(c);
       collect(c, garnish + Math.max(0, spare - garnish), true);
@@ -3231,7 +3231,7 @@ function bizPropDay(essDay) {
   // the price in free cash, buys a listed building when a year of its market rent is INVEST_YIELD of the price or more.
   for (const i of bizLotIdx().filter(i => S.lots[i].biz.sale).sort((a, b) => S.lots[a].biz.sale.ask - S.lots[b].biz.sale.ask || a - b)) {
     const P = S.lots[i].biz, ask = P.sale.ask; if (bizRentMkt(i) * 12 < INVEST_YIELD * ask) continue;
-    const c = S.live.filter(c => !isMinor(c) && c.id - 1 !== P.oc && owes(c) <= 0 && cashAvail(c) - 60 * essDay * (1 + depsOf(c)) >= ask).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0];
+    const c = S.live.filter(c => !isMinor(c) && c.id - 1 !== P.oc && owes(c) <= 0 && cashAvail(c) - 60 * ownDay(c, essDay) >= ask).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0];
     const f = c ? null : S.firms.filter(f => !f.closed && f.g !== BANK && f.id !== P.of && freeCash(f) >= 3 * ask).sort((a, b) => freeCash(b) - freeCash(a) || a.id - b.id)[0];
     if (c || f) sellProp(i, ask, c || f);
   }
@@ -3716,8 +3716,8 @@ function homeSeller(h) {
   if (h.fore && h.loan != null) { const b = S.firms[S.loans[h.loan].bk]; return { rho: (S.rate + (b.lam || 0)) / 36500 + w, c, D: 0, pressed: true, forced: true }; }
   if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; return { rho: (f.g === BANK ? S.rate + (f.lam || 0) : buildRate() * 100) / 36500 + w, c, D: 0, pressed: !!h.fore, forced: true }; }
   const l = h.loan != null ? S.loans[h.loan] : null, rho = (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500 + w;
-  const pressed = owes(o) > 0 || o.cash + o.dep < 14 * essDay, dr = o.debt > 0 && S.firms[o.debtBk] ? S.firms[o.debtBk].rate / 36500 : 0;   // in debt: what the debt costs them
-  return { rho: Math.max(1e-6, rho, dr > 0 ? dr + w : 0), c, D: pressed ? Math.max(7, (o.cash + o.dep) / essDay) : 0, pressed, forced: false, o };
+  const od = Math.max(1, ownDay(o, essDay)), pressed = owes(o) > 0 || o.cash + o.dep < 14 * od, dr = o.debt > 0 && S.firms[o.debtBk] ? S.firms[o.debtBk].rate / 36500 : 0;   // in debt: what the debt costs them
+  return { rho: Math.max(1e-6, rho, dr > 0 ? dr + w : 0), c, D: pressed ? Math.max(7, (o.cash + o.dep) / od) : 0, pressed, forced: false, o };
 }
 // Sellers measure asks against the home's comparables' value (saleRef). (With one ask chosen from the record, plan item 6,
 // that fed sellers' low asks back into the value, so it was a year of the rent yardstick at the opening price-to-rent ratio;
@@ -3922,7 +3922,7 @@ function housingDay(essDay) {
   for (const i of shuffledOrder(S.cit.length, rng)) {
     const c = S.cit[i];
     if (c.dead || isMinor(c)) continue;
-    const avail = c.cash + Math.min(c.dep, S.firms[c.bk].res), cushion = 30 * essDay * (1 + depsOf(c));
+    const avail = c.cash + Math.min(c.dep, S.firms[c.bk].res), cushion = 30 * ownDay(c, essDay);
     if (owes(c) > 0) continue;                                         // debt gets paid before anything new is bought
     const listings = liveHouses().filter(h => h.sale && h.ownerC !== i && h.cond > 10).sort((a, b) => a.sale.ask - b.sale.ask || a.id - b.id);
     const ownsHome = c.home >= 0 && S.houses[c.home].ownerC === i;
@@ -4973,7 +4973,10 @@ function rehired(c, wk) { S.spell = (S.spell ?? SPELL0) + (c.run - (S.spell ?? S
 // (rent or mortgage; the homeless, the rent they'll need). essDay's "day's rent" is the town's average lease, a cost an
 // owner-occupier doesn't pay and a renter would count twice: seed 5 (round 26), with 2 leases left in town that average went
 // $332 -> $5,504 a month, every household's pocket money and rainy-day fund followed it, the town wanted $1.55M in pocket
-// out of $1.0M of money, and the vaults ran dry (13 bank failures).
+// out of $1.0M of money, and the vaults ran dry (13 bank failures). (Night round 3, 2026-12-07) The month's cushions people
+// keep before spending on something else (a home, a repair, a rebuild, their retirement account, a business property; when
+// a seller is pressed; what a debt collector leaves) are a month of this too: they were essDay × the household's size, the
+// town's average lease once a head, which an owner doesn't pay, and a renter's own rent counted again on top.
 const ownDay = (p, essDay) => (essDay - Math.round(S.mkt.rent / 30)) * (1 + depsOf(p)) + planHousing(p) / 30;
 const rainyFund = (p, essDay) => inWorkforce(p) ? Math.round(ownDay(p, essDay) * (S.spell ?? SPELL0)) : 0;
 // Value today of 1 a year of today's pay for the next n years as age lowers their output (outAt), discounted at r.
@@ -5798,7 +5801,7 @@ function tick() {
     const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (!h || h.cond >= 100) return;
     let f = null; for (const x of byInd[REP]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
     const p = f ? cents(f.price) : cents(indPrice(REP)); if (p > repairWorth(h)) return;
-    const cushion = 30 * essDay * (1 + depsOf(c)), fund = () => Math.min(c.repFund || 0, cashAvail(c)), own = () => cashAvail(c) - (c.repFund || 0) - p >= cushion;
+    const cushion = 30 * ownDay(c, essDay), fund = () => Math.min(c.repFund || 0, cashAvail(c)), own = () => cashAvail(c) - (c.repFund || 0) - p >= cushion;
     if (f && fund() < p && !own() && !c.repTry) { c.repTry = S.day; repairLoan(c, h, p); }
     for (let n = 0; n < PASS_AT.length && c.want[REP] >= BUY_AT && (fund() >= p || own()); n++) { const borrowed = fund() >= p; if (!buy(c, c, REP, true, n === 0)) break; if (borrowed) c.repFund -= p; }
   };
