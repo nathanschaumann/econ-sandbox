@@ -1666,7 +1666,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // (with its best cut speed), for a sale and for a vacancy (rewritten 2026-12-04: it tested starts fixed at 2×, ASK_HIGH).
     { const h = liveHouses().find(x => !x.sale && x.ownerC >= 0 && !x.fore && x.occ === x.ownerC && owes(S.cit[x.ownerC]) <= 0);
       const v = houseValue(h); list(h); const a0 = h.sale.ask; h.sale = null;
-      const s = homeSeller(h), R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, s.c) : 0, wS = z0 => cutPlan(S.hz.S, z0, 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, dv).w;
+      const s = homeSeller(h), R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, -s.rentIn) : 0, wS = z0 => cutPlan(S.hz.S, z0, 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, dv).w;
       const r = liveHouses().find(x => x.ownerC >= 0 && x.occ >= 0 && x.occ !== x.ownerC); const rr = rentRef(r), keep = [r.occ, r.rent, r.due, r.owed, r.rentAsk, r.vacantSince, r.rk, r.rent0];
       homeVacant(r); const ra = r.rentAsk; [r.occ, r.rent, r.due, r.owed, r.rentAsk, r.vacantSince, r.rk, r.rent0] = keep;
       const ref = letRef(r), rho = llRho(r), zMin = Math.log(rentFloor() / ref), wR = z0 => cutPlan(S.hz.R, z0, ownLet(r), rho, 0, letPay(r, rho), zMin, 0, 0, letJ(rho), z0).w;

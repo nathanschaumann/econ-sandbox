@@ -58,7 +58,7 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   (`rainyFund`): the household's own daily costs × the town's typical spell out of work.
 - **Household's own costs** (`ownDay`): groceries and power for the people they pay for, plus their own rent or mortgage
   (the homeless: the cheapest empty home's ask). Pocket money, the rainy-day fund and every "month's cushion" (before
-  buying a home, a repair, a rebuild, paying into retirement, judging a seller pressed, debt collection) use it. A
+  buying a home, a repair, a rebuild, debt collection) use it, and so does how long a seller's money lasts (`runway`). A
   renter-to-be living with family still budgets rent at `essDay` (the town figure).
 - **Every good is bought up to what it's worth to the household** (`essWorth`, `unitWorthK`). Its usual budget (a ~3-month
   average, `PLAN_HABIT`) is shared over its wants, weighted by `IND.w` (essentials 3) and the goods' starting relative
@@ -87,8 +87,12 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   employer fund and personal account. 1.5% of final pay a year of service, from 65, vesting at once. A business offers one
   when staff value it ≥ 1.05× its cost (`PEN_ON`), stops under 0.9×; contributions at most 25% of wages. A pension job is
   worth wage × (1 + its value to that worker).
-- **Retirement accounts**: 0-15% of pay (none for ~30%), locked until retirement, drawn down to 90, passed to heirs, safe
-  from bankruptcy.
+- **Retirement accounts are each worker's own saving choice** (Nathan, 2026-12-07; `raChoice`). The account is units of
+  the pool, locked until retirement (no tax difference in town). Each payday a worker puts in, out of that paycheck and
+  out of money beyond what they keep at hand (`investable`: rainy-day fund or two months of costs, a down payment if they
+  don't own; nothing in debt), enough to hold (the pool's expected return over their savings rate) ÷ (their risk aversion
+  × its risk) of that money plus the account (`raView`: its holdings' dividends and the gap to what the shares are worth;
+  risk from the market index's swings). Drawn down to 90 once retired, passed to heirs, safe from bankruptcy.
 
 ## Jobs and pay
 - **Hourly pay**: each business posts one rate `f.hr` for a 1.0× worker; a worker earns rate × productivity × their own
@@ -418,15 +422,23 @@ money with a market maker", "market makers can compete for clients by charging l
   chooses (`startZ`) and is cut daily at the speed worth most to them (`cutPlan`, any speed, narrowed from the `CUT_KS`
   grid), from the market's record of how fast homes sell or let at each ask (`hzFit`), the holding cost (wear as a share of
   the price, `wearRate`, less rent coming in) and their waiting cost (mortgage or savings rate; a builder its loan rate
-  plus normal profit; a foreclosing bank its rate plus its shortage). The ask stops at the plan's lowest (`HZ_LO`). Pressed
-  sellers (in debt or under 14 days of costs) plan to a deadline against what a bank's sale would fetch (`forcedWorth`).
-  An owner delists when keeping is worth more (`keepWorth`). Sale asks are measured against the larger of the comparables'
-  value and what the home would really let for (`saleRef`, `rentValue`, `letWorth`); rentals against a wage yardstick
-  (`letRef`).
+  plus normal profit; a foreclosing bank its rate plus its shortage). The ask stops at the plan's lowest (`HZ_LO`). A
+  seller whose money runs out (`runway`: their money over the gap between their own costs and what they can expect to
+  earn; out of work, nothing for a typical spell, then the going rehire pay) plans to that deadline against what a bank's
+  sale would fetch (`forcedWorth`). Sale asks are measured against the larger of the comparables' value and what the home
+  would really let for (`saleRef`, `rentValue`, `letWorth`); rentals against a wage yardstick (`letRef`).
+- **Owners choose when to sell** (Nathan, 2026-12-07; no fixed triggers). Once a week each owner weighs each home they hold:
+  keeping it (`keepWorth`: what it brings a month, kept up or run down, at what their money costs or earns them: the
+  mortgage rate on what they owe, their savings rate on their equity, a debt's rate if they're in debt; their own home
+  brings the rent they'd pay instead, the cheapest empty home's ask for what it's worth to them, `ownUse`, and nobody sells
+  while no home is empty to let; if their money runs out first, only until then, then a forced sale) against selling it
+  (`listPlan` with no holding income: the price when it sells, discounted for the wait). They list when selling is worth
+  more and take it off the market when it no longer is. Listing costs nothing and a home keeps earning while listed, so
+  the test counts the sale alone (counting both would make a high-ask listing always worth trying). No credit against a
+  home exists, so borrowing isn't an option.
 - **Landlords choose their rents** (Nathan, 2026-12-02; `askFor`): a sitting tenant's renewal is the rent that maximises
   rent × the share of time let, λ ÷ (λ + μ), from the letting and tenancy records. The lowest rent is a cent (letting
-  costs nothing an empty home doesn't). Landlords cash out when a year of rent less upkeep earns less than their savings
-  rate (`holdPays`).
+  costs nothing an empty home doesn't).
 - **Buyers bid**: each has the most they'd pay; the top bidder pays the runner-up's most (at least the ask).
 
 ### Choosing, buying, renting
@@ -469,13 +481,23 @@ money with a market maker", "market makers can compete for clients by charging l
 
 ### Business property
 - **Business real estate** (Nathan): every business but a bank stands on lots; a lot holds a home or a business. Values
-  = replacement cost × recent business-property sales' price ÷ replacement cost; market rent = value × (required yield +
-  wear) ÷ 12.
+  = replacement cost × recent business-property sales' price ÷ replacement cost; the rent yardstick asks are measured
+  against = value × (required yield + wear) ÷ 12 (`bizRentMkt`).
 - **Rents**: owners choose an empty building's ask like landlords (`askFor`); a sitting tenant renews at its next-best
   cost (`renewRent`, `tenantAlt`), never above the ask to a newcomer. Tenants compare on rent day and move if another
-  building or a lot pays better (`tenantMoves`). Empty buildings are listed after 60 days and sold to a builder after a
-  year; for sale they use a single best ask (`sellerAsk`). Investors buy a listed business building when its rent yields
-  at least their own required yield.
+  building or a lot pays better (`tenantMoves`).
+- **Owners choose to keep, list or sell to the builders** (Nathan, 2026-12-07; no fixed waits). Once a week the owner of
+  a building it doesn't use compares keeping it (`propWorth`: its real expected rent, `propRentY` — a sitting tenant's
+  rent, or empty, the ask × the share of the time a building at that ask is let, from the letting and tenancy records —
+  falling as the building wears, at the owner's own required yield, `propReq`; in debt, at least the debt's rate), listing
+  it (a single best ask, `propPlan`/`sellerAsk`, and what waiting for a buyer at it is worth), and selling now to the
+  builders at their bid (`builderBid`, the lot as builders' land). The best of the three wins. A bare lot can only go to
+  the builders.
+- **Buyers bid what it's worth to them** (`propBids`): every adult at its real expected rent at their own required
+  yield, up to the money they have free to invest (`investable`); every business at its owners' required yield, up to its
+  free cash; the builders at their bid. The top bid buys if it reaches the ask, paying the runner-up's bid (at least the
+  ask). A closing business that owes more than its cash covers sells its property the same way, at once, to the top
+  bidder at the runner-up's bid (a lone bidder pays its own); with no bidder its owner keeps it.
 
 ## Research and disasters
 - **Research** (Nathan: "add research spending"): each business sends the share of its workers that maximises its output
@@ -498,10 +520,15 @@ Speed, Price change per week, Raise to switch at once, Skill gaps, Builder layof
 Startup costs, Research payoff, Payday every, How fast wants grow, Sickness, Retired year is worth, Birth rate,
 Disasters, Building permits, Starting mortgage rate, Starting savings rate, Down payment, Starting cash, Industry owners.
 Kept limits besides these: 10% reserve and 8% equity (law),  40-hour week, 30 apartments a
-building, want meter −50..200, retirement contributions ≤ 15% and pensions ≤ 25% of wages, share issues 90 days apart,
+building, want meter −50..200, pension contributions ≤ 25% of wages, share issues 90 days apart,
 output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule, the last business in a trade staying open.
 
 ## Open problems
+- **Home listings pile up**: sellers' listing plans (from the sales record, `hzFit`) expect sales well above the
+  comparables, so an owner whose money will run out (`runway`, mostly retirees with little income) finds selling worth a
+  few percent more than keeping and lists; a seed-1 trace had 10-25 owner-occupied homes listed at once (of ~70). Every
+  buyer tries each listing with a bank quote (`mortTerm`), so towns run 2-3× slower (quick.sh: 2 of 4 towns hit its
+  10-minute limit).
 - **Startups**: ~80% close within 3 years, mostly when the founder leaves for a job; founders' forecasts still run high
   (a newcomer's expected price where demand doesn't respond, e.g. repairs, is unsolved).
 - **Minimum-output rule** (`K_FLOOR`/`K_CAP`): removing it needs startups not to wait months for machines and buildings.

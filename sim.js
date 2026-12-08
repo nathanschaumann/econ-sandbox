@@ -75,7 +75,7 @@ const HOURS_WEEK = 40, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24;
 const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
 const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
-  RESERVE = 0.1, LIST_VACANT_DAYS = 60, MOVE_DAYS = 7,
+  RESERVE = 0.1, MOVE_DAYS = 7,
   PERMIT_DAYS = 365,   // "Building permits" caps the buildings (a house, or an apartment building) builders put up for sale in any PERMIT_DAYS
   GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, FORE_COST = 0.08;   // debt collection, bankruptcy
 // Home values and lots (see "Home values, empty lots and builders" below, and DECISIONS "Housing and land"). Nathan
@@ -411,10 +411,9 @@ function payWorker(f, c, amt, hrs, avgWk, essDay, inCash = amt) {   // inCash: t
   c.pays.push([S.day, amt, hrs]); if (c.pays.length > 4) c.pays.shift();
   const P = params;
   if (penOn(f)) { let e = c.pens.find(x => x.f === f.id); if (!e) c.pens.push(e = { f: f.id, yrs: 0, pay: 0, cut: 1, owed: 0 }); const y = amt * 365 / P.payday; e.pay = e.yrs > 0 ? 0.75 * e.pay + 0.25 * y : y; e.yrs += P.payday / 365; }
-  // Retirement account: their share of this paycheck, unless they're in debt or short of a month's costs.
-  let x = 0;
-  const rate = !c.retired ? Math.min(RA_MAX, raBase(c) * Math.min(2, Math.max(0.5, Math.sqrt(avgWk > 0 ? amt * 7 / P.payday / avgWk : 1)))) : 0;
-  if (rate > 0 && owes(c) <= 0 && c.cash + c.dep - amt * rate >= 30 * ownDay(c, essDay)) { x = Math.min(Math.max(0, c.cash), Math.floor(amt * rate)); c.cash -= x; c.ra += buyUnits(x); S.raIn += x; S.fi += x; }
+  // Retirement account: what of this paycheck they choose to put in (raChoice).
+  const x = c.retired ? 0 : raChoice(c, amt, essDay);
+  if (x > 0) { c.cash -= x; c.ra += buyUnits(x); S.raIn += x; S.fi += x; }
   addInc(c, amt - x);
 }
 // Leaving a job between paydays: the business pays the days worked so far (as far as its spare cash goes; the rest is lost).
@@ -2815,13 +2814,6 @@ function walkAway(c, h, l) {
   const paid = (c.debt || 0) + short <= incY ? short : Math.min(short, Math.max(0, cashAvail(c) - BK_EXEMPT) + stocksOf(c) + stakeOf(c));
   return -paid - 12 * rentTarget(h) > v - l.bal - 12 * l.pay;
 }
-// Holding a let home pays its landlord o when a year of its rent, less a year of keeping it (keepMonth: repairs or running it down),
-// earns at least their bank's savings rate on what it would sell for.
-function holdPays(o, h) {
-  const v = houseValue(h); if (!(v > 0)) return true;
-  const y = (S.firms[o.bk]?.sav || 0) / 100;
-  return 12 * (h.rent - keepMonth(h, v, y)) >= v * y;
-}
 /* How much of its capital gap a business orders this payday (kPace): it weighs the profit lost by waiting against the
    risk of buying on thin evidence. Its target (capWant) rests on its sales; how far that could be off is the spread of
    its own payday sales around their average (f.sxV, over the paydays of its record)
@@ -3261,7 +3253,7 @@ function closeCapital(f, heir = bizHeir(f)) {
    business-property sales: its replacement cost (the building at today's building cost, on an empty lot at the going
    empty-lot price, lotValue) × the recent sales' average of price ÷ replacement cost (S.mkt.bq; no sales: 1, i.e. the
    replacement cost, since business buildings are capital). A bare business lot is valued like any empty lot. */
-const LOT_U = 4, BIZ_GRACE = 30, BIZ_LIST = 60, BIZ_CONVERT = 365, BIZ_ADD = 0.5, BIZ_EMPTY_U = 0.05, BIZ_RENT_MAX = 0.25;
+const LOT_U = 4, BIZ_GRACE = 30, BIZ_ADD = 0.5, BIZ_EMPTY_U = 0.05, BIZ_RENT_MAX = 0.25;
 const bizLotIdx = () => { const a = []; for (let i = 0; i < S.lots.length; i++) if (S.lots[i].biz) a.push(i); return a; };
 const propRepl = lot => S.lots[lot].biz.u * S.mkt.bld + lotValue(lot);   // replacement cost: build it again on an empty lot bought at the going price
 const propVal = lot => S.lots[lot].biz.u < BIZ_EMPTY_U ? propRepl(lot) : propRepl(lot) * S.mkt.bq;   // cents
@@ -3319,19 +3311,71 @@ function vacate(lot) {                                                  // the b
   P.occ = -1; P.rent = 0; P.owed = 0; P.due = 0; P.vac = S.day; P.rentAsk = bizRentTarget(lot);
   if (f) syncKb(f);
 }
-// A sale of a business property between owners. Market sales (not forced ones) are comparables: price ÷ replacement cost.
 // The asking price for business property: the same choice as a home seller's (sellerAsk), from how fast business property
 // sells at each ask against its value (S.hz.P). Holding it costs the building's wear less any rent coming in; waiting costs
-// the owner's savings rate (a business: its loan rate); an owner in debt needs the money within the days their cash lasts.
-// Never below what a builder pays for the lot (convertLot: the owner's other way out).
-function propAsk(lot) {
+// the owner's savings rate (a business: its loan rate); an owner whose income falls short of their own costs needs the
+// money within the days their money lasts. Never below what the lot sells for empty (lotValue).
+// Returns { ask, w: what listing it is worth to the owner }.
+function propPlan(lot) {
   const P = S.lots[lot].biz, o = propOwner(P), V = Math.max(1, propVal(lot)), essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
   const c = DEP_B * P.u * S.mkt.bld / 365 - (P.occ >= 0 && P.of !== P.occ ? P.rent / 30 : 0);
-  const rho = (P.of >= 0 ? bizRate(o.g) : S.firms[o.bk].sav) / 36500, D = P.oc >= 0 && owes(o) > 0 ? Math.max(7, (o.cash + o.dep) / essDay) : 0;
+  const rho = (P.of >= 0 ? bizRate(o.g) : S.firms[o.bk].sav) / 36500, D = P.oc >= 0 ? runway(o, essDay) : 0;
   const a = sellerAsk(S.hz.P, V, Math.max(1e-6, rho), c, D);
-  return Math.max(Math.round(lotValue(lot)), Math.round(V * Math.exp(a.z)), 1);
+  return { ask: Math.max(Math.round(lotValue(lot)), Math.round(V * Math.exp(a.z)), 1), w: a.w };
+}
+const propAsk = lot => propPlan(lot).ask;
+// What a business building brings a year from real leases: a sitting tenant's rent; empty, the rent its owner would ask
+// (bizRentTarget) times the share of the time a building at that ask is let, λ ÷ (λ + μ), from the letting and tenancy
+// records (as renewRent weighs it). A bare lot or a building its owner uses: nothing to let.
+function propRentY(i) {
+  const P = S.lots[i].biz; if (!P || P.u < BIZ_EMPTY_U || (P.occ >= 0 && P.of === P.occ)) return 0;
+  if (P.occ >= 0) return 12 * P.rent;
+  const ask = P.rentAsk > 0 ? P.rentAsk : bizRentTarget(i), z = Math.log(ask / bizRentMkt(i)), l = ownLet(P) * hzRate(S.hz.B, z), m = 1 / tenLen(S.ten.B, 3 * 365);
+  return 12 * ask * l / (l + m);
+}
+// The share of its worth a year of wear takes: its building wears DEP_B a year, its land doesn't.
+const propWear = i => DEP_B * Math.min(1, S.lots[i].biz.u * S.mkt.bld / Math.max(1, propVal(i)));
+// What it is worth to someone who wants y a year on their money: its rent (falling as it wears) at y.
+const propWorth = (i, y) => propRentY(i) / Math.max(1e-4, y + propWear(i));
+// The return its owner wants on it: their required yield (ownReq, reqYieldOf); a citizen in debt, at least what the debt
+// costs them plus their risk premium (money from a sale pays it down).
+function propReq(P) {
+  if (P.of >= 0) return ownReq(S.firms[P.of]);
+  const c = S.cit[P.oc], dr = c.debt > 0 && S.firms[c.debtBk] ? S.firms[c.debtBk].rate / 100 + riskPremium(c) : 0;
+  return Math.max(reqYieldOf(c), dr);
+}
+// The builders' bid for business lot i as builders' land (lotBid: the building is scrapped), from the builder with the
+// most cash to spare (they all bid the same): { f, v }, or null if none can pay it or it is worth nothing to them.
+function builderBid(i) {
+  const v = Math.round(lotBid(i)), f = openFirms(B).slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
+  return f && v > 0 && fLiq(f) - f.pre >= v ? { f, v } : null;
+}
+// Everyone who would buy business building i and the most each would pay, highest first: each adult (not its owner) at
+// its rent at their own required yield (propWorth, reqYieldOf), up to their money free to invest (investable); each
+// business (not a bank, not its owner) at its owners' (ownReq), up to its free cash; and the builders (builderBid).
+function propBids(i, essDay) {
+  const P = S.lots[i].biz, rY = propRentY(i), wr = propWear(i), bids = [];
+  if (rY > 0) {
+    for (const c of S.live) {
+      if (isMinor(c) || c.fund || c.trust || c.id - 1 === P.oc) continue;
+      const room = investable(c, essDay); if (!(room > 0)) continue;
+      const v = Math.floor(Math.min(room, rY / Math.max(1e-4, reqYieldOf(c) + wr))); if (v > 0) bids.push({ c, v });
+    }
+    for (const f of S.firms) {
+      if (f.closed || f.g === BANK || f.id === P.of) continue;
+      const v = Math.floor(Math.min(freeCash(f), rY / Math.max(1e-4, ownReq(f) + wr))); if (v > 0) bids.push({ f, v });
+    }
+  }
+  const bb = builderBid(i); if (bb) bids.push({ f: bb.f, v: bb.v, build: true });
+  return bids.sort((a, b) => b.v - a.v || (a.c ? a.c.id : -a.f.id) - (b.c ? b.c.id : -b.f.id));
+}
+// Sells business lot i to the top bid at price (a builder's: as builders' land).
+function propTo(i, bid, price, forced = false) {
+  if (bid.build) return convertLot(i, price, bid.f);
+  sellProp(i, price, bid.c || bid.f, forced); return true;
 }
 const listProp = lot => { const P = S.lots[lot].biz; if (!P.sale) { P.sale = { ask: 0, since: S.day }; P.sale.ask = propAsk(lot); } };
+// A sale of a business property between owners. Market sales (not forced ones) are comparables: price ÷ replacement cost.
 function sellProp(lot, price, buyer, forced = false) {
   const P = S.lots[lot].biz, seller = propOwner(P);
   if (P.sale && P.sale.ask > 0) hzHit(S.hz.P, Math.log(P.sale.ask / Math.max(1, propVal(lot))));   // a sale at this ask (sellers' record)
@@ -3408,15 +3452,18 @@ function spaceOptions(g, cost, pm = 0, cb = Math.round(cost * capShare(g))) {   
     .filter(o => o.wait < H).sort((a, b) => a.rank - b.rank || a.up - b.up);
 }
 // A business closes: its leases end; what it owns goes to its biggest living owner, or, while it still owes company
-// loans or its founder's loan that its cash and savings don't cover, is sold to the richest citizen who can pay FORCED_DISC of its value (the money pays the loans).
+// loans or its founder's loan that its cash and savings don't cover, is sold for the money to pay them: to whoever bids
+// most for it (propBids), at the runner-up's bid (a lone bidder: its own). Nobody bids: its owner keeps it.
 function closeProps(f, heir) {
+  const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
   for (const i of bizLotIdx()) {
     const P = S.lots[i].biz; if (P.of !== f.id && P.occ !== f.id) continue;
     if (P.occ === f.id) vacate(i);
     if (P.of !== f.id) continue;
-    const owed = coLoanOf(f) + (f.loan != null ? S.bl[f.loan].bal : 0) - fLiq(f), price = Math.round(propVal(i) * FORCED_DISC);   // its loans (company loans, and the founder's: its capital is the collateral) beyond its cash and savings
-    const buyer = owed > 0 ? S.live.filter(c => !isMinor(c) && owes(c) <= 0 && cashAvail(c) >= price * 1.2).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0] : null;
-    if (buyer) sellProp(i, price, buyer, true); else { P.of = -1; P.oc = heir; P.sale = null; }
+    const owed = coLoanOf(f) + (f.loan != null ? S.bl[f.loan].bal : 0) - fLiq(f);   // its loans (company loans, and the founder's: its capital is the collateral) beyond its cash and savings
+    const bids = owed > 0 ? propBids(i, essDay) : [];
+    if (bids.length && propTo(i, bids[0], bids.length > 1 ? bids[1].v : bids[0].v, true)) continue;
+    P.of = -1; P.oc = heir; P.sale = null;
   }
   f.kb = 0; f.bLot = null;
 }
@@ -3508,35 +3555,34 @@ function bizPropDay(essDay) {
     if (behind && P.owed >= 2 * P.rent) { vacate(i); S.bizEvictions++; continue; }
     P.rent = renewRent(f, i); P.due = S.day + LEASE_DAYS;   // renews at what the owner chooses for a sitting tenant (renewRent)
   }
+  // Owners of buildings they don't use, once a week each: keep it (its rent at their own required yield, propWorth at
+  // propReq), list it (propPlan: the best single ask, and what waiting for a buyer at it is worth), or sell it now to the
+  // builders (builderBid). Whichever is worth most. A bare lot has no rent and no business buyer: only the builders.
   for (const i of idx) {
-    const P = S.lots[i].biz;
-    if (P.occ >= 0) {                                                    // an owner in debt sells (with the tenant in it)
-      if (P.oc >= 0 && !P.sale && owes(S.cit[P.oc]) > 0) listProp(i);
-    } else {
-      const age = S.day - P.vac;
-      if (age > 0 && age % 7 === 0) P.rentAsk = bizRentTarget(i);   // weekly: what it would choose now
-      if (!P.sale && age >= BIZ_LIST) listProp(i);
-      // Empty long enough (a bare lot: a month), the owner sells it to a builder at the builders' bid: homes pay more than nobody.
-      if (age >= (P.u < BIZ_EMPTY_U ? 30 : BIZ_CONVERT) && convertLot(i)) continue;
-    }
+    const P = S.lots[i].biz; if (!P) continue;
+    if (P.occ < 0) { const age = S.day - P.vac; if (age > 0 && age % 7 === 0) P.rentAsk = bizRentTarget(i); }   // weekly: what it would choose now
+    if ((P.occ >= 0 && P.of === P.occ) || !propOwner(P) || (S.day + i) % 7 !== 0) { if (P.sale) hzSee(S.hz.P, Math.log(P.sale.ask / Math.max(1, propVal(i)))); continue; }
+    const bb = builderBid(i), bare = P.u < BIZ_EMPTY_U;
+    const keep = bare ? 0 : propWorth(i, propReq(P)), pl = bare ? null : propPlan(i), list = pl ? pl.w : -Infinity;
+    if (bb && bb.v >= keep && bb.v >= list) { convertLot(i, bb.v, bb.f); continue; }
+    if (pl && list > keep) { if (P.sale) P.sale.ask = pl.ask; else { P.sale = { ask: pl.ask, since: S.day }; } }
+    else P.sale = null;
     if (P.sale) hzSee(S.hz.P, Math.log(P.sale.ask / Math.max(1, propVal(i))));   // a day listed at this ask
-    if (P.sale && S.day > P.sale.since && (S.day - P.sale.since) % 7 === 0) P.sale.ask = Math.max(Math.round(lotValue(i)), propAsk(i));   // weekly: what it would choose now
   }
-  // Investors: a citizen with the price plus two months of costs to spare (richest first), else a business with three times
-  // the price in free cash, buys a listed building when a year of its market rent is at least its own required yield (reqYieldOf, ownReq) on the price.
+  // Buyers: each listed building goes to whoever bids most for it (propBids: what its real rent is worth to each at their
+  // own required yield, or the builders' bid), if that reaches the ask, at the runner-up's bid (at least the ask).
   for (const i of bizLotIdx().filter(i => S.lots[i].biz.sale).sort((a, b) => S.lots[a].biz.sale.ask - S.lots[b].biz.sale.ask || a - b)) {
-    const P = S.lots[i].biz, ask = P.sale.ask; const rentY = bizRentMkt(i) * 12;
-    const c = S.live.filter(c => !isMinor(c) && c.id - 1 !== P.oc && owes(c) <= 0 && cashAvail(c) - 60 * ownDay(c, essDay) >= ask && rentY >= reqYieldOf(c) * ask).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id)[0];
-    const f = c ? null : S.firms.filter(f => !f.closed && f.g !== BANK && f.id !== P.of && freeCash(f) >= 3 * ask && rentY >= ownReq(f) * ask).sort((a, b) => freeCash(b) - freeCash(a) || a.id - b.id)[0];
-    if (c || f) sellProp(i, ask, c || f);
+    const P = S.lots[i].biz, ask = P.sale.ask, bids = propBids(i, essDay);
+    if (bids.length && bids[0].v >= ask) propTo(i, bids[0], Math.min(bids[0].v, Math.max(ask, bids.length > 1 ? bids[1].v : 0)));
   }
   for (const f of S.firms) if (!f.closed && f.g !== BANK) { if (hasSpace(f) || findSpace(f)) f.noSp = 0; else { f.noSp = (f.noSp || 0) + 1; S.noSpaceDays++; } }   // a month without: it closes (see 8. Closing)
 }
-// An empty business lot becomes builders' land: the builder with the most cash to spare pays the builders' bid for it (no bid
-// above zero, or none can pay: try tomorrow); the building is scrapped. The builders then put homes there, or a business buys it.
-function convertLot(i) {
-  const P = S.lots[i].biz, price = Math.round(lotBid(i)), f = openFirms(B).slice().sort((a, b) => (fLiq(b) - b.pre) - (fLiq(a) - a.pre) || a.id - b.id)[0];
+// A business lot becomes builders' land: builder f pays price for it (the builders' bid, builderBid); the building is
+// scrapped. The builders then put homes there, or a business buys it.
+function convertLot(i, price, f) {
+  const P = S.lots[i].biz;
   if (!f || !(price > 0) || fLiq(f) - f.pre < price) return false;
+  if (P.occ >= 0) vacate(i);                                             // a tenant in it moves out
   const o = propOwner(P); fPay(f, price); o.cash += price;
   if (P.oc >= 0 && owes(o) > 0) collect(o, price);
   S.kScrap += P.u * S.mkt.bld; S.lots[i].biz = null; S.lots[i].paid += price; S.bizConv++; lotSale(i, price);
@@ -3991,17 +4037,23 @@ const incomeValue = (h, r, y) => { y = Math.max(1e-4, y); return Math.max(0, 12 
 // (rentTarget) times the share of the time the letting record says a home at that ask is let.
 const letShareAt = (h, r) => { const z = Math.log(r / letRef(h)), l = ownLet(h) * hzRate(S.hz.R, z); return l / (l + hzRate(S.hz.RE, z)); };
 const letWorth = h => h.occ >= 0 && h.occ !== h.ownerC && h.rent > 0 ? h.rent : rentTarget(h) * letShareAt(h, rentTarget(h));
-// Who is selling home h and what waiting costs them. pressed: they need the money (the sale won't be a comparable).
+// Who is selling home h and what waiting costs them (ρ a day). pressed: they are in collection (the sale won't be a comparable).
 // Wear is a share of what the home will fetch, added to the waiting cost ρ, not a fixed cost a day at the comparables' value
-// (that would make a deeply cut ask look worse than any price).
+// (that would make a deeply cut ask look worse than any price). Holding it brings its rent (let) or, their own home, the
+// rent it saves them (ownUse). D: the days until their money runs out, when their income falls short of their own costs
+// (ownDay); then they must sell, at what a forced sale fetches (0: it never runs out).
 function homeSeller(h) {
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), o = h.ownerC >= 0 ? S.cit[h.ownerC] : null;
-  const rentIn = o && h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 30 : 0, c = -rentIn, w = wearRate(h);
-  if (h.fore && h.loan != null) { const b = S.firms[S.loans[h.loan].bk]; return { rho: (S.rate + (b.lam || 0)) / 36500 + w, c, D: 0, pressed: true, forced: true }; }
-  if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; return { rho: (f.g === BANK ? S.rate + (f.lam || 0) : buildRate(f) * 100) / 36500 + w, c, D: 0, pressed: !!h.fore, forced: true }; }
-  const l = h.loan != null ? S.loans[h.loan] : null, rho = (l && !l.closed ? l.rate : S.firms[o.bk].sav) / 36500 + w;
-  const od = Math.max(1, ownDay(o, essDay)), pressed = owes(o) > 0 || o.cash + o.dep < 14 * od, dr = o.debt > 0 && S.firms[o.debtBk] ? S.firms[o.debtBk].rate / 36500 : 0;   // in debt: what the debt costs them
-  return { rho: Math.max(1e-6, rho, dr > 0 ? dr + w : 0), c, D: pressed ? Math.max(7, (o.cash + o.dep) / od) : 0, pressed, forced: false, o };
+  const rentIn = o && h.occ >= 0 && h.occ !== h.ownerC ? h.rent / 30 : 0, w = wearRate(h);
+  const use = o && h.occ === h.ownerC ? ownUse(h) / 30 : 0, c = -rentIn - (isFinite(use) ? use : 0);
+  if (h.fore && h.loan != null) { const b = S.firms[S.loans[h.loan].bk]; return { rho: (S.rate + (b.lam || 0)) / 36500 + w, c, D: 0, pressed: true, forced: true, rentIn, w }; }
+  if (h.ownerF >= 0) { const f = S.firms[h.ownerF]; return { rho: (f.g === BANK ? S.rate + (f.lam || 0) : buildRate(f) * 100) / 36500 + w, c, D: 0, pressed: !!h.fore, forced: true, rentIn, w }; }
+  // Their money tied up in it: what they still owe on it costs the mortgage rate, the rest (their equity) what their savings
+  // would earn; both come free on a sale.
+  const l = h.loan != null && !S.loans[h.loan].closed ? S.loans[h.loan] : null, V = Math.max(1, saleRef(h)), bal = l ? Math.min(V, l.bal) : 0;
+  const rho = (bal * (l ? l.rate : 0) + (V - bal) * S.firms[o.bk].sav) / V / 36500 + w;
+  const dr = o.debt > 0 && S.firms[o.debtBk] ? S.firms[o.debtBk].rate / 36500 : 0;   // in debt: what the debt costs them
+  return { rho: Math.max(1e-6, rho, dr > 0 ? dr + w : 0), c, D: runway(o, essDay), pressed: owes(o) > 0, forced: false, o, rentIn, w };
 }
 // Sellers measure asks against the home's comparables' value (saleRef) and its rent value: the rent it would really bring
 // (letWorth: a sitting tenant's rent, else the rent its owner would ask times the share of the time it would be let), kept
@@ -4010,10 +4062,15 @@ function homeSeller(h) {
 // below that, so a seller doesn't measure its ask against less. (Banks still appraise from the comparables.)
 const rentValue = h => incomeValue(h, letWorth(h), reqYield());
 const saleRef = h => Math.max(1, houseValue(h), rentValue(h));
-function saleStart(h) {                                                // (see rentStart)
-  const s = homeSeller(h), R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, s.c) : 0;
-  return Math.max(1, Math.round(R * Math.exp(startZ(S.hz.S, z0 => cutPlan(S.hz.S, z0, 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, dv).w))));
+// Listing it now: the starting ask its seller would choose (see rentStart) and what that listing is worth to them. c: the
+// cost a day of holding it meanwhile (0: the sale alone, the price when it sells, discounted for the wait).
+function listPlan(h, s = homeSeller(h), c = s.c) {
+  const R = saleRef(h), dv = s.D > 0 ? forcedWorth(h, -s.rentIn) : 0, plan = z0 => cutPlan(S.hz.S, z0, 1, s.rho, c, z => R * Math.exp(z), HZ_LO, s.D, dv).w;
+  const z = startZ(S.hz.S, plan); return { ask: Math.max(1, Math.round(R * Math.exp(z))), w: plan(z), s };
 }
+// What selling it is worth from an ask (the sale alone, as listPlan with c 0), at its seller's best cut speed.
+const saleWorth = (h, s, ask) => { const R = saleRef(h); return cutPlan(S.hz.S, Math.log(Math.max(1, ask) / R), 1, s.rho, 0, z => R * Math.exp(z), HZ_LO, s.D, s.D > 0 ? forcedWorth(h, -s.rentIn) : 0).w; };
+const saleStart = h => listPlan(h).ask;
 // What a forced sale brings (cents): what the listing is worth to a bank selling it after a foreclosure (the best ask held
 // from the record, at the bank's waiting cost: its mortgage rate plus how short of money it is), less the foreclosure costs.
 function forcedWorth(h, c) {
@@ -4021,18 +4078,47 @@ function forcedWorth(h, c) {
   let best = 0; for (let z = HZ_LO; z <= 1 + 1e-9; z += 0.05) { const l = hzRate(Hz, z); best = Math.max(best, (l * R * Math.exp(z) - c) / (l + rho)); }
   return best * (1 - FORE_COST);
 }
-// The seller's cut speed from where the ask stands (cutPlan): { k, w: the listing's worth, s: homeSeller }. A pressed seller's
-// money runs out in s.D days; then the bank takes it and sells it (forcedWorth).
+// The seller's cut speed from where the ask stands (cutPlan): { k, w: the listing's worth, s: homeSeller }. A seller whose
+// money runs out in s.D days must then sell it at what a forced sale fetches (forcedWorth).
 function homeCut(h, ask = h.sale.ask) {
   const s = homeSeller(h), R = saleRef(h);
-  const a = cutPlan(S.hz.S, Math.log(Math.max(1, ask) / R), 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, s.D > 0 ? forcedWorth(h, s.c) : 0);
+  const a = cutPlan(S.hz.S, Math.log(Math.max(1, ask) / R), 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, s.D > 0 ? forcedWorth(h, -s.rentIn) : 0);
   return { k: a.k, w: a.w, s };
 }
-// What keeping it is worth to an owner who isn't pressed: the rent it brings (or would: the rent they'd choose and the share
-// of the time it would be let at it; their own home, its market rent) less wear, for as long as they'd hold it, at their ρ.
+// What a month of holding home h brings its owner: let, its rent; empty, the rent they'd really get (letWorth: the rent
+// they'd ask times the share of the time it would be let); their own home, the rent it saves them (ownUse).
+const holdRent = h => h.ownerC >= 0 && h.occ === h.ownerC ? ownUse(h) : letWorth(h);
+// What living in their own home saves its owner a month: what they'd pay instead for a home like it, at the cheapest rent
+// an empty home to let asks for what it's worth to them (their next-best option, as tasteOf weighs it). No empty home to
+// let: selling would leave them nowhere to live (Infinity).
+function ownUse(h) {
+  const o = S.cit[h.ownerC], t = tasteOf(o); let alt = Infinity;
+  for (const v of tasteDay().vac) if (v !== h && v.occ < 0) { const a = v.rentAsk / homeShape(v, t); if (a < alt) alt = a; }
+  return alt * homeShape(h, t);
+}
+// What keeping it is worth to its owner: what it brings a month (holdRent), kept up or run down, whichever is worth more
+// (incomeValue), at what their money costs or earns them (their ρ less wear). One whose money runs out in s.D days holds
+// it only that long, then must sell it at what a forced sale fetches.
 function keepWorth(h, s) {
-  const r = h.occ === h.ownerC ? rentRef(h) : letWorth(h);
-  return r / 30 / s.rho;                                                  // (s.rho counts wear: the rent falls with it)
+  const r = holdRent(h); if (!isFinite(r)) return Infinity;
+  const y = Math.max(1e-6, s.rho - s.w), v = incomeValue(h, r, y * 365);
+  if (!(s.D > 0)) return v;
+  const q = Math.exp(-y * s.D); return v * (1 - q) + q * forcedWorth(h, -s.rentIn);
+}
+// How many days a person's money lasts (cash, savings, shares, money in funds, and once retired their retirement account):
+// when what they can expect to earn a day falls short of their own costs (ownDay), their money over the shortfall; 0 when
+// it doesn't fall short. Out of work, they expect what people out of work are hired at lately once a typical spell out of
+// work (S.spell) is over, and nothing until then.
+function runway(o, essDay) {
+  const cost = ownDay(o, essDay), m = Math.max(0, o.cash + o.dep + stocksOf(o) + stakeOf(o) + (o.retired ? raValue(o) : 0));
+  if (!(cost > 0)) return 0;
+  if (o.job < 0 && inWorkforce(o)) {
+    const sp = S.spell ?? SPELL0, pay = (S.rehireWk ?? S.avgWk ?? 0) / 7;
+    if (m < cost * sp) return Math.max(1, m / cost);                  // out of money before they'd expect to be rehired
+    return pay >= cost ? 0 : sp + Math.max(1, (m - cost * sp) / (cost - pay));
+  }
+  const short = cost - Math.max(0, o.inc) / INC_DAYS;
+  return short > 0 ? Math.max(1, m / short) : 0;
 }
 function housingDay(essDay) {
   const P = params, live = liveHouses(), rng = S.rng;
@@ -4143,31 +4229,28 @@ function housingDay(essDay) {
     const bank = fBank(f), int = Math.min(Math.max(0, bank.cash), Math.floor(f.dep * bank.sav / 100 / 12));
     if (int > 0) { bank.cash -= int; bank.res += int; f.dep += int; f.depInt = (f.depInt || 0) + int; }
   }
-  // 6. Listings: long-empty rentals, owners short of cash, and landlords cashing out:
-  //    on each rent day a landlord sells a let home when a year of its rent, less keeping it, earns less on its value
-  //    than their savings would (holdPays).
+  // 6. Listings: each owner weighs each home they hold once a week: keeping it (keepWorth) against selling it (listPlan:
+  //    the best start and cut speed; the sale alone, the price when it sells discounted for the wait, and a forced sale if
+  //    their money runs out first). They list when selling is worth more. (Listing costs nothing and the home keeps
+  //    earning while listed, so counting that too would make a high-ask listing always worth trying.) No credit against a
+  //    home exists in town, so borrowing isn't an option they have.
   for (const h of liveHouses()) {
-    if (h.sale || h.ownerC < 0) continue;
-    const o = S.cit[h.ownerC];
-    if (owes(o) > 0 && h.id !== o.home) list(h);                      // in debt: homes they don't live in are sold to pay it
-    else if (h.occ < 0 && S.day - h.vacantSince >= LIST_VACANT_DAYS) list(h);
-    else if (o.cash + o.dep < 14 * essDay && h.occ !== h.ownerC) list(h);
-    else if (h.occ >= 0 && h.occ !== h.ownerC && h.due === S.day + LEASE_DAYS && !holdPays(o, h)) list(h, "cash");
-  }
-  for (const c of S.cit) if (c.home >= 0 && c.cash + c.dep < 7 * essDay) {   // broke owner-occupier sells and rents
-    const h = S.houses[c.home]; if (h.ownerC === c.id - 1 && !h.sale && homesOf(c).length === 1) list(h);
+    if (h.sale || h.ownerC < 0 || h.fore || (S.day + h.id) % 7 !== 0) continue;
+    const s = homeSeller(h), k = keepWorth(h, s);
+    if (!isFinite(k) || k >= saleRef(h) * Math.exp(hzSeen(S.hz.S)[1])) continue;   // keeping beats even the highest ask the record has seen
+    if (listPlan(h, s, 0).w > k) list(h, h.occ >= 0 && h.occ !== h.ownerC ? "cash" : "");
   }
   // Every day each listed home's ask is cut by its seller's chosen speed (h.sale.k), and each empty rental's asking rent by
   // its landlord's (h.rk), never below the rent floor. Weekly each re-chooses its speed from where the ask stands
-  // (homeCut, rentCut); a seller who isn't pressed takes the home off the market when keeping it is worth more than the
-  // listing (keepWorth).
+  // (homeCut, rentCut); a seller (not a bank or builder) takes the home off the market when keeping it (keepWorth) is worth
+  // more than selling it, by the test they listed it by.
   for (const h of liveHouses()) {
     if (h.sale && h.cond > 10) hzSee(S.hz.S, Math.log(h.sale.ask / saleRef(h)));   // a day listed at this ask (sellers' record; homes too run down for any buyer aren't on offer)
     if (h.sale && S.day > h.sale.since) {
       if ((S.day - h.sale.since) % 7 === 0) {
         const a = homeCut(h);
-        if (a.s.pressed) h.sale.pressed = true;                          // an owner selling under pressure: the sale won't be a comparable
-        if (!a.s.forced && !a.s.pressed && keepWorth(h, a.s) > a.w) h.sale = null;   // better to keep it (a landlord cashing out too: the comparables may value the home above what its rent earns)
+        if (a.s.pressed) h.sale.pressed = true;                          // an owner in collection: the sale won't be a comparable
+        if (!a.s.forced) { const k = keepWorth(h, a.s); if (saleWorth(h, a.s, h.sale.ask) <= k && listPlan(h, a.s, 0).w <= k) h.sale = null; }   // keeping it is now worth more than selling, from here or listed afresh
         else h.sale.k = a.k;
       }
       // (Its plan, cutPlan, stops the ask at the lowest the record has seen, HZ_LO below the reference, and waits there; the ask
@@ -5662,8 +5745,8 @@ function rehired(c, wk) { S.spell = (S.spell ?? SPELL0) + (c.run - (S.spell ?? S
 // A household's own daily costs: groceries and power for everyone it pays for, plus its OWN housing
 // (rent or mortgage; the homeless, the rent they'll need). essDay's "day's rent" is the town's average lease, a cost an
 // owner-occupier doesn't pay and a renter would count twice, and it swings when few leases are left. The month's cushions people
-// keep before spending on something else (a home, a repair, a rebuild, their retirement account, a business property; when
-// a seller is pressed; what a debt collector leaves) are a month of this too.
+// keep before spending on something else (a home, a repair, a rebuild; what a debt collector leaves) are a month of this
+// too, and how long a seller's money lasts (runway) is counted against it.
 const ownDay = (p, essDay) => (essDay - Math.round(S.mkt.rent / 30)) * (1 + depsOf(p)) + planHousing(p) / 30;
 const rainyFund = (p, essDay) => inWorkforce(p) ? Math.round(ownDay(p, essDay) * (S.spell ?? SPELL0)) : 0;
 // Value today of 1 a year of today's pay for the next n years as age lowers their output (outAt), discounted at r.
@@ -5921,12 +6004,12 @@ function lifeDay(essDay) {
      of wages). Each worker earns PEN_ACC (1.5%) of final pay per year of service there, theirs at once, kept after
      leaving, paid monthly from 65 (once retired) by that employer's fund. A business decides once a year (and on day 0):
      it offers one if its staff value it at least 105% of what it costs (PEN_ON), and stops if they value it under 90% of the cost.
-   - Retirement accounts (401(k)-like): workers put a share of each paycheck in (none for ~30% of people, 2-10% for the
-     rest, more the better paid; not while in debt or short of a month's costs), locked until they retire, then
+   - Retirement accounts (401(k)-like): each worker chooses what of each paycheck to put in (raChoice: mean-variance on
+     the pool, from money beyond what they keep at hand; nothing while in debt), locked until they retire, then
      drawn down monthly (balance ÷ months left to age 90, at least 3 years). Passed to heirs at death (into their own
      accounts); not touched by bankruptcy or estate debts. */
 const PEN_ACC = 0.015, PEN_LIFE = 82, PEN_SAFE_LIFE = 95, PEN_IMPAT = 0.01, PEN_ON = 1.05, PEN_OFF = 0.9, PEN_AMORT = 10, PEN_MAXC = 0.25, PEN_HOLIDAY = 1.25,
-  TRUST_CASH = 0.002, TRUST_BUY = 0.5, TRUST_MAXP = 2, TRUST_OVER = 0.05, RA_NONE = 0.3, RA_LO = 0.02, RA_HI = 0.10, RA_MAX = 0.15, RA_END = 90;
+  TRUST_CASH = 0.002, TRUST_BUY = 0.5, TRUST_MAXP = 2, TRUST_OVER = 0.05, RA_END = 90;
 const ann = (n, r) => n <= 0 ? 0 : (1 - Math.pow(1 + r, -n)) / r;                       // value of 1 a year for n years
 // Value today, per $1 of yearly pay, of one year's pension accrual for someone this age: an annuity from PEN_AGE to `life`, discounted at r.
 const penRate = (age, r, life) => PEN_ACC * ann(life - Math.max(PEN_AGE, age), r) * Math.pow(1 + r, -Math.max(0, PEN_AGE - age));
@@ -5954,12 +6037,27 @@ function sellUnits(units) {
   const amt = Math.max(0, Math.min(t.cash, want)), used = Math.min(units, amt / nav);
   t.cash -= amt; S.ru = Math.max(0, S.ru - used); return [amt, used];
 }
-// Each person's own contribution habit, fixed by seed and id (no random draws): 0 for RA_NONE of people, else RA_LO-RA_HI.
-function raBase(c) {
-  let x = (S.seed * 2654435761) ^ (c.id * 40503) ^ 0x7e7;
-  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
-  const u = (x >>> 0) / 4294967296;
-  return u < RA_NONE ? 0 : RA_LO + (RA_HI - RA_LO) * (u - RA_NONE) / (1 - RA_NONE);
+// A retirement account holds units of the pool (its shares across the whole market and its cash), locked until they retire.
+// What a person expects of it, a year (cached for the day): its holdings' dividends plus the gap to what the shares are
+// worth (stockFund), as a share buyer counts them (wantStock), over the pool's value; its risk: the pool's share of its
+// value in shares, squared, times the market index's price swings (S.idxV) over a year.
+function raView() {
+  if (S.raV && S.raV.day === S.day) return S.raV;
+  const t = trustC(), fund = stockFund(); let ret = 0, sv = 0;
+  for (const h of t.hold) { const f = S.firms[h.f]; if (f.closed) continue; sv += h.shares * f.sp; ret += h.shares * (divYear(f) + (fund[f.id] ?? f.sp) - f.sp); }
+  const tot = t.cash + t.dep + sv, w = tot > 0 ? sv / tot : 0, savA = (S.savAvg != null ? S.savAvg : params.saveRate) / 100;
+  return (S.raV = { day: S.day, er: tot > 0 ? (ret + t.dep * savA) / tot : 0, v: w * w * 365 * (S.idxV ?? RV0) });
+}
+// What of a paycheck of amt a worker puts in their retirement account: their own choice, like any saver's. The account is
+// the pool, locked until they retire, so only money beyond what they keep at hand can go in (investable: their rainy-day
+// fund or two months of costs, and a down payment if they don't own; nothing while in debt), and no more than the paycheck.
+// Of that money plus the account, they want in it (expected return over their bank's savings rate) ÷ (their risk aversion
+// × its risk), between none and all (mean-variance, as for shares).
+function raChoice(c, amt, essDay) {
+  const room = investable(c, essDay); if (!(room > 0) || !(amt > 0)) return 0;
+  const V = raView(), er = V.er - (S.firms[c.bk]?.sav || 0) / 100; if (!(er > 0)) return 0;
+  const k = Math.min(1, er / (riskAversion(c) * Math.max(1e-6, V.v))), have = raValue(c);
+  return Math.max(0, Math.min(Math.floor(k * (room + have) - have), Math.floor(room), amt, Math.max(0, c.cash)));
 }
 // Pension liabilities per business: what its fund owes (every living member's benefit as an annuity from 65 to PEN_LIFE, discounted at reqYield).
 function penLiab() {
