@@ -99,9 +99,12 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   Risk aversion = its members' own (`trustRA`: each member's, weighed by their account plus what their pensions are
   worth). **Cash it keeps** (`trustCashWant`): months' payouts less contributions (`S.trRec`, the last `TRUST_REC` 12
   months) beyond its savings must be sold into the waiting bids at a discount d (to its values, best bids first, for the
-  largest month); it keeps the j-th largest month, j = months × (er − savings) ÷ (12 × d). **Trading**: takes offers
-  under its reservation price and sells into bids above it, each up to what it wants at that price; what it still wants
-  at the last price waits there; buys from savings beyond the cash it keeps, best expected return first. A month's
+  largest month); it keeps the j-th largest month, j = months × (er − savings) ÷ (12 × d). It can hold no more of a business
+  than all of it: what its plan would put in one beyond that goes to the others (the plan's size rises until all but
+  the cash it keeps is placed, or until the book's return no longer pays for its risk). **Trading**: first, in every
+  business (best expected return first), takes offers under its reservation price and sells into bids above it, each up
+  to what it wants at that price; then what it still wants at the last price waits there (a waiting order never holds
+  back money from an offer it can take now); buys come from savings beyond the cash it keeps. A month's
   payouts its savings can't cover are sold into every waiting bid, best first (`trustRaise`): pensions are owed.
 
 ## Jobs and pay
@@ -414,8 +417,10 @@ money with a market maker", "market makers can compete for clients by charging l
 - **Closing a fund** (`closeFund`): clients, holdings, loans and business property move to the largest other fund at both
   funds' unit values (nobody gains or loses); with no other fund, loans become the market maker's own and everything is
   shared out in kind by claim; a broke fund pays the banks its cash and the rest is its market maker's debt.
-- **Banks raising equity** sell new shares to the funds and the retirement pool (what each plan wants at that price,
-  from spare cash beyond what it keeps; `bankRaise`); a forced sale's last resort is the fund with the most cash that values the share at
+- **Banks raising equity** sell new shares at book to the funds and the retirement pool (what each plan wants at that
+  price, from spare cash beyond what it keeps; `bankRaise`). Buyers judge the new shares on what the money will earn:
+  the bank's posted lending rate less the town's loan losses (its own published `earn`), paid out or kept as equity, in
+  place of its posted dividends (a bank keeping everything it earns pays none); a forced sale's last resort is the fund with the most cash that values the share at
   the price.
 - **Estates and bankruptcy**: stakes pay estate debts and bankruptcy as far as the funds can pay today; the rest of the
   units pass to the heirs in equal parts.

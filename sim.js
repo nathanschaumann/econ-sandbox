@@ -2305,13 +2305,18 @@ function bankRaise(b, books, essDay) {
   let need = target - b.eq, raised = 0;
   // Buyers: the funds and the retirement pool, each for what its plan wants of the bank at that price beyond what it
   // holds, from its spare cash (beyond what it keeps).
-  const fund = stockFund(), fs = openFirms().filter(f => fund[f.id] > 1), fsB = fs.includes(b) ? fs : fs.concat([b]), buyers = [];
+  // They judge the new shares on what the money will earn: bought at book, a share earns what the bank's equity earns
+  // lent at its posted rate less the town's loan losses (e.earn, the bank's own published figures), whether the bank
+  // pays it out or keeps it as equity; its posted dividends say nothing of that while it keeps what it earns.
+  const fund = Object.assign({}, stockFund(), { [b.id]: p }), fs = openFirms().filter(f => fund[f.id] > 1), fsB = fs.includes(b) ? fs : fs.concat([b]), buyers = [];
+  DIV_SEEN = new Map([[b.id, Math.max(0, e.earn) * p]]);
   for (const F of fundRows()) {
     const P = fundPlan(F, fund, fundRf(F), f => f === b ? p : f.sp, fsB), hd = holdOf(F, b);
     buyers.push([F, Math.min(F.cash - outAsked(F) - nextLoanPay(F) - P.C, fundWant(F, b, fund, P.k, fundEq(F), p) - (hd ? hd.shares * p : 0))]);
   }
   const t = trustC();
   if (t) { const P = trustPlan(fund, fsB, f => f === b ? p : f.sp), hd = holdOf(t, b); buyers.push([t, Math.min(t.dep + t.cash - P.C, trustWant(b, fund, P, p) - (hd ? hd.shares * p : 0))]); }
+  DIV_SEEN = null;
   for (const c of buyers.filter(x => x[1] > 0).sort((x, y) => y[1] - x[1] || x[0].id - y[0].id)) {
     if (need <= 0) break;
     const c0 = c[0], n = Math.floor(Math.min(need, c[1], c0.fund ? c0.cash : c0.dep) / p); if (n <= 0) continue;
@@ -4536,11 +4541,13 @@ function reqYield() {
   let a = 0, n = 0; for (const c of S.live) if (!isMinor(c)) { a += reqYieldOf(c); n++; }
   return (S.ryAvg = { day: S.day, v: n > 0 ? a / n : base() }).v;
 }
+let DIV_SEEN = null;   // (bankRaise: what buyers expect a bank's new shares to earn, in place of its dividends)
 // Dividends per share a year, in cents, as anyone can see them. A business with a year behind it: what it paid over the
 // last year (its posted dividends). One under a year old: what it is expected to earn its owners a year as an outsider
 // judges it (pubEarnY: its posted record weighed with what similar businesses pay out), not its first payouts scaled to
 // a year (they are lumpy) and not its founder's own forecast (which only the founder knows; see ownValue).
 function divYear(f) {
+  if (DIV_SEEN && DIV_SEEN.has(f.id)) return DIV_SEEN.get(f.id);
   if (S.day - f.founded < 365) return Math.max(0, pubEarnY(f)) / f.shares;
   let s = 0; for (const d of f.divLog) if (d.day > S.day - 365) s += d.ps;
   return s;
@@ -6093,17 +6100,18 @@ function penClose(f) {
      money (er = a year's dividends plus closing the gap to its value, over the price; variance = the swing of the
      business's posted earnings, trustVar, never share-price swings), sized so the whole book's expected return over the
      savings rate is worth its risk, its holdings' swings counted as moving together (it can't see how they co-move). The risk aversion is its members'
-     own (trustRA: each member's, weighed by what the pool holds for them). What it doesn't put in shares stays in savings
-     at its bank (its cash sits there, so the bank can lend it).
+     own (trustRA: each member's, weighed by what the pool holds for them). It can hold no more of a business than all
+     of it, so what the plan would put in one beyond that goes to the others. What it doesn't put in shares stays in
+     savings at its bank (its cash sits there, so the bank can lend it).
    - The cash it keeps for payouts (trustCashWant): pensions and account drawdowns fall due monthly, less what comes in
      (contributions); a month's net payouts beyond its savings must be raised by selling into the waiting bids, each dollar
      losing d (the discount below its values it would take selling into today's bids, best first, for the largest month
      on record). One more dollar kept in savings gives up the shares' expected return over savings (e − rf) a year and saves
      d in each month that would have paid out more: it keeps the j-th largest month on record (TRUST_REC months),
      j = months × (e − rf) ÷ (12 × d).
-   - Trading (trustTrade, daily): it takes waiting offers under its reservation price (where it wants exactly what it
-     holds, as the funds' fundResPx) and sells into waiting bids above it, each up to what it wants at that price; what it
-     still wants at the last price it leaves as an order there. Buys come from savings beyond the cash it keeps, best
+   - Trading (trustTrade, daily): in every business it first takes waiting offers under its reservation price (where it
+     wants exactly what it holds, as the funds' fundResPx) and sells into waiting bids above it, each up to what it wants
+     at that price; then what it still wants at the last price it leaves as an order there. Buys come from savings beyond the cash it keeps, best
      expected return first. A month's payouts its savings can't cover are raised by selling into every waiting bid, best
      first (trustRaise): pensions are owed. */
 function trustRA() {
@@ -6130,20 +6138,26 @@ const trustRf = () => (S.firms[trustC().bk]?.sav || 0) / 100;
 const trustEq = fund => { const t = trustC(); let x = t.cash + t.dep; for (const h of t.hold) { const f = S.firms[h.f]; if (!f.closed) x += h.shares * (fund[f.id] > 1 ? fund[f.id] : f.sp); } return x; };
 // Its plan at given prices (pxOf): { k, w: Map(f.id -> share before k), C: the cash it keeps, E: its money }.
 function trustPlan(fund, fs, pxOf = f => f.sp) {
-  const ra = trustRA(), rf = trustRf(), w = new Map(), E = Math.max(0, trustEq(fund)); let S0 = 0, eX = 0, vX = 0;
+  const ra = trustRA(), rf = trustRf(), w = new Map(), cap = new Map(), E = Math.max(0, trustEq(fund)); let S0 = 0, eX = 0, vX = 0;
   for (const f of fs) {
     const px = pxOf(f), ret = (divYear(f) + fund[f.id] - px) / Math.max(1, px), vr = trustVar(f);
     const x = Math.max(0, (ret - rf) / (ra * Math.max(1e-6, vr)));
-    if (x > 0) { w.set(f.id, x); S0 += x; eX += x * ret; vX += x * Math.sqrt(vr); }
+    if (x > 0) { w.set(f.id, x); cap.set(f.id, f.shares * Math.max(1, px)); S0 += x; eX += x * ret; vX += x * Math.sqrt(vr); }
   }
   if (!(S0 > 0) || !(E > 0)) return { k: 0, w, C: 0, E };
-  const e = eX / S0, v = (vX / S0) ** 2, C = Math.min(E, trustCashWant(e - rf, fund));
-  return { k: Math.min(Math.max(0, (e - rf) / (ra * Math.max(1e-6, v))), 1 - C / E) / S0, w, C, E };
+  const e = eX / S0, v = (vX / S0) ** 2, C = Math.min(E, trustCashWant(e - rf, fund)), kR = Math.max(0, (e - rf) / (ra * Math.max(1e-6, v))) / S0;
+  // It can hold no more of a business than all of it: what it would put in one beyond that goes to the others, until
+  // all but the cash it keeps is placed or the book's return no longer pays for its risk (kR).
+  const placed = k => { let a = 0; for (const [id, x] of w) a += Math.min(k * x * E, cap.get(id), E); return a; };
+  let k = kR;
+  if (placed(kR) > E - C) { let lo = 0, hi = kR; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (placed(m) > E - C) hi = m; else lo = m; } k = lo; }
+  return { k, w, C, E };
 }
-// What it wants to hold of f (cents) at price px; and its reservation price holding `held` shares (fundResPx's closed form).
+// What it wants to hold of f (cents) at price px (at most all of it); and its reservation price holding `held` shares
+// (fundResPx's closed form).
 function trustWant(f, fund, P, px) {
   const er = (divYear(f) + fund[f.id] - px) / Math.max(1, px) - trustRf();
-  return Math.min(1, P.k * Math.max(0, er / (trustRA() * Math.max(1e-6, trustVar(f))))) * P.E;
+  return Math.min(1, P.k * Math.max(0, er / (trustRA() * Math.max(1e-6, trustVar(f)))), f.shares * px / Math.max(1, P.E)) * P.E;
 }
 function trustResPx(f, fund, P, held) {
   const rf = trustRf(), dv = divYear(f) + fund[f.id], a = held * trustRA() * Math.max(1e-6, trustVar(f)), b = P.k * P.E * (1 + rf), c = P.k * P.E * dv;
@@ -6180,6 +6194,8 @@ function trustTrade(open, fund) {
   const P = trustPlan(fund, fs), rf = trustRf();
   let budget = t.cash + Math.min(t.dep, S.firms[t.bk].res) - P.C;
   const order = fs.map(f => ({ f, er: (divYear(f) + fund[f.id] - f.sp) / Math.max(1, f.sp) - rf })).sort((x, y) => y.er - x.er || x.f.id - y.f.id);
+  // First what is on offer today, in every business (best expected return first), then what it still wants waits: a
+  // waiting order at the last price only fills if someone comes to it, so it never holds back money from offers it can take now.
   for (const { f } of order) {
     const B = obook(f.id), held = () => holdOf(t, f)?.shares || 0;
     // Sell into bids above its reservation price, each up to what it would shed at that price.
@@ -6187,7 +6203,7 @@ function trustTrade(open, fund) {
     for (const r of B.b.slice()) {
       if (r.ci === S.trust || held() <= 0 || r.lim <= trustResPx(f, fund, P, held())) break;
       const q = Math.min(r.qty, held() - Math.ceil(trustWant(f, fund, P, r.lim) / r.lim)); if (q <= 0) break;
-      placeOrder(f, "a", { ci: S.trust, k: "trust", lim: r.lim, qty: q }, true);
+      budget += placeOrder(f, "a", { ci: S.trust, k: "trust", lim: r.lim, qty: q }, true) * r.lim;
     }
     // Take offers under it, each up to what it wants at that price, from what it can spend.
     B.a.sort((x, y) => x.lim - y.lim || x.t - y.t);
@@ -6196,10 +6212,12 @@ function trustTrade(open, fund) {
       const q = Math.min(r.qty, Math.floor(trustWant(f, fund, P, r.lim) / r.lim) - held(), Math.floor(budget / r.lim)); if (q <= 0) break;
       budget -= placeOrder(f, "b", { ci: S.trust, lim: r.lim, qty: q }, true) * r.lim;
     }
-    // What it still wants at the last price waits there.
-    const px = Math.max(1, f.sp), rp = trustResPx(f, fund, P, held());
-    if (px < rp) { const q = Math.min(Math.floor(trustWant(f, fund, P, px) / px) - held(), Math.floor(budget / px)); if (q > 0) { placeOrder(f, "b", { ci: S.trust, lim: px, qty: q }); budget -= q * px; } }
-    else if (px > rp && held() > 0 && !f.ipo) { const q = held() - Math.ceil(trustWant(f, fund, P, px) / px); if (q > 0) placeOrder(f, "a", { ci: S.trust, k: "trust", lim: px, qty: Math.min(q, held()) }); }
+  }
+  // What it still wants at the last price waits there.
+  for (const { f } of order) {
+    const held = holdOf(t, f)?.shares || 0, px = Math.max(1, f.sp), rp = trustResPx(f, fund, P, held);
+    if (px < rp) { const q = Math.min(Math.floor(trustWant(f, fund, P, px) / px) - held, Math.floor(budget / px)); if (q > 0) { placeOrder(f, "b", { ci: S.trust, lim: px, qty: q }); budget -= q * px; } }
+    else if (px > rp && held > 0 && !f.ipo) { const q = held - Math.ceil(trustWant(f, fund, P, px) / px); if (q > 0) placeOrder(f, "a", { ci: S.trust, k: "trust", lim: px, qty: Math.min(q, held) }); }
   }
 }
 function makeTrust() {
