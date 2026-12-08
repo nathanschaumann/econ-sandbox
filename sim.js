@@ -2226,7 +2226,7 @@ function bankRaise(b, books, essDay) {
   const fund = stockFund(), fs = openFirms().filter(f => fund[f.id] > 1), buyers = [];
   for (const F of fundRows()) {
     const P = fundPlan(F, fund, fundRf(F), f => f === b ? p : f.sp, fs.includes(b) ? fs : fs.concat([b])), hd = holdOf(F, b);
-    buyers.push([F, Math.min(F.cash - outAsked(F) - nextLoanPay(F), fundWant(F, b, fund, P.k, fundEq(F), p) - (hd ? hd.shares * p : 0))]);
+    buyers.push([F, Math.min(F.cash - outAsked(F) - nextLoanPay(F) - P.C, fundWant(F, b, fund, P.k, fundEq(F), p) - (hd ? hd.shares * p : 0))]);
   }
   if (t && tSpare > 0) buyers.push([t, tSpare / 2]);
   for (const c of buyers.filter(x => x[1] > 0).sort((x, y) => y[1] - x[1] || x[0].id - y[0].id)) {
@@ -2533,6 +2533,7 @@ function bizLoanDay() {
     const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
     if (l.mm && S.cit[l.ci].fund && S.cit[l.ci].cash < pay) fundRaise(S.cit[l.ci], pay, fundToday(), true);   // a fund short of a payment sells shares to make it
     if (payOut(S.cit[l.ci], pay)) {
+      if (l.mm) S.cit[l.ci].payDay = (S.cit[l.ci].payDay || 0) + pay;
       if (l.mm) S.fi -= Math.min(pay, int); else addOut(Math.min(pay, int));   // interest only (principal is saving); a fund's interest comes out of its clients' income
       const bank = S.firms[l.bk];
       bank.cash += Math.min(pay, int); bank.res += pay - Math.min(pay, int); l.bal -= pay - Math.min(pay, int); l.missed = 0;
@@ -4614,12 +4615,16 @@ function forceSell(c, f) {
      book is then scaled down if the common swing of all businesses' earnings values (S.vfv, on every dollar held) make the
      total riskier than that (fundPlan). Its reservation price for a business is where it wants exactly what it holds; it
      bids under it and offers over it by its spread (learned for profit as before), sized toward the target at those
-     prices: bids within its spare cash (beyond money asked back and the next loan payment), best expected return first.
-   - Borrowing (on its market maker's look days): when the target at a loan's rate is more than the fund's money, it asks
+     prices: bids within its spare cash (beyond money asked back, the next loan payment and the cash it keeps), best
+     expected return first. Its own money, less the cash it keeps, is all for shares (its clients put it in to hold them).
+   - The cash it keeps (fundCashWant): up to where one more dollar saves as much in expected forced-sale losses (a day's
+     payouts beyond its cash sold into the waiting bids below its own values) as it would earn a year in shares.
+   - Borrowing (on its market maker's look days): when what the plan's return and risk alone want at a loan's rate is
+     more than its shares and the cash beyond what it keeps, it asks
      the banks for a quarter, half or all of the gap, priced like any loan (fundQ, offerFrom): default is the fund's
      equity running out within a year (ruinP) on its record's drift and swings (before a month of record, its holdings'
-     risk), the loss what the shares fetch sold in a hurry. Taken only if the target at the offered rate still wants it;
-     repaid from cash once the target at the loan's rate no longer needs the money. A default (three missed payments, or
+     risk), the loss what the shares fetch sold in a hurry. Taken only if the plan at the offered rate still wants it;
+     repaid from cash beyond what it keeps once the plan at the loan's rate no longer wants the money. A default (three missed payments, or
      the fund closing broke) becomes its market maker's own debt (bizDefault).
    - Clients (any adult, for funds other than their own) look at the funds at their own investing pace (lookChance): each
      fund's expected return over their savings rate, net of its posted fee, and its variance, from its public record (daily
@@ -4721,7 +4726,7 @@ function fundOut(p, s, amt) {
   const nav = navOf(F); if (!(nav > 0)) return 0;
   const all = Math.floor(s.u * nav), x = Math.max(0, Math.floor(Math.min(amt, all, F.cash)));
   if (x <= 0) return 0;
-  F.cash -= x; p.cash += x; S.mmTakeOut = (S.mmTakeOut || 0) + x;
+  F.cash -= x; p.cash += x; F.payDay = (F.payDay || 0) + x; S.mmTakeOut = (S.mmTakeOut || 0) + x;
   const du = x >= all ? s.u : Math.min(s.u, x / nav); s.u -= du; F.U -= du;
   if (s.u <= 1e-9) { F.U -= s.u; dropStake(p, s); }
   if (F.U < 1e-9) F.U = 0;
@@ -4754,10 +4759,12 @@ const assetVar = f => f.fv ?? RV0;
 // A fund's plan at given prices (pxOf(f): the price to judge each business at). Each business that beats its savings rate
 // gets er ÷ (risk aversion × variance) of the fund's money, at most all of it (its market maker's own values and risk aversion; er = a year's
 // dividends plus closing the gap to its value, over the price, less the savings rate), as people weighed their own
-// shares. The whole plan is then sized: at least all the fund's money (its clients put it in to hold shares and sized
-// their stakes by their own risk aversion), more when the plan's expected return over r (the cost of the extra money: a
-// loan's rate) is worth its risk (its own spread plus the common swing of all businesses' earnings values, S.vfv) to its market
-// maker. Returns { k: what each business's share is multiplied by, w: Map(f.id -> share before k) }.
+// shares. The whole plan is then sized: at least the fund's money less the cash it keeps (fundCashWant; its clients put
+// the rest in to hold shares and sized their stakes by their own risk aversion), more when the plan's expected return
+// over r (the cost of the extra money: a loan's rate) is worth its risk (its own spread plus the common swing of all
+// businesses' earnings values, S.vfv) to its market maker. Returns { k: what each business's share is multiplied by,
+// w: Map(f.id -> share before k), kAt(r): k at the extra money's rate r, kRaw(r): k from return and risk alone (what
+// borrowed money buys), C: the cash it keeps (cents) }.
 function fundPlan(F, fund, r, pxOf, fs) {
   const m = mgrOf(F), ra = riskAversion(m), rf = fundRf(F), w = new Map(); let S0 = 0, eX = 0, vX = 0;
   for (const f of fs) {
@@ -4765,9 +4772,33 @@ function fundPlan(F, fund, r, pxOf, fs) {
     const x = Math.max(0, (ret - rf) / (ra * Math.max(1e-6, vr)));
     if (x > 0) { w.set(f.id, x); S0 += x; eX += x * ret; vX += x * x * vr; }
   }
-  if (!(S0 > 0)) return { k: 0, w, kAt: () => 0 };
-  const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), kAt = r => Math.max(1, (e - r) / (ra * Math.max(1e-6, v))) / S0;
-  return { k: kAt(r), w, kAt };
+  if (!(S0 > 0)) return { k: 0, w, kAt: () => 0, kRaw: () => 0, C: 0 };
+  const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), E = Math.max(0, fundEq(F, fund)), C = Math.min(E, fundCashWant(F, e, fund));
+  const own = E > 0 ? 1 - C / E : 0, kRaw = r => Math.max(0, (e - r) / (ra * Math.max(1e-6, v))) / S0, kAt = r => Math.max(own / S0, kRaw(r));
+  return { k: kAt(r), w, kAt, kRaw, C };
+}
+// The cash F keeps (cents): up to where one more dollar of cash saves as much in expected forced-sale losses as it would
+// earn a year in shares (e: the plan's expected return; cash earns nothing). A day's payouts (clients' money paid back
+// and loan payments, its own record of the last MM_REC days, F.payRec) beyond its cash must be raised by selling into
+// the waiting bids; each dollar raised that way loses d, the discount below its market maker's own values it would take
+// selling its holdings into today's bids, best first, for the largest day on record (what the bids can't raise waits
+// for cash to come in, as clients' asks do: no sale, no loss). So one more dollar of cash saves d × (the share of days
+// paying out more than the cash) a day: it keeps the j-th largest day on record, j = days on record × e ÷ (365 × d).
+function fundCashWant(F, e, fund) {
+  const rec = F.payRec || []; if (!rec.length || !(e > 0)) return 0;
+  if (F.cwDay !== S.day) {   // (the record sorted and the discount, worked out once a day)
+    const srt = rec.slice().sort((a, b) => b - a), Q = srt[0], m = mgrOf(F), got = [];
+    for (const h of F.hold) {
+      const f = S.firms[h.f]; if (f.closed) continue;
+      const v = fund[f.id] > 1 ? valueOf(m, f, fund) : f.sp;
+      let n = h.shares; for (const b of obook(f.id).b) if (b.ci !== F.id - 1 && n > 0) { const q = Math.min(n, b.qty); got.push([b.lim, Math.max(0, v - b.lim) * q, b.lim * q]); n -= q; }
+    }
+    let cash = 0, loss = 0;   // best bids first (as fundRaise sells)
+    for (const [, l, x] of got.sort((a, b) => b[0] - a[0])) { if (cash >= Q) break; const t = Math.min(1, (Q - cash) / x); cash += x * t; loss += l * t; }
+    F.cwDay = S.day; F.cwSrt = srt; F.cwD = cash > 0 ? loss / cash : 0;
+  }
+  const d = F.cwD, j = d > 0 ? Math.floor(F.cwSrt.length * e / (365 * d)) : Infinity;
+  return j < F.cwSrt.length ? F.cwSrt[j] : 0;
 }
 // What F wants to hold of f (cents) at price px, the plan's size k as it stands; E: the fund's money.
 function fundWant(F, f, fund, k, E, px) {
@@ -4793,10 +4824,12 @@ function fundEq(F, fund = fundToday()) {
   return x;
 }
 const nextLoanPay = F => fundLoans(F).reduce((a, l) => a + (l.due - S.day <= 1 ? l.pay : 0), 0);
-// The total it wants in shares at today's prices (cents), as a function of the extra money's rate r.
+// What it would hold in shares at today's prices with borrowed money at rate r (cents), and the cash it keeps (C): only
+// as much as the plan's expected return over r is worth its risk (kRaw). The plan's floor (the fund's own money less its
+// cash, counted at its market maker's values) is no reason to borrow: it doesn't fall as the loan's rate rises.
 function fundTarget(F, fund, fs) {
   const P = fundPlan(F, fund, fundRf(F), f => f.sp, fs), E = Math.max(0, fundEq(F, fund));
-  return r => { const k = P.kAt(r); let T = 0; for (const x of P.w.values()) T += Math.min(1, k * x) * E; return T; };
+  return { C: P.C, T: r => { const k = P.kRaw(r); let T = 0; for (const x of P.w.values()) T += Math.min(1, k * x) * E; return T; } };
 }
 // What a client expects of fund F (a year): { E: return over their savings rate after its fee, V: variance }. The return
 // is forward-looking, from what it holds at the client's own values (as people judged their own shares; no momentum: a
@@ -4827,17 +4860,18 @@ function fundQ(F, amt, n) {
   return { kind: "mm", who: "c" + (F.id - 1), amt, n, flat: true, Y: 0, O: 0, buf: 0, hist: histOf(mgrOf(F)), base: 0, ruin, biz: true, lgd: (1 - FORCED_DISC) * bizLGD() };
 }
 function fundBorrow(F, fund, fs) {
-  const M = F.cash + stocksOf(F) - outAsked(F), ls = fundLoans(F).sort((a, b) => b.rate - a.rate || a.id - b.id);
-  // Repay the dearest loan once the plan at its rate no longer needs the money.
+  const ls = fundLoans(F).sort((a, b) => b.rate - a.rate || a.id - b.id), { T, C } = fundTarget(F, fund, fs);
+  const M = F.cash + stocksOf(F) - outAsked(F) - C;   // (its money for shares: the cash it keeps isn't)
+  // Repay the dearest loan once the plan at its rate no longer needs the money, from cash beyond what it keeps.
   if (ls.length) {
-    const l = ls[0], spare = M - fundTarget(F, fund, fs)(l.rate / 100);
+    const l = ls[0], spare = M - T(l.rate / 100);
     if (spare > 0) {
-      const x = Math.floor(Math.min(l.bal, spare, F.cash - outAsked(F) - nextLoanPay(F)));   // whole cents (what it owes clients leaving can be fractional)
+      const x = Math.floor(Math.min(l.bal, spare, F.cash - outAsked(F) - nextLoanPay(F) - C));   // whole cents (what it owes clients leaving can be fractional)
       if (x > 0) { F.cash -= x; S.firms[l.bk].res += x; l.bal -= x; if (l.bal <= 0) endBizLoan(l); }
       return;
     }
   }
-  const T = fundTarget(F, fund, fs), r0 = (S.rate || 5) / 100, gap = T(r0) - M;
+  const r0 = (S.rate || 5) / 100, gap = T(r0) - M;
   if (!(gap >= MIN_ORDER)) return;
   const rho = Math.max(fundRf(F), r0);
   for (const amt of [gap, gap / 2, gap / 4].map(Math.round)) {
@@ -4905,6 +4939,7 @@ function closeFund(F) {
 function fundDay(F, avgPay) {
   const m = mgrOf(F), A = fundAssets(F);
   if (fundLoans(F).length && fundEq(F) + outAsked(F) <= 0) { closeFund(F); return false; }   // owes more than it has, at its market maker's own values
+  (F.payRec || (F.payRec = [])).push(F.payDay || 0); F.payDay = 0; if (F.payRec.length > MM_REC) F.payRec.shift();   // (a day's payouts, for the cash it keeps)
   const navG = F.U > 1e-9 ? A / F.U : F.nav, r = F.nav > 0 && navG > 0 ? navG / F.nav - 1 : 0;
   const n = F.rn = (F.rn || 0) + 1, a = Math.max(1 / MM_REC, 1 / n), m0 = F.rR || 0;
   F.rR = m0 + a * (r - m0); F.rV = (1 - a) * (F.rV || 0) + a * (r - m0) ** 2;
@@ -4990,7 +5025,7 @@ function mmDay(open, fund, essDay) {
       if (aq > 0 && !f.ipo) placeOrder(f, "a", { ci: i, k: "fund", lim: ask, qty: aq });
       if (bq > 0) bids.push({ f, bid, bq, er: (divYear(f) + valueOf(m, f, fund) - bid) / bid });
     }
-    let budget = F.cash - outAsked(F) - nextLoanPay(F);
+    let budget = F.cash - outAsked(F) - nextLoanPay(F) - P.C;   // (the cash it keeps isn't for shares)
     for (const b of bids.sort((x, y) => y.er - x.er || x.f.id - y.f.id)) {
       const q = Math.min(b.bq, Math.floor(budget / b.bid)); if (q <= 0) continue;
       placeOrder(b.f, "b", { ci: i, lim: b.bid, qty: q }); budget -= q * b.bid;

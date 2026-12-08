@@ -295,19 +295,30 @@ money with a market maker", "market makers can compete for clients by charging l
   variance) of the fund's money, at most all of it (the market maker's own value and risk aversion; er = a year's
   dividends plus closing the gap to its value, over the price; variance = earnings risk `f.fv`, plus the common swing of all businesses' earnings values `S.vfv` on the whole book;
   never share-price swings: Nathan, 2026-12-07, "the funds shouldn't be influenced by price volatility").
-  The plan is sized to at least all the fund's money (clients put it in to hold shares and sized their stakes by their
-  own risk aversion), more when its expected return over a loan's rate is worth its risk (its own spread plus the
-  index's swings on every dollar). The fund's money is counted at the market maker's own values (`fundEq`), so its own
-  sales don't mark it down and push its asks lower. **Quotes**: the reservation price (where it wants exactly what it
-  holds; `fundResPx`, closed form) ± its learned spread, sized toward the target at those prices; bids within spare cash
-  (beyond money asked back and the next loan payment), best expected return first.
-- **Borrowing** (`fundBorrow`, on the market maker's look days): when the plan at a loan's rate wants more than the
-  fund's money, it asks the banks for all, half or a quarter of the gap, priced like any loan (`fundQ`, `offerFrom`):
+  The plan is sized to at least the fund's money less the cash it keeps (clients put the rest in to hold shares and
+  sized their stakes by their own risk aversion), more when its expected return over a loan's rate is worth its risk
+  (its own spread plus the index's swings on every dollar). The fund's money is counted at the market maker's own values
+  (`fundEq`), so its own sales don't mark it down and push its asks lower. **Quotes**: the reservation price (where it
+  wants exactly what it holds; `fundResPx`, closed form) ± its learned spread, sized toward the target at those prices;
+  bids within spare cash (beyond money asked back, the next loan payment and the cash it keeps), best expected return
+  first.
+- **Cash it keeps** (`fundCashWant`; Nathan, 2026-12-07: funds keep cash for their own reasons, no fixed percentage):
+  up to where one more dollar of cash saves as much in expected forced-sale losses as it would earn a year in shares
+  (the plan's expected return; cash earns nothing). A day's payouts (clients paid back plus loan payments, from its own
+  record of the last `MM_REC` days, `F.payRec`) beyond its cash are raised by selling into waiting bids, each dollar
+  losing d: the discount below the market maker's own values it would take selling its holdings into today's bids,
+  best first, for the largest day on record (what the bids can't raise waits for cash to come in: no sale, no loss). So it keeps the j-th largest
+  day on record, j = days × expected return ÷ (365 × d): little when clients rarely cash out or bids sit near value,
+  more when big withdrawals meet thin bids.
+- **Borrowing** (`fundBorrow`, on the market maker's look days; Nathan, 2026-12-07: a fund borrows only when the
+  expected return beats the loan's interest): when what the plan's return and risk alone want at a loan's rate
+  (`kRaw`; never the floor of its own money, which doesn't fall as the rate rises) is more than its shares and cash
+  beyond what it keeps, it asks the banks for all, half or a quarter of the gap, priced like any loan (`fundQ`, `offerFrom`):
   default = the fund's equity running out within a year (`ruinP`) on its record's drift and swings (before a month of
   record, its holdings' price swings and the index's) after paying this loan's interest at the rate offered (`riskAt`,
   `q.ruin`: a dearer loan is likelier to go bad, as for any borrower), loss = what the shares fetch in a hurry. The term
-  is the one whose payments are worth least at the offered rate (the odds don't depend on it). Repaid from cash once the
-  plan at the loan's rate no longer needs the money. A payment due that its cash doesn't cover is raised by selling shares
+  is the one whose payments are worth least at the offered rate (the odds don't depend on it). Repaid from cash beyond what
+  it keeps once the plan's return and risk at the loan's rate no longer want the money. A payment due that its cash doesn't cover is raised by selling shares
   into every waiting bid, best first (`fundRaise`, `any`): missing payments would make the whole loan its market maker's
   own debt. Three missed payments, or a fund owing more than it has at its market maker's own values, makes the rest its
   market maker's own debt (`bizDefault`), collected or written off as any.
@@ -452,9 +463,10 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   funds borrow heavily against those discounts; values switch between the carrying-on and closing figures, and a share
   that hasn't traded keeps a stale price in a fund's unit value. More businesses open than before the funds (~50 vs ~30
   by year 2, seed 1); not traced.
-- **Fund loans** run ~40% a year at default odds ~0.3-0.6: funds expect a share's gap to its value to close within a
-  year (`fundPlan`'s er), so they'll pay that much, and banks lend since the shares cover most of a default. Mortgage and
-  company rates run higher with only 2-4 banks (~16% and ~17% in a 4-town, 5-year run); not traced.
+- **Fund loans** run ~33% a year: funds expect a share's gap to its value to close within a year (`fundPlan`'s er), so
+  borrowing at that rate still pays them, and banks lend since the shares cover most of a default. Mortgages ~11%,
+  company loans ~19% in a 4-town, 5-year run. Funds' cash swings widely (from none to most of a fund's book): the
+  largest payout day on record sets it, and an early wave of withdrawals is kept in mind for `MM_REC` days.
 - **Fixed numbers left**: `reqYield`'s 7% floor (`INVEST_YIELD`), investors' 7% test for business buildings, `MOVE_CAP`
   still limiting new-share issue and forced-sale prices.
 - **Price level**: the first-year surge from the start's spare money; some towns drift down as money piles into vaults.
