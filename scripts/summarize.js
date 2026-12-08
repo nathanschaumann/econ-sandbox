@@ -7,11 +7,11 @@ const m=k=>R.reduce((s,r)=>s+r[k],0)/R.length;
 const HMline=()=>{ const H=R.filter(r=>r.HM).map(r=>r.HM); if(!H.length) return null; const sm=k=>H.reduce((a,h)=>a+h[k],0), arr=k=>H.reduce((a,h)=>a.map((x,i)=>x+h[k][i]),H[0][k].map(()=>0)), per=H.flatMap(h=>h.per).sort((a,b)=>a-b);
   return 'homes yr'+YRS+' '+(sm('homes20')/H.length).toFixed(1)+' (apartments '+(sm('apts20')/H.length).toFixed(1)+' in '+(sm('bldgs20')/H.length).toFixed(1)+' buildings) | builders put up: houses '+sm('newH')+', apartments '+sm('newA')+' in '+sm('newBldgs')+' buildings (per building: median '+(per.length?per[per.length>>1]:'-')+', max '+(per.length?per.at(-1):'-')+') | bedrooms 0-4 '+arr('bed').join('/')+' | quality B/S/G/L '+arr('q').join('/'); };
 if (process.argv[4]==='--short') {
-  const avgRate=k=>{const a=R.flatMap(r=>r.L[k]); return a.length?(a.reduce((s,x)=>s+x[0],0)/a.length).toFixed(2)+'% (n='+a.length+')':'-';};
+  const avgRate=k=>{const a=R.flatMap(r=>r.L[k]||[]); return a.length?(a.reduce((s,x)=>s+x[0],0)/a.length).toFixed(2)+'% (n='+a.length+')':'-';};
   console.log('seeds',R.length,'x',YRS,'yrs | collapses (>=180 days over 20% unemployed):',R.filter(r=>r.worst>=180).length,'| money adds up:',R.every(r=>r.bad===0)?'yes, every day':'NO ('+R.reduce((a,r)=>a+r.bad,0)+' bad days)');
   console.log('unemployment',f2(m('u'))+'% (worst day',f1(Math.max(...R.map(r=>r.maxU)))+'%) | CPI',f1(m('cpi')),'| homeless',f2(m('hl')),'| owners',f1(m('own'))+'%','(end',f1(m('own20'))+'%)');
-  console.log('loan rates: mortgages',avgRate('m'),'| founders',avgRate('b'),'| companies',avgRate('c'),'| startups/yr',f2(m('startYr')),'closures/yr',f2(m('closeYr')),'| bank failures/seed',f1(m('fails')));
-  console.log('homes built/yr',f2(m('builtYr')),'(rebuilds',f2(m('rebuiltYr'))+') | home sales/yr',f1(m('salesYr')),'| empty lots (avg)',f1(m('emptyLots')),'| real GDP/person yr'+YRS+' $',(R.reduce((a,r)=>a+(r.gdpPc||0),0)/R.length).toFixed(0));
+  console.log('loan rates: mortgages',avgRate('m'),'| founders',avgRate('b'),'| companies',avgRate('c'),'| funds',avgRate('f'),'| startups/yr',f2(m('startYr')),'closures/yr',f2(m('closeYr')),'| bank failures/seed',f1(m('fails')));
+  console.log('homes built/yr',f2(m('builtYr')),'(rebuilds',f2(m('rebuiltYr'))+') | home sales/yr',f1(m('salesYr')),'| empty lots (avg)',f1(m('emptyLots')),'| real GDP/person yr'+YRS+' $',(R.reduce((a,r)=>a+(r.gdpPc||0),0)/R.length).toFixed(0),'| share price/value yr'+YRS,R[0].PV!=null?f2(m('PV')):'-','| stock index',R[0].idx!=null?f1(m('idx')):'-');
   { const l=HMline(); if (l) console.log(l); }
   process.exit(0);
 }
@@ -25,12 +25,12 @@ const top=R.map(r=>r.mkMax).sort((a,b)=>b.v-a.v)[0]; console.log('highest markup
 if (R[0].one20!=null) console.log('yr-end: industries with one seller avg',(R.reduce((a,r)=>a+r.one20,0)/R.length).toFixed(2),'| highest markup at yr end',f2(Math.max(...R.map(r=>r.mk20||0))),'| median of seeds highest markup (run)',f2(R.map(r=>r.mkMax.v).sort((a,b)=>a-b)[R.length>>1]));
 const fl=k=>{let a=0,b=0; for(const r of R){a+=r.fl[k][0]; b+=r.fl[k][1];} return b?(100*a/b).toFixed(0)+'% of '+b+' bank-days':'-';};
 console.log('at floor: first',fl('first'),'| second',fl('second'),'| newer',fl('newer'),'| days with a borrower turned away at every bank',(m('ratDays')/YRS/3.65).toFixed(0)+'%');
-for (const k of ['m','b','c']) {
-  const all=R.flatMap(r=>r.L[k]); const ex=R.reduce((a,r)=>a+r.ex[k],0), def=R.reduce((a,r)=>a+r.def[k],0);
+for (const k of ['m','b','c','f']) {
+  const all=R.flatMap(r=>r.L[k]||[]); if (k==='f'&&!all.length) continue; const ex=R.reduce((a,r)=>a+(r.ex[k]||0),0), def=R.reduce((a,r)=>a+(r.def[k]||0),0);
   const avg=a=>a.length?(a.reduce((s,x)=>s+x[0],0)/a.length).toFixed(2)+'% (n='+a.length+')':'-';
-  const bands=k==='c'?'':[[0,.2],[.2,.35],[.35,.6],[.6,99]].map(([lo,hi])=>'pay/inc '+lo+'-'+(hi>9?'+':hi)+': '+avg(all.filter(x=>x[1]>=lo&&x[1]<hi))).join(' | ');
+  const bands=k==='c'||k==='f'?'':[[0,.2],[.2,.35],[.35,.6],[.6,99]].map(([lo,hi])=>'pay/inc '+lo+'-'+(hi>9?'+':hi)+': '+avg(all.filter(x=>x[1]>=lo&&x[1]<hi))).join(' | ');
   const pb=all.some(x=>x[2]!=null)?[[0,.02],[.02,.05],[.05,.15],[.15,.4],[.4,9]].map(([lo,hi])=>'PD '+lo+'-'+hi+': '+avg(all.filter(x=>x[2]!=null&&x[2]>=lo&&x[2]<hi))).join(' | '):'';
-  console.log({m:'MORTGAGES',b:'FOUNDER LOANS',c:'COMPANY LOANS'}[k],'made',all.length,'avg',avg(all),'defaults/loan-yr',(def/Math.max(1e-9,ex)).toFixed(3),'('+def+' in '+ex.toFixed(0)+' loan-yrs)');
+  console.log({m:'MORTGAGES',b:'FOUNDER LOANS',c:'COMPANY LOANS',f:'FUND LOANS (market makers)'}[k],'made',all.length,'avg',avg(all),'defaults/loan-yr',(def/Math.max(1e-9,ex)).toFixed(3),'('+def+' in '+ex.toFixed(0)+' loan-yrs)');
   if (bands) console.log('   by pay/income:',bands); if (pb) console.log('   by bank PD:',pb);
 }
 {const B=R.reduce((a,r)=>{for(const k in r.BR)a[k]=(a[k]||0)+r.BR[k];return a;},{}); console.log('banks: avg open',(B.banks/R.length/(365*YRS)).toFixed(2),'| per bank-day avg rate',(B.rate/B.n).toFixed(2),'lam',(B.lam/B.n).toFixed(2),'base',(B.mid/B.n).toFixed(2),'sav',(B.sav/B.n).toFixed(2),'| equity at/below minimum',(100*B.eq0/B.n).toFixed(0)+'%','| failures',R.reduce((a,r)=>a+r.fails,0)/R.length);}

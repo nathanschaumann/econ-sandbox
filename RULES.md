@@ -203,8 +203,10 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 - **Shares**: a new business issues its startup cost ÷ `SHARE_PX0` shares ($10 each), all the founder's; they sell them
   to the funds (`openingAsk`).
 - **New banks** (Nathan: "someone can start a new bank just like any other business"): opened when an equal share of what
-  the town's banks earn on loans (at the rate of loans signed in the last 90 days, less the loss record) beats over its
-  horizon the equity it must put in (`S.bankEq`). No yearly limit, no count limit.
+  the town's banks earn on loans (at the terms of loans signed in the last 90 days) beats over its horizon the equity it
+  must put in (`S.bankEq`). Each loan counts at what it's expected to bring in, (1 − pd) × rate − pd × loss, at the odds
+  its bank priced it at, not its rate: dear loans to likely defaulters don't make banking look rich (the day-0 book, priced
+  without odds, counts at its rate less the loss record). No yearly limit, no count limit.
 
 ## Banks
 - **Several banks**, each with its own vault, savers, loans, equity and rates (`f.rate` mortgages, `f.sav` savings). Day 0:
@@ -302,10 +304,13 @@ money with a market maker", "market makers can compete for clients by charging l
 - **Borrowing** (`fundBorrow`, on the market maker's look days): when the plan at a loan's rate wants more than the
   fund's money, it asks the banks for all, half or a quarter of the gap, priced like any loan (`fundQ`, `offerFrom`):
   default = the fund's equity running out within a year (`ruinP`) on its record's drift and swings (before a month of
-  record, its holdings' price swings and the index's), loss = what the shares fetch in a hurry. The term is the one whose
-  payments are worth least at the offered rate (the odds don't depend on it). Repaid from cash once the plan at the
-  loan's rate no longer needs the money. Three missed payments, or a fund owing more than it has at its market maker's
-  own values, makes the rest its market maker's own debt (`bizDefault`), collected or written off as any.
+  record, its holdings' price swings and the index's) after paying this loan's interest at the rate offered (`riskAt`,
+  `q.ruin`: a dearer loan is likelier to go bad, as for any borrower), loss = what the shares fetch in a hurry. The term
+  is the one whose payments are worth least at the offered rate (the odds don't depend on it). Repaid from cash once the
+  plan at the loan's rate no longer needs the money. A payment due that its cash doesn't cover is raised by selling shares
+  into every waiting bid, best first (`fundRaise`, `any`): missing payments would make the whole loan its market maker's
+  own debt. Three missed payments, or a fund owing more than it has at its market maker's own values, makes the rest its
+  market maker's own debt (`bizDefault`), collected or written off as any.
 - **Clients** (any adult, in funds other than their own) look at their own pace (`lookChance`): each fund's expected
   return over their savings rate after its posted fee, forward-looking from what it holds at their own values (no
   momentum), plus how its record has beaten the funds' average (skill), and its variance (holdings' risk blended with its
@@ -447,6 +452,9 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   funds borrow heavily against those discounts; values switch between the carrying-on and closing figures, and a share
   that hasn't traded keeps a stale price in a fund's unit value. More businesses open than before the funds (~50 vs ~30
   by year 2, seed 1); not traced.
+- **Fund loans** run ~40% a year at default odds ~0.3-0.6: funds expect a share's gap to its value to close within a
+  year (`fundPlan`'s er), so they'll pay that much, and banks lend since the shares cover most of a default. Mortgage and
+  company rates run higher with only 2-4 banks (~16% and ~17% in a 4-town, 5-year run); not traced.
 - **Fixed numbers left**: `reqYield`'s 7% floor (`INVEST_YIELD`), investors' 7% test for business buildings, `MOVE_CAP`
   still limiting new-share issue and forced-sale prices.
 - **Price level**: the first-year surge from the start's spare money; some towns drift down as money piles into vaults.
