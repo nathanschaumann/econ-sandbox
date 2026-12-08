@@ -12,7 +12,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   (someone's savings) are not.
 - **No arbitrary caps, floors or fixed formulas** (Nathan, 2026-12-04: "no arbitrary caps"). Where a limit exists it is
   either the law (10% reserve, 8% bank equity), a setting, a physical fact (40-hour week, people per home), or a numeric
-  guard that rarely binds. The one big exception still standing is the minimum-output rule (see Capital).
+  guard that rarely binds. Two exceptions still stand: the minimum-output rule (see Capital) and the last business in a
+  trade never closing (see Businesses).
 - **No momentum** (Nathan, 2026-12-06: "if the stock price is going up, that tells you nothing"). No agent bets on a
   past price trend: not share buyers, not home buyers (`homeGainExp` is gone), not builders (`m.risk = 0`).
 - **Prices move only on real trades** (Nathan, 2026-12-06). A share price is the last sale; a home's value moves only
@@ -151,28 +152,51 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   the business earns over its capital sold (`c.disc`, `f.fdisc`).
 - **Owners choose to stop** (`ownersEarnY`): on a short payday, after the layoffs, and whenever it stands empty, the owners
   compare its earnings record (free cash growth a payday; for a young business weighed with its founder's forecast by
-  how far such forecasts can be trusted, `forecastSpread`) at their required yield with its capital sold at `RESALE`
-  (half). At or below, with a rival open, they let the crew go / close. Builders do this once they hold no prepaid
-  orders. **The last business in a trade never closes** (it keeps looking for staff).
+  how far such forecasts can be trusted, `forecastSpread`; a day-0 business with neither, its expected dividends,
+  `earnView`) at their required yield (`ownReq`) with what closing would fetch (`closeFetch`: the property it owns at
+  business-property value, its machines sold secondhand today). At or below, with a rival open, they let the crew go /
+  close. Builders do this once they hold no prepaid orders. An empty business whose rate is under what keeps a worker in
+  essentials raises it to that if the business still beats closing after the raise. **The last business in a trade never
+  closes** (it keeps looking for staff): a newcomer can't yet judge an empty trade (see Open problems).
 - **Hand-off and sale** (Nathan approved): an owner may sell the whole stake to someone for whom it pays better than
-  their job, at its value; the price pays the founder's loan first. Closing: savings first, property and capital sold to
-  cover loans, machines to rivals or scrapped; the founder's unpaid loan becomes their debt.
+  their job, at its value (at least its cash plus `closeFetch`); the price pays the founder's loan first. Closing: savings
+  first, property and capital sold to cover loans, machines sold secondhand (see Capital) or scrapped; the founder's
+  unpaid loan becomes their debt.
+- **Required yield** (Nathan, 2026-12-07: each owner their own): a person wants what their money earns elsewhere
+  (`oppRate`: the higher of their bank's savings rate and the dearest loan they pay; a fund's margin loan counts) plus
+  their own premium for risk (`riskPremium`: their risk aversion 2-6, the same taste that sizes their share holdings,
+  × `PREMIUM_PER_RA` 1.25%, so 2.5-7.5%). A business's owners decide together, weighted by shares (`ownReq`): capital,
+  payouts, loan prepayment, closing, share values, builders' margins. Landlords and building investors use their own
+  (`reqYieldOf`). Where nobody in particular chooses (a newcomer's horizon, market rent of business property, a home's
+  income value to a buyer in general, pension funds) the adults' average (`reqYield`). No floor.
 
 ## Capital: buildings and machines
 - **Capital** (Nathan: "machines and buildings that businesses invest in"): buildings (from builders, 3%/yr wear) and
   machines (from manufacturers, 10%/yr) multiply output (Cobb-Douglas weights `aB`, `aM` per trade). Builders and
   repairers use no buildings (`aB` 0): they work on customers' lots.
 - **How much** (`capWant`, `unitCostLR`): sized for the output it would sell at the price it would charge with its inputs
-  right (`f.yK`), at the cheapest mix; it closes the gap over about half a year (`kAdj`), paid from the owners' cut then
-  company loans (young businesses may borrow: the machines back the loan).
-- **Minimum-output rule** (`K_FLOOR` 0.05 / `K_CAP` 50 in `capMult`): still in place. Removing it was tried five times;
-  each time businesses waiting for kit made nothing and towns collapsed. Hiring ignores the floor (no one is hired to
-  work without machines).
+  right (`f.yK`), at the cheapest mix, at its owners' required yield; paid from the owners' cut then company loans
+  (young businesses may borrow: the machines back the loan).
+- **How fast** (`kPace`, each payday): a newsvendor choice per stock. A unit short for a payday costs its marginal
+  product for that payday; a unit too many costs its price less what it would fetch (buildings: `S.mkt.bq`; machines:
+  secondhand today). It orders up to the quantile of its target where those balance, never above its estimate. How far
+  the target could be off: the spread of its own payday sales (`f.sxV`) over the paydays of its record, together with
+  (startups) how far founders' forecasts have been off (`forecastSpread`). Young or erratic businesses hold back;
+  steady ones close most of the gap at once.
+- **Minimum-output rule** (`K_FLOOR` 0.05 / `K_CAP` 50 in `capMult`): still in place. Without it, businesses waiting for
+  kit make nothing and towns collapse (again with the rules above: 2 of 4 towns in a 4-town, 5-year run). Hiring ignores
+  the floor (no one is hired to work without machines).
 - **Machines**: bought from makers' stock (`buyMachines`). Orders are manufacturing demand counted once, when placed
   (`machDemand`, `machDemandDay`), and only what buyers actually spend rather than withdraw. A buyer pays a dearer maker at
   most the cheapest price plus a machine's keep for the wait; when supply is short, machines go first to the buyer with
   the fewest per worker (`mPer`). The maker plans its crew on ~half a year of orders (`REV_Y_DAYS`) and delivers a queue
   over the span that costs least (`mfgSpan`).
+- **Secondhand machines** (`usedBids`, `sellCapital`, `machFetch`): a machine sold by a closing business (or one whose
+  bank collects a defaulted loan) goes to businesses short of machines, highest bid first, all at the last needed
+  buyer's bid. A buyer bids at most a new machine plus its keep over the makers' queue (no maker: its marginal product
+  at mid-gap), for no more than its gap and its free cash; it spends its machine budget on them first. Unwanted machines
+  are scrapped. The same walk prices a business's machines for closing, share values and loan security (`closeFetch`,
+  `newKitFetch`).
 - **Buildings** are built to order; a buyer values them at the price plus the interest lost while waiting (`waitPrice`).
   Builders serve orders and owners' rebuilds by what pays them most per unit of output, then oldest (`deliverOrders`).
 
@@ -267,8 +291,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   makers"); they sell into waiting bids when short of cash and, on their look days, what they hold beyond what they want
   (`wantStock`, `bestAsk`). The bidders are the funds and the retirement pool, so founders sell only to them.
 - **What a share is worth** (`fundPS`, Nathan, 2026-12-06: what the owner will actually get): cash per share + expected
-  dividends ÷ the yield buyers want (`reqYield`: savings rate + 5%, at least 7%); if closing is the owners' better choice,
-  what closing pays (`closeValPS`). A business under a year old is valued on `ownersEarnY` (its founder's forecast, its
+  dividends ÷ its owners' required yield (`ownReq`); if closing is the owners' better choice, what closing pays
+  (`closeValPS`, with its capital at `closeFetch`). A business under a year old is valued on `ownersEarnY` (its founder's forecast, its
   record taking over), not early payouts scaled up. Each person's value = fundamentals × market mood × their own view
   (`valueOf`, `OPINION_SD`). No momentum.
 - **Trading activity** (Nathan, 2026-12-06): each person has a fixed activity 0..1 (`investAct`): the most active look
@@ -420,7 +444,8 @@ money with a market maker", "market makers can compete for clients by charging l
 - **Rents**: owners choose an empty building's ask like landlords (`askFor`); a sitting tenant renews at its next-best
   cost (`renewRent`, `tenantAlt`), never above the ask to a newcomer. Tenants compare on rent day and move if another
   building or a lot pays better (`tenantMoves`). Empty buildings are listed after 60 days and sold to a builder after a
-  year; for sale they use a single best ask (`sellerAsk`). Investors buy a listed business building when its rent yields 7%+.
+  year; for sale they use a single best ask (`sellerAsk`). Investors buy a listed business building when its rent yields
+  at least their own required yield.
 
 ## Research and disasters
 - **Research** (Nathan: "add research spending"): each business sends the share of its workers that maximises its output
@@ -444,14 +469,23 @@ Startup costs, Research payoff, Payday every, How fast wants grow, Sickness, Ret
 Disasters, Building permits, Starting mortgage rate, Starting savings rate, Down payment, Starting cash, Industry owners.
 Kept limits besides these: 10% reserve and 8% equity (law), 35% payment-to-income (banks), 40-hour week, 30 apartments a
 building, want meter −50..200, retirement contributions ≤ 15% and pensions ≤ 25% of wages, share issues 90 days apart,
-output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule.
+output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule, the last business in a trade staying open.
 
 ## Open problems
 - **Startups**: ~80% close within 3 years, mostly when the founder leaves for a job; founders' forecasts still run high
   (a newcomer's expected price where demand doesn't respond, e.g. repairs, is unsolved).
-- **Minimum-output rule** (`K_FLOOR`/`K_CAP`) is the last big fixed rule; removing it needs startups not to wait months
-  for machines and buildings.
-- **One-person businesses** make most short paydays (sales under a full wage); the only business in a trade never closes.
+- **Minimum-output rule** (`K_FLOOR`/`K_CAP`): removing it needs startups not to wait months for machines and buildings.
+- **Last business in a trade** still never closes. Letting it close (owners' test only) empties trades for good: a
+  newcomer's forecast for an empty trade sees no productivity (`entryViewNow`: `per` = 0 with no sellers) and little or
+  no demand (`worthTable` from today's wants), so nobody refills it; once manufacturing empties, no one can start
+  anything. In a 1-year seed-1 trace with the guard off, health, transit, restaurants, manufacturing, schools and
+  entertainment emptied and stayed empty 150-250 days. Fix entry's view of an empty trade first.
+- **One-person businesses** make most short paydays (sales under a full wage).
+- **Required yields follow fund loans**: funds count their ~30% margin loans as their opportunity cost, so businesses
+  the funds own require 20-50% a year (median `ownReq` in a seed-2 trace rose from ~10% to ~50% over two years): they
+  hold less capital and are valued low.
+- **Secondhand machines** often fetch little (median 1-70% of new across businesses in a seed-2 trace): few businesses
+  have a gap at once.
 - **Machine maker** crews still swing with investment waves; it can over-stock.
 - **Young banks** can make one loan many times their equity (construction promises aren't in `canLend`; company loans to
   young builders are priced at the trade's low prior).
@@ -467,7 +501,7 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   borrowing at that rate still pays them, and banks lend since the shares cover most of a default. Mortgages ~11%,
   company loans ~19% in a 4-town, 5-year run. Funds' cash swings widely (from none to most of a fund's book): the
   largest payout day on record sets it, and an early wave of withdrawals is kept in mind for `MM_REC` days.
-- **Fixed numbers left**: `reqYield`'s 7% floor (`INVEST_YIELD`), investors' 7% test for business buildings, `MOVE_CAP`
-  still limiting new-share issue and forced-sale prices.
+- **Fixed numbers left**: `PREMIUM_PER_RA` (the scale of a person's risk taste), `MOVE_CAP` still limiting new-share
+  issue and forced-sale prices.
 - **Price level**: the first-year surge from the start's spare money; some towns drift down as money piles into vaults.
 - High inequality (Gini ~0.7).
