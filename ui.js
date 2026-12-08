@@ -1859,7 +1859,23 @@ function frame(t) {
   if (dirty) { renderAll(false); dirty = false; }
   requestAnimationFrame(frame);
 }
-function advance(n) { for (let i = 0; i < n; i++) tick(); renderAll(true); }
+// Jump ahead n days. Ticks run in ~50 ms slices so the page keeps painting: the button shows a spinner and how far it has
+// got, and the jump buttons wait until it's done.
+let advancing = false;
+function advance(n, btn) {
+  if (advancing) return;
+  advancing = true; setPlaying(false); const label = btn.textContent, jumps = [...document.querySelectorAll("#b100, #b1000")];
+  jumps.forEach(b => b.disabled = true); btn.classList.add("busy");
+  let done = 0;
+  const step = () => {
+    const t0 = performance.now();
+    while (done < n && performance.now() - t0 < 50) { tick(); done++; }
+    btn.innerHTML = `<span class="spin"></span>${Math.round(100 * done / n)}%`;
+    if (done < n) { dirty = true; return setTimeout(step, 0); }
+    btn.textContent = label; btn.classList.remove("busy"); jumps.forEach(b => b.disabled = false); advancing = false; renderAll(true);
+  };
+  btn.innerHTML = `<span class="spin"></span>0%`; setTimeout(step, 0);
+}
 
 const seedInput = document.getElementById("seed");
 function reset(seed) {
@@ -1867,9 +1883,9 @@ function reset(seed) {
   newSim(seed); closePop(); renderAll(true);
 }
 bPlay.onclick = () => setPlaying(!playing);
-document.getElementById("b100").onclick = () => advance(100);
-document.getElementById("b1000").onclick = () => advance(1000);
-document.getElementById("bReset").onclick = () => { setPlaying(false); reset(seedInput.value); };
+document.getElementById("b100").onclick = e => advance(100, e.currentTarget);
+document.getElementById("b1000").onclick = e => advance(1000, e.currentTarget);
+document.getElementById("bReset").onclick = () => { if (advancing) return; setPlaying(false); reset(seedInput.value); };
 document.getElementById("bNewSeed").onclick = () => { setPlaying(false); reset(1 + Math.floor(Math.random() * 99999)); };
 seedInput.addEventListener("change", () => { setPlaying(false); reset(seedInput.value); });
 document.addEventListener("keydown", e => {
