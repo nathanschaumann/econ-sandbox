@@ -125,17 +125,21 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 - **Spoilage per trade** (Nathan: a doctor visit doesn't spoil like food): groceries 15%/day, household goods
   2%, services 100%.
 - **Output**: units wanted at the new price (4-week average moved by its elasticity), plus for goods closing the gap to
-  half a day's stock over a week. The forecast is never above the whole town's demand curve (`townDemand`, built from
-  households' usual budgets, `demandTable`; for manufacturing plus machine orders). It counts dearer rivals' customers
-  only where those rivals can't match its price on their own cost. **Services** keep the capacity where the chance of a
+  half a day's stock over a week. The forecast is never above the whole town's demand curve (`townDemand`, see "What
+  sellers know" below; for manufacturing plus machine orders), through its own units wanted and its rivals' posted sales.
+  It counts dearer rivals' posted sales only where those rivals can't match its price on their cost as their posted pay
+  and sales show it (`pubCost`). **Services** keep the capacity where the chance of a
   day that busy equals marginal cost at that capacity ÷ price (newsvendor, `busy`).
 - **Sold out and can't hire** (`noHands`, mode "clear"): when it sells out with shoppers turned away and its openings go
   unfilled, it prices at least where wanted units come down to what it makes; it still plans and hires to grow.
 - **Entry decides how high prices go** (Nathan: no fixed markup cap; firms with real barriers may charge what they like).
   The entry price is the cheapest price at which a newcomer would come (see Startups). A business whose own price decides
   it compares limit pricing (0.99 × entry price) with its full price and a chance P of a newcomer after "Start a business
-  after" days; P = 0 if startups are off or no builder/manufacturer can fit out premises, 1 if someone could fund one
-  today, else the record of how often someone could (`S.cf`). Limit pricing counts only what it can make.
+  after" days; P = 0 if startups are off or no builder/manufacturer can fit out premises,
+  otherwise the chance of an opening over its horizon at the town's public record of openings in that trade on days its
+  cheapest price was above its entry price (`entryThreat`, `entryRecordDay`, `S.abv`: started from the town's record,
+  and that from the US rate of new businesses, ~13% of businesses a year, each as if a year of such days had shown it).
+  Nobody sees would-be founders' savings. Limit pricing counts only what it can make.
 - **Layoffs**: only when output beats need two decisions running (`PX_EXCESS`), least productive first, never the
   founder or the last worker. A machine maker's test uses the output it wants with surplus stock running off.
 - **Payouts: the business keeps what is worth more inside it** (Nathan, 2026-12-02; `keepCash`). A payroll cushion sized
@@ -182,12 +186,26 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   (`ownPayNow`; out of work: their trade's pay × `askShare`) and with the best opening left (`bestOpening`). After "Start a
   business after" days in a row they try trades where founding pays, best first (`tryG`); anyone may also open where a
   newcomer's profit over its horizon beats its cost. No limit on businesses per trade or openings a day.
-- **The newcomer's forecast** (`entryView`/`entryViewNow`): what the town would buy (`townDemand`; an empty trade from
-  households' own worths, `worthTable`); the price n+1 sellers settle at (Cournot on each seller's own cost, searched over
+- **What sellers know** (Nathan, 2026-12-07: every agent decides with the information it would really have). No
+  business, founder or bank sees a household's budget or wants, a rival's costs or tests, or anyone's savings. What is
+  public: posted prices, each business's posted sales (units sold; builders: orders), pay and headcount, the town's
+  sales and technology records, and the town's household survey (`townSurveyDay`, every 30 days: each person at their
+  household's income or spending per head, whichever is more, averaged in twentieths; the median money of people in
+  the workforce). A rival's cost of a unit is read as its payroll over its sales ÷ labour's share (`pubCost`); how much
+  a trade's customers respond to price, from its sellers' margins over those costs (a most-profit seller's margin is
+  1 ÷ that slope). **The town's demand curve** (`townDemand`, `demandTable`): each twentieth wants the public norm of
+  the good (IND rate a person, children half; extras scaled by how far its means go past the essentials, as households'
+  own wants grow, `richOf` at average taste), never less in all than the best month of the trade's posted sales in a year
+  (`S.qRec`); a higher price leaves out the twentieths with less first; how much of a budget a purchase may take is read
+  off today's sales. An empty trade uses each twentieth's worth of a unit (`worthTable`). Builders and repairers use a
+  constant slope.
+- **The newcomer's forecast** (`entryView`/`entryViewNow`): what the town would buy (`townDemand`; an empty trade,
+  `worthTable`); the price n+1 sellers settle at (Cournot on each seller's cost as the public figures show it, searched over
   the whole curve, `entrantPrice`), shares in proportion to margins, at most a cent under the cheapest; businesses opened
   but not yet making counted; where demand doesn't respond to price, the price is expected to fall to the dearest seller
   still needed. It sizes its own kit (its full share, a half, a quarter … 1/128, whichever earns most after the waits for
-  machines `machWait` and buildings `buildWait`), at its own costs (machines at the founder's loan rate). Its crew is the
+  machines `machWait` and buildings `buildWait`), at its own costs (machines at the founder's loan rate), financed as a
+  typical founder would be (the survey's median money, `typicalOwn`). Its crew is the
   people it can hire at the going rate (`Lmax`) or any higher rate it chooses to pay everyone (`draw`); it makes at least
   its founder's full day (`ownQ`). Founders record their planned output (`f.planQ`) for the next founder.
 - **Horizon** (`entryYears`): 1 ÷ (owners' required yield + the town's closures per business-year).
@@ -467,6 +485,9 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   borrowing at that rate still pays them, and banks lend since the shares cover most of a default. Mortgages ~11%,
   company loans ~19% in a 4-town, 5-year run. Funds' cash swings widely (from none to most of a fund's book): the
   largest payout day on record sets it, and an early wave of withdrawals is kept in mind for `MM_REC` days.
+- **Private information still read**: a newcomer's crew (`Lmax`, `draw`) from every worker's own pay, loyalty and
+  productivity; machine makers' demand (`machDemand`) from buyers' own price tests (`evE`); the town's builder crew cost
+  (`S.bcu`) from builders' own books; founders' planned output (`f.planQ`) and businesses' machine budgets.
 - **Fixed numbers left**: `reqYield`'s 7% floor (`INVEST_YIELD`), investors' 7% test for business buildings, `MOVE_CAP`
   still limiting new-share issue and forced-sale prices.
 - **Price level**: the first-year surge from the start's spare money; some towns drift down as money piles into vaults.

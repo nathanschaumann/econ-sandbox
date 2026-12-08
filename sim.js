@@ -43,10 +43,10 @@ const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20,
 //   and whose most-profit price is above it compares, over the horizon: (a) limit pricing, just under the entry price
 //   (PX_LIMIT, with its test on top), keeping its customers; (b) the most-profit price, with chance P a newcomer opens
 //   once would-be founders have watched ("Start a business after" days), after which it keeps businesses/(businesses + 1)
-//   of its sales at the entry price. It picks the larger. P (the threat of entry, from real barriers): 0 if startups are
-//   off or there's no builder or manufacturer to fit out premises; 1 if someone among the would-be founders could pay for
-//   it today (own money, plus a bank loan if a bank would lend); otherwise how often someone could on the days the town
-//   looked (S.cf). No limit on how many businesses an industry has, or how many open a day.
+//   of its sales at the entry price. It picks the larger. P (the threat of entry, entryThreat): 0 if startups are off or
+//   there's no builder or manufacturer to fit out premises; otherwise the chance of an opening over its horizon at the
+//   town's public record of how often businesses open in its trade while its price is above the entry price. No limit on how many businesses an industry has, or
+//   how many open a day.
 // - Sold nothing all week (nobody even asked): it learns nothing about its customers, and cuts a step (not below its
 //   marginal cost).
 const PX_TEST = 0.03, PX_KEEP = 0.85, PX_PRIOR = 0.003, PX_E0 = -3, PX_ELASTIC = 1.05, PX_WEEKS = 4, PX_OUT = 2, PX_LIMIT = 0.99, ENTRY_POOL = 20, PX_EXCESS = 2, PX_SLACK = 0.1,
@@ -564,6 +564,16 @@ const outPer = f => IND[f.g].per * f.tech * (f.kx || 1) * (1 - f.rs);
 // and the marginal cost of a unit: that ÷ labour's share of output (more output also needs more buildings and machines).
 const unitPay = (f, hr = f.hr) => { const x = IND[f.g].per * f.tech * (f.kxs || f.kx || 1) * (1 - f.rs); return x > 0 ? hr * HOURS_DAY * seasoned(f.g) / x : Infinity; };
 const margCost = (f, hr = costHr(f)) => unitPay(f, hr) / (1 - IND[f.g].aB - IND[f.g].aM);
+// A business's cost of a unit as anyone outside it can read it (cents): its payroll a day (the pay it posts, its average
+// weekly wage, × its headcount) over its sales a day (units; builders: orders), ÷ labour's share (more output also needs
+// more buildings and machines). Its own books (its technology, capital, what each worker makes) are not public. Infinity
+// when it sells nothing or pays nobody (nothing to read).
+let HEADS = null;
+function pubCost(f) {
+  if (!HEADS || HEADS.S !== S || HEADS.day !== S.day) { HEADS = { S, day: S.day, n: new Array(S.firms.length).fill(0) }; for (const c of S.cit) if (c.job >= 0) HEADS.n[c.job]++; }
+  const n = HEADS.n[f.id] || 0, q = f.g === B ? f.ordRate || 0 : f.qs || 0;
+  return n > 0 && f.weeklyWage > 0 && q > 0 ? f.weeklyWage / 7 * n / q / (1 - IND[f.g].aB - IND[f.g].aM) : Infinity;
+}
 // The hourly rate a business counts its labour at: its own (its real wages). Its rate answers only to the job market
 // (see "Hourly rates"), never to its losses, so a loss can't cut pay, then cost, then price, and spiral down.
 // A founder working alone in their own business (its owner-operator) is paid a draw, not a wage: what
@@ -658,29 +668,22 @@ function defaultCost(buf, d, s, lose, pay, n) {
   const b = buf + 2 * Math.max(0, d);
   return lose * Math.max(0, ruinP(b, d - pay, s, n) - ruinP(b, d, s, n));
 }
-// What a typical would-be founder could put in themselves (cents): the median of what people in the workforce have on hand,
-// cached for the day. A newcomer is judged as financed that way (see entryView).
-let TYP_OWN = null;
-function typicalOwn() {
-  if (!TYP_OWN || TYP_OWN.S !== S || TYP_OWN.day !== S.day) {
-    const a = S.cit.filter(inWorkforce).map(c => Math.max(0, cashAvail(c))).sort((x, y) => x - y);
-    TYP_OWN = { S, day: S.day, v: a.length ? a[Math.floor(a.length / 2)] : 0 };
-  }
-  return TYP_OWN.v;
-}
-// How a would-be founder sizes up industry g (see "Pricing" and "7. Startups"), from its businesses' prices, costs and
-// sales. n open businesses sell Q units a day (~30-day averages) at an average price pRef. The town's demand at any price
-// comes from its households' wants and budgets (townDemand; builders: their own slope). A newcomer expects an equal share
+// What a typical would-be founder could put in themselves (cents): the median money on hand of the people in the
+// workforce, as the town's household survey publishes it (townSurveyDay). A newcomer is judged as financed that way (see entryView).
+const typicalOwn = () => S.svy ? S.svy.own : 0;
+// How a would-be founder sizes up industry g (see "Pricing" and "7. Startups"), from what is public: its businesses' posted
+// prices, sales, pay and headcounts. n open businesses sell Q units a day (~30-day averages) at an average price pRef. The
+// town's demand at any price comes from the public household survey (townDemand; builders and repairers: the slope the
+// sellers' margins show). A newcomer expects an equal share
 // (1/(n+1)) of what the town buys at its price, and expects to price where n+1 sellers settle (entrantPrice, Cournot),
 // at most a cent under the cheapest selling price: a deep cut when the incumbents charge far more than that. Its marginal
-// cost mcE is the businesses' own (output-weighted) at the going hourly rate; it pays at least one full-time worker (per =
+// cost mcE is the businesses' as their posted pay and sales show it (sales-weighted, pubCost); it pays at least one full-time worker (per =
 // a worker's output a day). Over its horizon (entryYears: discounted by the owners' required yield and the town's closure
 // record), need = the startup cost + its loan's interest (what a typical would-be founder couldn't put in, typicalOwn,
 // at bizRate, over the term they'd pick). gainAt(p) = what it would earn net of need if the cheapest price were p;
 // profitH = that at today's cheapest + need; pLim = the lowest p at which gainAt turns positive (the entry price, dollars;
-// Infinity if none: nobody buys enough even there). canFund() = someone in the workforce could pay for it today. null for
+// Infinity if none: nobody buys enough even there). null for
 // banks, and for an industry with nobody selling where nobody would buy enough at any price to cover its cost.
-let EV_FUND = null;   // canFund() answers, cached for the day
 // The startup track record (see DECISIONS, "Fixed money stock" and "Startups learn by industry"). Each startup's founder
 // wrote down what it would earn a month (f.ev0, entryView's estimate). What it actually earned (sales less wages ÷ labour's
 // share, the same costs the estimate counts, nothing after it closed) is compared with that over its first SU_YEARS: a
@@ -721,51 +724,88 @@ function suRecordDay() {
     if (f.ev0 > 0) { t.nP = (t.nP || 0) + 1; t.rP = (t.rP || 0) + real; t.eP = (t.eP || 0) + f.ev0; t.rG = t.rG || []; t.eG = t.eG || []; t.rG[f.g] = (t.rG[f.g] || 0) + real; t.eG[f.g] = (t.eG[f.g] || 0) + f.ev0; }
   }
 }
-const evQ = f => f.g === B ? f.ordRate || 0 : f.qd, evP = f => f.g === B ? bQuote(f) / 100 : f.price, evE = f => f.g === B ? (f.bpx ? f.bpx.e : PX_E0) : f.px ? f.px.e : PX_E0;
+const evQ = f => f.g === B ? f.ordRate || 0 : f.qs || 0, evP = f => f.g === B ? bQuote(f) / 100 : f.price, evE = f => f.g === B ? (f.bpx ? f.bpx.e : PX_E0) : f.px ? f.px.e : PX_E0;
 const PRICE_SEG = 16, PRICE_LADDER = 1000;   // search steps; PRICE_LADDER: doublings searched for the entry price (a numeric guard, see DECISIONS "Caps removed")
-/* ---- What the town would buy at any price (Nathan 2026-12-04: no caps on demand forecasts) ----
-   A newcomer, a bank judging its loan and a lone seller setting its price need to know how much the town would buy from
-   an industry at prices far from today's, a deep cut included. A seller's own weekly tests only show the slope of demand
-   near its own (often very high) price, a poor guide to what people buy when the good is cheap. So the estimate is built
-   from the households themselves: each payer's want of the good a day (their household's want growth ÷ RELIEF: what
-   they buy when price is no object) and their usual daily spending budget (their spending plan's average, c.planE). People buy a good
-   only when its price fits their budget; a higher price leaves out the households with smaller budgets first. So the
-   town buys, at price p, the wants of the households whose budget × θ is at least p, where θ (how much of a budget one
-   purchase may take) is read off today's sales: at today's price p0 the town buys Q0. The step from one household to the
-   next is drawn as a straight line (from half its want to the next one's), and above the biggest budget it falls to 0 in
-   one more such step. At a deep cut everyone buys what they want (the town's need); at a very high price only the
-   richest, or nobody. Builders (no shoppers' wants) use their own slope: D(p) = Q0 × (p/p0)^e. */
-let TD_CACHE = null;
-function demandTable(g) {
-  if (!TD_CACHE || TD_CACHE.S !== S || TD_CACHE.day !== S.day) TD_CACHE = { S, day: S.day, v: {} };
-  if (TD_CACHE.v[g] !== undefined) return TD_CACHE.v[g];
-  const hs = [];
-  // Each household's usual budget: its spending plan's ~3-month average (planE, as the worth of its
-  // essentials uses), not today's plan. A day's plans swing with every payday, job change and rainy-day top-up, and the curve
-  // is anchored on them.
-  if (IND[g].rate) for (const c of S.live) if (c.wgDay === S.day && c.wg[g] > 0 && c.planD > 0) hs.push([c.planE > 0 ? c.planE : c.planD, c.wg[g] / RELIEF]);
-  hs.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
-  if (hs.length < 2) return (TD_CACHE.v[g] = null);
-  const xs = [hs[0][0] * hs[0][0] / hs[1][0]], cs = [0]; let C = 0;
-  for (const [b, n] of hs) { xs.push(b); cs.push(C + n / 2); C += n; }
-  const m = hs.length; xs.push(hs[m - 1][0] * hs[m - 1][0] / hs[m - 2][0]); cs.push(C);
-  return (TD_CACHE.v[g] = { xs, cs, Qn: C });
+/* ---- What the town would buy at any price (Nathan 2026-12-04: no caps on demand forecasts; 2026-12-07: sellers know only
+   what is public) ----
+   A newcomer, a bank judging its loan and a seller planning its output need to know how much the town would buy from an
+   industry at prices far from today's, a deep cut included. A seller's own weekly tests only show the slope of demand near
+   its own price, a poor guide to what people buy when the good is cheap. No seller sees a household's budget or wants, so
+   the curve is built from what is published: the town's household survey (townSurveyDay: income or spending per head a day, by
+   twentieths of the population), the town's population, technology and sales records, prices, and how people's wants work
+   (the public norms: IND rate is what a person wants of a good a day when price is no object; extras grow with how far
+   their means go past the essentials, as households' own wants do, richOf, at the town's average taste). Each twentieth
+   wants its norm of the good, and never less in all than the town has been seen to buy (the best month in a year of
+   posted sales). People buy a good only when its price fits their budget, so a higher price leaves out the twentieths
+   with less first. The town buys, at price p, the wants of the twentieths whose means × θ is at least p, where θ (how
+   much of a budget one purchase may take) is read off the trade's sales: at their average price p0 the town buys Q0. The
+   step from one twentieth to the next is drawn as a straight line (from half its want to the next one's), and above the
+   biggest means it falls to 0 in one more such step. At a deep cut everyone buys what they want; at a very high price
+   only the best-off, or nobody. Builders and repairers (no shoppers' norm) use a constant slope: D(p) = Q0 × (p/p0)^e. */
+// The town's household survey, published every SVY_DAYS days (a public statistic, like a census of household income and
+// spending): each person counted at their household's means per head a day (cents): its income over the last INC_DAYS, or
+// what it spent a day since the last publication if more (a household living on its savings), ranked, and averaged in
+// SVY_K equal slices of the population (xs, biggest first); the median money on hand of the people in the workforce (own);
+// the population (pop) and how many are children (kids). No household's own figures are published. Each publication also
+// adds to the record of each trade's posted sales a person a day (S.qRec, the last 12). Until the first full window it is
+// re-published daily. Run at the end of each day
+// (townSurveyDay); read with S.svy.
+const SVY_DAYS = 30, SVY_K = 20;
+function townSurveyDay() {
+  if (S.svy && S.day >= SVY_DAYS && S.day - S.svy.day < SVY_DAYS) return;   // (re-published daily in the first window, while incomes come in)
+  const hh = new Map(), per = [];
+  const days = Math.max(1, S.day + 1 - (S.svyFrom || 0));             // (the spending window: since the last full publication)
+  for (const c of S.live) { const p = payerOf(c); let e = hh.get(p); if (!e) hh.set(p, e = { i: 0, s: 0, n: 0 }); e.i += Math.max(0, c.inc || 0) / INC_DAYS; e.s += Math.max(0, (c.spent || 0) - (c.svS || 0)) / days; e.n++; }
+  for (const e of hh.values()) for (let i = 0; i < e.n; i++) per.push(Math.max(e.i, e.s) / e.n);
+  per.sort((a, b) => b - a);
+  const K = Math.min(SVY_K, per.length), xs = [];
+  for (let k = 0; k < K; k++) { const a = Math.floor(k * per.length / K), b = Math.floor((k + 1) * per.length / K); let s = 0; for (let i = a; i < b; i++) s += per[i]; xs.push(b > a ? s / (b - a) : 0); }
+  const own = S.cit.filter(inWorkforce).map(c => Math.max(0, cashAvail(c))).sort((x, y) => x - y);
+  S.svy = { day: S.day, xs, pop: per.length, kids: S.live.filter(isMinor).length, own: own.length ? own[Math.floor(own.length / 2)] : 0 };
+  if (S.day >= SVY_DAYS) {
+    for (const c of S.cit) c.svS = c.spent || 0; S.svyFrom = S.day + 1;
+    const r = S.qRec || (S.qRec = []); r.push(IND.map((_, g) => openFirms(g).reduce((a, f) => a + (f.qs || 0), 0) / Math.max(1, per.length))); if (r.length > 12) r.shift();
+  }
 }
-// The same table for a trade nobody is selling in: each household at what a unit is worth to it
-// (unitWorthK: its fair share of the household's usual budget, the price at which it buys when it first wants one,
-// as shoppers decide, see buy), in cents, with its want of the good a day. No sales to read θ from, so the curve is the
-// households' own worths: at price p the town buys the wants of those to whom a unit is worth p or more.
-function worthTable(g) {
+// The public norms behind the curve, for each slice of the survey: units of each good a person there wants a day (u[k][g]).
+let TD_CACHE = null;
+function pubWants() {
   if (!TD_CACHE || TD_CACHE.S !== S || TD_CACHE.day !== S.day) TD_CACHE = { S, day: S.day, v: {} };
-  const key = "w" + g; if (TD_CACHE.v[key] !== undefined) return TD_CACHE.v[key];
-  const hs = [];
-  if (IND[g].rate && IND[g].shop !== false) for (const c of S.live) if (c.wgDay === S.day && c.wg[g] > 0) { const v = unitWorthK(c) * IND[g].w * IND[g].price; if (v > 0 && isFinite(v)) hs.push([v, c.wg[g] / RELIEF]); }
-  hs.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
-  if (hs.length < 2) return (TD_CACHE.v[key] = null);
+  if (TD_CACHE.v.u !== undefined) return TD_CACHE.v.u;
+  const sv = S.svy; if (!sv || sv.xs.length < 2) return (TD_CACHE.v.u = null);
+  const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a && a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
+  const kid = 1 - (1 - CHILD_NEED) * sv.kids / Math.max(1, sv.pop);   // (children need CHILD_NEED of an adult's goods, classes in full)
+  const n0 = IND.map((x, g) => x.rate ? x.rate * params.wantMult * techW[g] / RELIEF * (g === EDU ? 1 : kid) : 0);   // units a day a person wants at the norm
+  let e = 0, x = 0; for (let g = 0; g < NG; g++) if (n0[g] > 0) { const v = n0[g] * cents(indPrice(g)); if (IND[g].kind === "Essential") e += v; else x += v; }
+  const u = sv.xs.map(b => { const rich = Math.min(RICH_CAP, Math.max(0, x > 0 ? (b - e) / x : 1)); return n0.map((n, g) => IND[g].kind === "Essential" ? n : n * rich); });
+  // The norm can't be below what the town has been seen to buy: where the trade's posted sales a person (the best month in
+  // the last year, S.qRec) beat it, everyone's want of it is scaled up to that.
+  for (let g = 0; g < NG; g++) { const t = u.reduce((a, r) => a + r[g], 0) / u.length, hi = Math.max(0, ...(S.qRec || []).map(r => r[g] || 0)); if (t > 0 && hi > t) for (const r of u) r[g] *= hi / t; }
+  return (TD_CACHE.v.u = u);
+}
+// The table for g: budget levels (xs, falling) against the units wanted by everyone at or above each (cs, rising).
+function tdTable(lv) {
+  const hs = lv.filter(x => x[1] > 0 && isFinite(x[0]) && x[0] > 0).sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  if (hs.length < 2) return null;
   const xs = [hs[0][0] * hs[0][0] / hs[1][0]], cs = [0]; let C = 0;
   for (const [b, n] of hs) { xs.push(b); cs.push(C + n / 2); C += n; }
   const m = hs.length; xs.push(hs[m - 1][0] * hs[m - 1][0] / hs[m - 2][0]); cs.push(C);
-  return (TD_CACHE.v[key] = { xs, cs, Qn: C });
+  return { xs, cs, Qn: C };
+}
+function demandTable(g) {
+  const u = pubWants(); if (!u || !IND[g].rate) return null;
+  const key = "d" + g; if (TD_CACHE.v[key] !== undefined) return TD_CACHE.v[key];
+  const sv = S.svy, w = sv.pop / sv.xs.length;                         // people in a slice
+  return (TD_CACHE.v[key] = tdTable(sv.xs.map((b, k) => [b, w * u[k][g]])));
+}
+// The same table for a trade nobody is selling in: each slice at what a unit is worth to it (its means shared over
+// everything it wants by weight and relative value, IND w and price, as shoppers decide, see unitWorthK), in cents, with
+// its wants a day. No sales to read θ from, so at price p the town buys the wants of the slices to whom a unit is worth p or more.
+function worthTable(g) {
+  const u = pubWants(); if (!u || !IND[g].rate || IND[g].shop === false) return null;
+  const key = "w" + g; if (TD_CACHE.v[key] !== undefined) return TD_CACHE.v[key];
+  const sv = S.svy, w = sv.pop / sv.xs.length;
+  return (TD_CACHE.v[key] = tdTable(sv.xs.map((b, k) => { let V = 0; for (let j = 0; j < NG; j++) if (IND[j].rate && IND[j].shop !== false) V += IND[j].w * u[k][j] * IND[j].price; return [V > 0 ? b * IND[g].w * IND[g].price / V : 0, w * u[k][g]]; })));
 }
 // What a unit's worth of weighted want is to the household paying for hp (cents): its money for living (its usual
 // spending plan, planE; with no income coming in, what it can draw spread over a typical spell without work) shared over
@@ -855,19 +895,26 @@ let EV_CACHE = null;   // entryView answers, kept while nothing they depend on h
 function entryView(g) {
   if ((IND[g].shop === false && g !== B) || g === BANK) return null;
   const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
-  // A trade where nobody is making anything still has a forecast: what the households would buy at
-  // each price (worthTable), with any business that is open there but not making counted as a newcomer like itself.
-  const key = [S.startups, S.firms.length, params.startCostX, S.mkt.bld, S.bb.def[g], S.bb.fdef[g], bizRate(g, "b"), buildWait(), avgHr(g), ...all.map(f => f.price + ":" + f.qd + ":" + f.made + ":" + f.hr + ":" + (f.ordRate || 0))].join(",");
+  // A trade where nobody is making anything still has a forecast: what the town would buy at
+  // each price by the public household survey (worthTable), with any business that is open there but not making counted as a newcomer like itself.
+  const key = [S.startups, S.firms.length, params.startCostX, S.mkt.bld, S.bb.def[g], S.bb.fdef[g], bizRate(g, "b"), buildWait(), avgHr(g), ...all.map(f => f.price + ":" + f.qs + ":" + f.made + ":" + f.hr + ":" + f.weeklyWage + ":" + (f.ordRate || 0))].join(",");
   if (!EV_CACHE || EV_CACHE.S !== S || EV_CACHE.day !== S.day) EV_CACHE = { S, day: S.day, v: {} };
   const hit = EV_CACHE.v[g]; if (hit && hit.key === key) return hit.view;
   const view = entryViewNow(g, all, fs); EV_CACHE.v[g] = { key, view }; return view;
 }
 function entryViewNow(g, all, fs) {
   const n = all.length, Q = fs.reduce((a, f) => a + evQ(f), 0), hr = avgHr(g) || avgHr() || 0;
-  const empty = !fs.length, made = fs.reduce((a, f) => a + f.made, 0); let mcE = empty ? null : fs.reduce((a, f) => a + margCost(f, hr) * f.made, 0) / made;
-  const nW = S.cit.reduce((a, c) => a + (c.job >= 0 && fs.includes(S.firms[c.job])), 0), per = made / Math.max(1, nW);
-  const wq = fs.map(f => Math.max(evQ(f), 1e-9)), wt = wq.reduce((a, b) => a + b, 0);
-  const pRef = empty ? null : fs.reduce((a, f, i) => a + evP(f) * wq[i], 0) / wt, e = empty ? PX_E0 : fs.reduce((a, f, i) => a + evE(f) * wq[i], 0) / wt;
+  // Everything here is what an outsider sees: each business's posted price, sales (evQ), pay and headcount (pubCost).
+  const empty = !fs.length, wq = fs.map(f => Math.max(evQ(f), 1e-9)), wt = wq.reduce((a, b) => a + b, 0), cP = fs.map(pubCost);
+  const cw = fs.map((f, i) => isFinite(cP[i]) ? wq[i] : 0), cwt = cw.reduce((a, b) => a + b, 0);
+  let mcE = empty || !(cwt > 0) ? null : fs.reduce((a, f, i) => a + (cw[i] ? cP[i] * cw[i] : 0), 0) / cwt;
+  const nW = S.cit.reduce((a, c) => a + (c.job >= 0 && fs.includes(S.firms[c.job])), 0), per = Q / Math.max(1, nW);
+  // How much its customers respond to price: nobody outside sees a seller's own tests, but a seller pricing for the most
+  // profit sets its margin over cost, (p − c) ÷ p, at 1 ÷ how much its sales fall for each 1% on its price; so the
+  // sellers' posted prices over their costs (the sales-weighted average margin) read the trade's slope. No margin to
+  // read (every seller at or under its cost, or no costs to read): the prior every new seller starts from (PX_E0).
+  const pRef = empty ? null : fs.reduce((a, f, i) => a + evP(f) * wq[i], 0) / wt;
+  const lern = cwt > 0 ? fs.reduce((a, f, i) => a + (cw[i] ? Math.max(0, 1 - cP[i] / (evP(f) * 100)) * cw[i] : 0), 0) / cwt : 0, e = lern > 0 ? -1 / lern : PX_E0;
   // The cheapest price that is selling: a newcomer's first quote, before anyone has bought at it, says nothing yet.
   const fsP = fs.filter(f => evQ(f) > 0), pMin = Math.min(...(fsP.length ? fsP : fs).map(evP)), avgWage = avgWageNow();
   const EY = entryYears(), H = EY * 365, TD = townDemand(g, Q, pRef, e, true), young = n - fs.length;
@@ -888,10 +935,11 @@ function entryViewNow(g, all, fs) {
   // Its share of the town's sales at price p: sellers competing by how much they make (Cournot, see
   // entrantPrice) each make in proportion to their margin over their own marginal cost, (p − c) ÷ the sum of everyone's
   // margins, so a newcomer whose cost is above the incumbents' expects less than an equal share, and nothing where p is
-  // under its cost (the incumbents at their cost a unit at the going pay, mcE's; those just opened and itself at lrE).
+  // under its cost (the incumbents at their cost a unit as their posted pay and sales show it, pubCost; those just opened and
+  // itself at lrE).
   // (An incumbent's cost counts at most the newcomer's own: a going business could always make more the way a newcomer
   // would, buying the same kit at the same prices, so it can't expect to be the cheaper one.)
-  const lrD = lrE / 100, cI = fs.map(f => Math.min(lrD, margCost(f, hr) / 100));
+  const lrD = lrE / 100, cI = fs.map((f, i) => Math.min(lrD, cP[i] / 100));
   const shareAt = p => { if (!(p > lrD)) return 0; const m = cI.reduce((a, c) => a + Math.max(0, p - c), 0) + (young + 1) * (p - lrD); return Math.max(0, TD.D(p)) * (p - lrD) / m; };
   const X = params.startCostX;
   // How big: its share of what the town buys is the most it plans for, but a bigger kit waits longer for its
@@ -984,7 +1032,7 @@ function entryViewNow(g, all, fs) {
   // making plan to make, and its own plan), those left with unsold output undercut, down to the cost of the dearest seller
   // still needed to cover what the town buys (each seller at its own cost; newcomers, itself included, at lrE).
   if (g !== B && !empty && !isFinite(pStar) && !TD.nodes && isFinite(lrE)) {
-    const qOwn = planAt(pMin).q, sup = fs.map((f, i) => [cI[i], f.made]);
+    const qOwn = planAt(pMin).q, sup = fs.map((f, i) => [cI[i], evQ(f)]);
     for (const f of all) if (!fs.includes(f)) sup.push([lrD, f.planQ > 0 ? f.planQ : 0]);
     sup.push([lrD, qOwn]);
     if (sup.reduce((a, x) => a + x[1], 0) > Q) {
@@ -1020,25 +1068,27 @@ function entryViewNow(g, all, fs) {
     else { const top = TD.nodes ? TD.nodes[0] : Infinity; hi = lo * 2; for (let i = 0; i < PRICE_LADDER && gainAt(hi) < 0 && hi < top; i++) { lo = hi; hi *= 2; } if (gainAt(hi) < 0) hi = null; }   // (nobody buys above the top of the households' curve)
     if (hi != null) { let a = gainAt(lo) >= 0 ? lo / 2 : lo, b = hi; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (gainAt(m) >= 0) b = m; else a = m; } pLim = b; }
   }
-  return { g, n, Q, qE: p0.q, LE: p0.L, Lmax, hrE: p0.hrE, boundE: p0.bound, wE, wearE: p0.wear, e, s: TD.s, D: TD.D, EY, per, mcE, lrE, pMin, pStar, cost, cb: cbE0, kit: kit0, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP,
-    canFund() {
-      if (!EV_FUND || EV_FUND.S !== S || EV_FUND.day !== S.day) EV_FUND = { S, day: S.day, v: {} };
-      if (EV_FUND.v[g] == null) { const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30); let ok = false;
-        const books = bookMap();
-        for (const c of founderPool(Infinity)) { const t = startupTerms(c, g, avgWage, essDay, books); if (!t) break; if (t.ok) { ok = true; break; } }
-        EV_FUND.v[g] = ok;
-        const cf = S.cf || (S.cf = {}), r = cf[g] || (cf[g] = { n: 0, ok: 0 }); r.n++; if (ok) r.ok++; }   // the record of how often someone could
-      return EV_FUND.v[g];
-    } };
+  return { g, n, Q, qE: p0.q, LE: p0.L, Lmax, hrE: p0.hrE, boundE: p0.bound, wE, wearE: p0.wear, e, s: TD.s, D: TD.D, EY, per, mcE, lrE, pMin, pStar, cost, cb: cbE0, kit: kit0, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP };
 }
-// The threat of entry (see "Pricing"): the chance a newcomer opens if the industry's cheapest price is above the entry
-// price, from the real barriers: none if startups are off or there's no builder or manufacturer to fit out premises;
-// certain if someone among the would-be founders could pay for it today (own money, plus a bank loan if a bank would
-// lend); if nobody can today, how often someone could on the days the town looked (S.cf: savings grow, vaults refill).
+// The threat of entry (see "Pricing"): the chance a newcomer opens over its horizon while the industry's cheapest price
+// is above the entry price. Nobody can see would-be founders' savings or a bank's answer to them; what is public is how
+// often businesses have opened in the trade on days its cheapest price was above its entry price (S.abv, entryRecordDay):
+// none if startups are off or there's no builder or manufacturer to fit out premises; otherwise openings at that record's
+// rate a day, over the horizon (entryYears): 1 − e^−(rate × days). The record starts from the town's, and the town's from
+// the US record (new businesses about as many a year as close, EY_HAZ0 for each business there), each as if a year of such
+// days (EY_PRIOR_D) had shown it.
+const EY_PRIOR_D = 365;
 function entryThreat(v) {
   if (!v || !params.startupDays || !openFirms(B).length || !openFirms(MFG).length) return 0;
-  if (v.canFund()) return 1;
-  const r = S.cf && S.cf[v.g]; return r && r.n ? r.ok / r.n : 0;
+  const a = S.abv || { d: [], o: [] }; let oT = 0, dT = 0; for (let g = 0; g < NG; g++) { oT += a.o[g] || 0; dT += a.d[g] || 0; }
+  const town = (oT + EY_HAZ0 / 365 * Math.max(1, v.n) * EY_PRIOR_D) / (dT + EY_PRIOR_D), rate = ((a.o[v.g] || 0) + town * EY_PRIOR_D) / ((a.d[v.g] || 0) + EY_PRIOR_D);
+  return 1 - Math.exp(-rate * v.EY * 365);
+}
+// The public record behind it, at the end of each day: for each trade, whether its cheapest price is above the price at
+// which a newcomer would come (entryView's pLim), and the days it was (S.abv.d); openings on the day after such a day count in S.abv.o (foundBusiness).
+function entryRecordDay() {
+  const a = S.abv || (S.abv = { d: new Array(NG).fill(0), o: new Array(NG).fill(0), now: new Array(NG).fill(false) });
+  for (let g = 0; g < NG; g++) { const v = g === BANK ? null : entryView(g); a.now[g] = !!(v && isFinite(v.pLim) && v.pMin > v.pLim); if (a.now[g]) a.d[g]++; }
 }
 // The weekly price decision (see "Pricing"). staff: its workers today. Sets f.price (posted), f.px (what it has learned)
 // and f.yT (output it wants, units a day); may lay off. Returns the decision for the record.
@@ -1146,12 +1196,13 @@ function priceWeek(f, staff) {
   // 4. Output to match: what it expects to sell at the new price (it hires toward it daily). Selling out to rivals'
   //    customers, while its price is over its cost, it could also sell to the customers of rivals who charge more, but
   //    only those it can expect to keep: a rival that would lose its customers cuts its price to keep them as long as
-  //    selling at this price still covers its own marginal cost, so it counts only the customers of rivals that can't.
-  //    Never more than the whole town buys at that price: its sellers' units wanted today (Q0, at their
-  //    average price p0) moved along the town's demand curve (townDemand), and at least all of today's market when it
+  //    selling at this price still covers its own marginal cost (as its posted pay and sales show it, pubCost), so it counts
+  //    only the posted sales of rivals that can't. Never more than the whole town buys at that price: its own units wanted
+  //    and its rivals' posted sales (Q0, at their average price p0) moved along the town's demand curve (townDemand, from
+  //    the public household survey), and at least all of today's market when it
   //    prices at or under p0. Its own curve comes from its own price changes, and when a rival moves its price the same
   //    weeks it reads the rival's customers as its own.
-  const all = openFirms(f.g).filter(x => !x.vacant), Q0 = all.reduce((a, x) => a + Math.max(0, x.qd), 0), p0 = Q0 > 0 ? all.reduce((a, x) => a + Math.max(0, x.qd) * x.price, 0) / Q0 : p;
+  const all = openFirms(f.g).filter(x => !x.vacant), qOf = x => Math.max(0, x === f ? x.qd : x.qs || 0), Q0 = all.reduce((a, x) => a + qOf(x), 0), p0 = Q0 > 0 ? all.reduce((a, x) => a + qOf(x) * x.price, 0) / Q0 : p;   // (its own units wanted; rivals' posted sales)
   const mkt = Q0 > 0 ? townDemand(f.g, Q0, p0, h.e) : null, qMax = mkt ? Math.max(mkt.D(pc), pc <= p0 ? Q0 + (mkt.M ? mkt.M(pc) : 0) : 0) : Infinity;
   const pq = pPlan != null ? Math.min(pc, pPlan) : pc, q1 = Math.min(qAll(pq), mkt ? Math.max(mkt.D(pq), pq <= p0 ? Q0 + (mkt.M ? mkt.M(pq) : 0) : 0) : Infinity);
   //    Output it plans its capital on (f.yK, see capWant): what it would sell at the price it would charge with its inputs
@@ -1177,7 +1228,7 @@ function priceWeek(f, staff) {
   const span = Mf ? mfgSpan(f, Math.max(0, Mf.back - qMs(pc) * params.payday / 2), qAt(pc) + qMs(pc), pc) : params.payday;
   const extraC = pr => Mf ? qMs(pr) * (1 / ORDER_SHARE - 1) + (Mf.back - qMs(pr) * params.payday / 2) * RD_DAYS / span : 0;
   const q1c = Mf ? q1 * (qAt(pc) + qMs(pc)) / Math.max(1e-9, qAll(pc)) : q1, exC = Mf ? extraC : extra;
-  f.yT = cut && p * 100 > mc ? target(q1c + rivals.filter(x => x.price > p && !(margCost(x) < pc * 100)).reduce((a, x) => a + x.qd, 0), pc, exC) : target(q1c, pc, exC);
+  f.yT = cut && p * 100 > mc ? target(q1c + rivals.filter(x => x.price > p && !(pubCost(x) < pc * 100)).reduce((a, x) => a + (x.qs || 0), 0), pc, exC) : target(q1c, pc, exC);
   // 5. Workers it doesn't need to make what it expects to sell (stock aside: extra stock goes by pricing it lower): it
   //    lets them go once its output has been over that by PX_SLACK, plus two standard errors of its ~4-week sales average
   //    (small sellers' weeks swing a lot), two decisions in a row (PX_EXCESS), and keeps that much.
@@ -2603,7 +2654,7 @@ function budgetMachines(f, amt) {
   S.mOrdC = (S.mOrdC || 0) + amt; S.mOrdN = (S.mOrdN || 0) + amt / Math.max(1, p);
 }
 // What the town's businesses order in machines, as their makers see it. Machine orders are part of
-// manufacturing's demand, but they are not households' purchases: shoppers' budgets (demandTable) know nothing of them,
+// manufacturing's demand, but they are not households' purchases: the household survey's curve (demandTable) counts none of them,
 // and counting each day's unfilled instalment of the same budget again as a lost sale would read one order
 // many times over.
 // Orders are counted once, when they are placed: S.mOrd, the town's orders a day (cents, ~30-day average) and S.mOrdU
@@ -5249,7 +5300,7 @@ function foundBusiness(c, g, t) {
   f.wear0 = v ? v.wearE : 0;                                          // the wear on its starting capital it counted (cents a day; see suReal)
   if (c.job >= 0) { c.switches++; settleJob(c); }
   f.hr = (v && v.hrE > 0 ? v.hrE : 0) || avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays the rate its plan chose (its industry's going rate, or more to draw its crew: entryViewNow)
-  c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++;   // (no pay was posted to a founder)
+  c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++; if (S.abv && S.abv.now[g]) S.abv.o[g]++;   // (no pay was posted to a founder)
   return f;
 }
 // An industry's technology: its open businesses' tech weighted by their workers' output units (plain average when nobody works).
@@ -6084,7 +6135,7 @@ function tick() {
     const pay = payerOf(c), kid = isMinor(c);
     let rich = richs.get(pay); if (rich == null) { rich = richOf(pay, planOf(pay), techW); richs.set(pay, rich); }
     if (pay.wgDay !== S.day) { pay.wgDay = S.day; pay.wg = new Array(NG).fill(0); }
-    const wg = pay.wg;                                                 // the household's wants growing today (see townDemand)
+    const wg = pay.wg;                                                 // the household's wants growing today
     for (let g = 0; g < NG; g++) if (IND[g].rate) { const dw = IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * techW[g] * (kid && g !== EDU ? CHILD_NEED : 1); wg[g] += dw; c.want[g] = Math.min(200, c.want[g] + dw); }
     const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
     c.want[REP] = owned ? Math.min(200, c.want[REP] + REPAIR_RATE * owned * P.wantMult) : 0;
@@ -6153,7 +6204,7 @@ function tick() {
   // worth up to all of it: exactly its fair share when they first want it (want BUY_AT), more the longer they go without,
   // never a fixed multiple. Their money is the ceiling: what they set aside for this good from their own budget (and only
   // what they can pay: canPay). Above it they go without and spend or keep the money instead: the poorer households drop
-  // out first, so the seller sees its sales fall (the curve townDemand already assumes). Paid from cash, then savings.
+  // out first, so the seller sees its sales fall (the curve townDemand assumes). Paid from cash, then savings.
   const vals = new Map();
   const essWorth = (c, hp, g) => {
     let v = vals.get(hp);
@@ -6255,7 +6306,8 @@ function tick() {
     // (each new day weighs 1/n): its record starts at 0, and a plain 1/30 step would read a new business's demand far too low.
     { const x = Math.max(0, f.sold + f.lost - f.back), n = f.qn = (f.qn || 0) + 1;
       if (n < 30) { const a = 1 / n, d = x - f.qd; f.qd += a * d; f.qv = (1 - a) * (f.qv + a * d * d); }
-      else { f.qv += ((x - f.qd) ** 2 - f.qv) / 30; f.qd += (x - f.qd) / 30; } }
+      else { f.qv += ((x - f.qd) ** 2 - f.qv) / 30; f.qd += (x - f.qd) / 30; }
+      f.qs = (f.qs || 0) + (f.sold - (f.qs || 0)) / Math.min(n, 30); }   // units sold a day, averaged the same way: posted for all to see (shoppers it turned away are its own to know)
     if ((S.day + f.id) % 7 === 0) priceWeek(f, S.cit.filter(c => c.job === f.id));
   }
   // 5. Payday: each business pays its workers for the hours they put in since the last payday (accrued daily at its
@@ -6558,7 +6610,7 @@ function tick() {
     if (own > ownPayNow(c, avgWage, tw)) c.lowDays++; else c.lowDays = 0;
   }
   // As many as find it worth it: after each opening the next would-be founder looks again (the newcomer takes its share).
-  if (P.startupDays) for (let t = take; startupsDay(avgWage, essDay, t); ) { BP_CACHE = null; EV_FUND = null; EV_CACHE = null; t = founderTakes(avgWage); }   // after an opening the next founder sees it (the day's cached forecasts were from before it)
+  if (P.startupDays) for (let t = take; startupsDay(avgWage, essDay, t); ) { BP_CACHE = null; EV_CACHE = null; t = founderTakes(avgWage); }   // after an opening the next founder sees it (the day's cached forecasts were from before it)
   // 8. Closing: a business with nobody working closes if its industry has another open one.
   //    Its cash goes to its owners as a final dividend. Before that:
   //    - Handing off: while it's worth more running than closed by more than the wait has cost, it stays open
@@ -6602,7 +6654,8 @@ function tick() {
     f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
     for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
   }
-  suRecordDay(); S.bizDays = (S.bizDays || 0) + openFirms().filter(f => f.g !== BANK).length;                                                       // startups that closed or turned its horizon (entryYears): how they did
+  suRecordDay(); S.bizDays = (S.bizDays || 0) + openFirms().filter(f => f.g !== BANK).length;
+  townSurveyDay(); entryRecordDay();                                                       // startups that closed or turned its horizon (entryYears): how they did
   firmBankDay();                                                       // businesses bank what's above their working cash
   for (const c of S.live) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
   recordHistory();

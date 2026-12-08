@@ -12,7 +12,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   const WARM = 60;
   const sec = (keys, fn) => {
     if (ONLY && !keys.some(k => ONLY.includes(k))) return;
-    Object.assign(params, BASE); BP_CACHE = null; EV_FUND = null; EV_CACHE = null;
+    Object.assign(params, BASE); BP_CACHE = null; EV_CACHE = null;
     try { fn(); } catch (err) { errors.push(keys[0] + ": " + err.message + " " + (err.stack || "").split("\n")[1]); } };
   // (Fixture helper: brings f up to n workers taken from other industries' businesses that can spare one, never a
   // founder; so a pricing fixture's business has a crew it can lay off, not just an owner who can't be.)
@@ -948,10 +948,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // They expect to sell nothing, so their old expected sales neither weigh in the industry's price the entry price is judged
   // against nor count as units a newcomer would share; and they post its hourly rate (a rate set by what output priced 100×
   // sells for would make the industry's pay, and so a newcomer's cost, dozens of times the real one).
-  const rivalsAbove = f => { for (const r of openFirms(f.g)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; r.qd = 0; r.hr = f.hr; } };
+  const rivalsAbove = f => { for (const r of openFirms(f.g)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; r.qd = 0; r.qs = 0; r.hr = f.hr; } };
   const startAtEntry = f => { const v = entryView(f.g); if (v && isFinite(v.pLim)) f.price = f.px.pc = PX_LIMIT * v.pLim; };
   // (A3) Nobody can pay for a rival: farms' record at the banks is so bad (fixture: a huge count of defaults) that no bank
-  // will lend for a farm at any rate, and no would-be founder has half of what opening one costs. Past the entry price it sees only a partial threat (how often someone could pay on past days), so
+  // will lend for a farm at any rate, and no would-be founder has half of what opening one costs. Past the entry price it sees only the partial threat the public record of openings shows (none in farming), so
   // it keeps the full price and goes past 1.5× its marginal cost; no newcomer opens. Money adds up.
   sec(["barrierUnfunded","barrierUnfundedMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
     const gR = 0;
@@ -974,10 +974,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         const x = Math.max(0, c.cash - cap); c.cash -= x; holder.cash += x;
         const y = Math.max(0, Math.min(c.dep, c.dep + c.cash - cap)); if (y > 0) moveDep(c, holder, y); } };
     drain();
-    // (Twenty-sixth round: the record of how often someone could pay for a farm, S.cf, starts with the fixture. In the warm-up
-    // farm entry paid and founders could fund it, 4 of 5 looks on this path since founders try every trade where entry pays,
-    // so the farm began at a threat of 0.8: the easy-entry case, not this one.)
-    if (S.cf) delete S.cf[gR];
+    // (Since the threat is read from the public record of openings: the record shows no farm opening.)
+    if (S.abv) { S.abv.o[gR] = 0; S.abv.d[gR] = 0; }
     bizDefaultRate(gR, "b"); const def0 = S.bb.def[gR], fdef0 = S.bb.fdef[gR], d0 = S.day;
     // (Fixture: its till holds 20 weeks of its payroll, moved from the richest, so it keeps its crew while it prices: losing
     // money, it wouldn't borrow for wages, see wageLoan.)
@@ -986,20 +984,20 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let ok = true, funded = 0, limited = 0; const threats = [], m0 = money(), ulog = [];
     // (Tenth round: drained again just before the day's startups, since a payday's dividends reach shareholders within the
     // day, after the morning's drain: three founders opened farms with that day's dividends, no loan.)
-    const realSU = startupsDay; startupsDay = (...a) => { drain(); EV_FUND = null; return realSU(...a); };
+    const realSU = startupsDay; startupsDay = (...a) => { drain(); return realSU(...a); };
     try { for (let d = 0; d < 140; d++) { S.bb.def[gR] = 1e6; S.bb.fdef[gR] = 1e6; drain();   // (kept out of everyone's reach every day)
       rivalsAbove(f); tick(); if (money() !== S.total) ok = false;
-      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } } }
+      const L = f.pxLast; if (L && L.day === S.day) { if (L.threat >= 0.5) funded++; if (L.threat != null) threats.push(L.threat); if (L.mode === "limit") limited++; ulog.push(L.mode[0] + (L.threat ?? "") + "/" + (L.pc / entryView(gR).pLim).toFixed(2)); } } }
     finally { startupsDay = realSU; }
     out.barrierUnfunded = { chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), funded, threats, limited, newcomers: openFirms(gR).filter(x => x.founded > d0).length, log: ulog.join(" ") };
     out.barrierUnfundedMoneyConserved = ok && m0 === S.total;
     S.bb.def[gR] = def0; S.bb.fdef[gR] = fdef0; params.startCostX = cx0; });
   // (A4) Easy entry: opening a rival costs a tenth of normal and the would-be founder first in line has the money (moved to
-  // them from the richest others, every day). Whenever someone could pay for a rival, the farm limit-prices rather than
-  // risk one: no full-price decision while the threat is certain, and on limit decisions its chosen price is at most
-  // PX_LIMIT × the entry price (its test on top), unless the entry price fell more than a week's price step. (When the
-  // founder in line has just opened elsewhere and nobody else can pay, the threat drops to how often someone could pay on past days and it may
-  // charge more; a newcomer may then come, which the check allows.) Money adds up.
+  // them from the richest others, every day). While the record makes a rival likely, the farm limit-prices rather than
+  // risk one: no full-price decision while it is the only seller, and on limit decisions its chosen price is at most
+  // PX_LIMIT × the entry price (its test on top), unless the entry price fell more than a week's price step. (The farm
+  // sees the threat in the public record of openings, which the fixture sets at one a month while the price was above the entry price; a newcomer may come,
+  // which the check allows.) Money adds up.
   sec(["easyEntry","easyEntryLimitPrices","easyEntryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
     const gR = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
@@ -1007,12 +1005,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let n0; const f = openFirms(gR).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0], rivals = openFirms(gR).filter(x => x !== f);
     makeRoom(f); rivals.splice(0, rivals.length, ...openFirms(gR).filter(x => x !== f)); n0 = openFirms(gR).length;
     S.su = null;                                                         // fixture: easy entry includes confident founders (no record of startups disappointing yet)
+    if (S.abv) { S.abv.d[gR] = 300; S.abv.o[gR] = 10; }   // fixture: the public record shows a farm opening every month when farm prices were above the entry price (easy entry is seen in how often rivals come)
     const topUp = () => { const fo = founderPool()[0], essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30), need = Math.round(2 * (entryView(gR)?.cost ?? 0) + 60 * essDay + housingCost(fo));   // kept topped up each day (they spend spare cash)
       for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (fo.cash >= need) break; const y = Math.min(need - fo.cash, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; } };
     believe(f); startAtEntry(f);
     let ok = true, limits = 0, over = 0, funded = 0; const m0 = money(), log = [];
     for (let d = 0; d < 140; d++) { topUp(); const pc0 = f.px.pc; rivalsAbove(f); tick(); if (d < 10) if (money() !== S.total) ok = false;
-      const L = f.pxLast; if (L && L.day === S.day) { if (entryView(gR).canFund()) funded++; log.push(L.mode[0] + (L.threat == null ? "" : L.threat) + "/" + (L.pc / entryView(gR).pLim).toFixed(2) + "/" + openFirms(gR).length); if (L.mode === "limit") { limits++; if (L.pc > L.lim * (1 + 1e-9) && L.pc < pc0 / (1 + params.priceWeek / 100) * (1 - 1e-9)) over++; } } }
+      const L = f.pxLast; if (L && L.day === S.day) { if (L.threat >= 0.5) funded++; log.push(L.mode[0] + (L.threat == null ? "" : L.threat) + "/" + (L.pc / entryView(gR).pLim).toFixed(2) + "/" + openFirms(gR).length); if (L.mode === "limit") { limits++; if (L.pc > L.lim * (1 + 1e-9) && L.pc < pc0 / (1 + params.priceWeek / 100) * (1 - 1e-9)) over++; } } }
     out.easyEntry = { funded, limits, over, chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), newcomers: openFirms(gR).length - n0, log: log.join(" ") };
     out.easyEntryLimitPrices = funded >= 3 && limits >= 3 && over === 0 && log.every(m => m[0] !== "f" || m.split("/").at(-1) !== "1");   // (sixteenth round: was endsWith("1"), which also matched 11 sellers)
     out.easyEntryMoneyConserved = ok && m0 === S.total; params.startCostX = cx0; });
@@ -1136,7 +1135,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const fo = founderPool()[0], m0 = money();
     mono.qd = 10 * mono.made; for (const r of rivals) { r.qd = 0; r.stock = 0; r.made = 0; }
     let v; for (let i = 0; i < 6; i++) { BP_CACHE = null; EV_CACHE = null; v = entryView(g); if (!v || !isFinite(v.pLim)) break; mono.price = 1.5 * v.pLim; for (const r of rivals) r.price = 100 * mono.price; }   // (as above: no entry price, no change)
-    BP_CACHE = null; EV_FUND = null; EV_CACHE = null; v = entryView(g);
+    BP_CACHE = null; EV_CACHE = null; v = entryView(g);
     // The founder holds half of what opening costs, or more where no bank could lend half: all but half of the most any
     // bank could lend today. (Eleventh round: the cost is read once the market is set, as in (4b); read before, it was
     // the kit for the old market, and since the newcomer's price is found over the whole demand curve (entrantPrice) the
@@ -1145,8 +1144,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let k = Math.max(Math.round(cost / 2), cost - Math.floor(room / 2)) - spare(fo);
     if (k < 0) { const y = Math.min(-k, fo.cash); fo.cash -= y; S.live.filter(c => c !== fo).sort((a, b) => a.cash - b.cash || a.id - b.id)[0].cash += y; }
     for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (k <= 0) break; const y = Math.min(k, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; k -= y; }
-    const own0 = spare(fo); EV_FUND = null; EV_CACHE = null; v = entryView(g);
-    const lone = openFirms(g).filter(x => x.made > 0 || x.stock > 0).length === 1, funded = v.canFund(), nbl = S.bl.length, n0 = openFirms(g).length;
+    const own0 = spare(fo); EV_CACHE = null; v = entryView(g);
+    const lone = openFirms(g).filter(x => x.made > 0 || x.stock > 0).length === 1, funded = !!startupTerms(fo, g, avgWageNow(), essDay, bookMap())?.ok, nbl = S.bl.length, n0 = openFirms(g).length;
     // That day's startup step; if the founder first in line would rather save up a while (waitBetter) the next in line asks
     // the day after, so it is followed for up to two weeks of ticks (the industry's rival priced 100× it every day).
     startupsDay(avgWageNow(), essDay);
@@ -1177,9 +1176,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // The lone seller charges 50× its marginal cost and the town buys only 2% of what it wants of the good a day there
     // (as in the traced runs: 1-2.5 units a day at a 10-4,000× markup).
     const T = demandTable(g); if (!T) throw new Error("fixture: no households' table");
-    mono.price = 50 * margCost(mono) / 100; mono.qd = 0.02 * T.Qn; for (const r of rivals) { r.qd = 0; r.stock = 0; r.made = 0; r.price = 100 * mono.price; }
+    mono.price = 50 * margCost(mono) / 100; mono.qd = mono.qs = 0.02 * T.Qn; for (const r of rivals) { r.qd = r.qs = 0; r.stock = 0; r.made = 0; r.price = 100 * mono.price; }
     let v;
-    BP_CACHE = null; EV_FUND = null; EV_CACHE = null; v = entryView(g);
+    BP_CACHE = null; EV_CACHE = null; v = entryView(g);
     // The founder holds half of what opening costs at these prices, beyond a month of basics (ninth round: measured after the
     // seller's price is set, since groceries at 50× cost raise a month of basics too; measured before, at the old prices,
     // the founder's spare money was gone once the price was set and nobody could found it).
@@ -1188,14 +1187,14 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let k = Math.round(cost / 2) - spare(fo);
     if (k < 0) { const y = Math.min(-k, fo.cash); fo.cash -= y; S.live.filter(c => c !== fo).sort((a, b) => a.cash - b.cash || a.id - b.id)[0].cash += y; }
     for (const o of S.live.filter(c => c !== fo).sort((a, b) => b.cash - a.cash || a.id - b.id)) { if (k <= 0) break; const y = Math.min(k, Math.floor(o.cash / 2)); o.cash -= y; fo.cash += y; k -= y; }
-    const own0 = spare(fo); EV_FUND = null; EV_CACHE = null; v = entryView(g);
-    const lone = openFirms(g).filter(x => x.made > 0 || x.stock > 0).length === 1, funded = v.canFund(), nbl = S.bl.length, n0 = openFirms(g).length;
+    const own0 = spare(fo); EV_CACHE = null; v = entryView(g);
+    const lone = openFirms(g).filter(x => x.made > 0 || x.stock > 0).length === 1, funded = !!startupTerms(fo, g, avgWageNow(), essDay, bookMap())?.ok, nbl = S.bl.length, n0 = openFirms(g).length;
     // That day's startup step; if the founder first in line would rather save up a while (waitBetter) the next in line asks
     // the day after, so it is followed for up to two weeks of ticks (the industry's rival priced 100× it every day).
     startupsDay(avgWageNow(), essDay);
     const fresh = () => openFirms(g).find(x => x !== mono && !rivals.includes(x) && x.founded > S.day - 15);
     let ok = money() === S.total && depositsBacked();
-    for (let d = 0; d < 14 && !fresh(); d++) { mono.price = 50 * margCost(mono) / 100; mono.qd = 0.02 * demandTable(g).Qn; for (const r of rivals) r.price = 100 * mono.price; tick(); if (money() !== S.total) ok = false; }
+    for (let d = 0; d < 14 && !fresh(); d++) { mono.price = 50 * margCost(mono) / 100; mono.qd = mono.qs = 0.02 * demandTable(g).Qn; for (const r of rivals) r.price = 100 * mono.price; tick(); if (money() !== S.total) ok = false; }
     const nf = fresh(), l = nf && nf.loan != null ? S.bl[nf.loan] : null, oneLoan = S.bl.length >= nbl + 1 && S.bl.slice(nbl).filter(x => x.f === (nf && nf.id)).length === 1;
     for (let d = 0; d < 30; d++) { tick(); if (money() !== S.total) ok = false; }
     const deep = v.mcE / 100 * 1.5, ratio = v.D(deep) / v.D(v.pMin);
@@ -1229,7 +1228,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const empty = () => { for (const f of fs) { f.km = 0; f.mBud = 0; f.stock = 0; for (const c of S.cit) if (c.job === f.id) layOff(c, f); } };   // (no crew either: with the minimum-output rule a crew with no machines still makes a little)
     empty(); tick();
     empty(); for (const f of fs) f.made = 0;                       // (they would rebuy machines and rehire: kept at none, the trade stays empty)
-    BP_CACHE = null; EV_CACHE = null; EV_FUND = null;
+    BP_CACHE = null; EV_CACHE = null;
     const v = entryView(g);
     out.emptyTradeView = !!v && v.Q === 0 && isFinite(v.pStar) && v.D(v.pStar) > 0 && v.cost > 0;
     // Its forecast moves day to day (wants, budgets, prices of kit); a founder must open there within 60 days, and on the day
