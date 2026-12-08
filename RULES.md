@@ -431,8 +431,11 @@ money with a market maker", "market makers can compete for clients by charging l
   keeping it (`keepWorth`: what it brings a month, kept up or run down, at what their money costs or earns them: the
   mortgage rate on what they owe, their savings rate on their equity, a debt's rate if they're in debt; their own home
   brings the rent they'd pay instead, the cheapest empty home's ask for what it's worth to them, `ownUse`, and nobody sells
-  while no home is empty to let; if their money runs out first, only until then, then a forced sale) against selling it
-  (`listPlan` with no holding income: the price when it sells, discounted for the wait). They list when selling is worth
+  while no home is empty to let) against selling it (`listPlan` with no holding income: the price when it sells,
+  discounted for the wait). One whose money runs out (`runway`) must sell by then, so keeping it means a week of what it
+  brings and the same choice next week, listing then with a week less to sell in (`listPlan` with the shorter deadline);
+  within a week of running out, a forced sale. So they list when waiting a week costs more than it brings: when the time
+  the record says a sale takes starts to press on their deadline, not as soon as their money is running down. They list when selling is worth
   more and take it off the market when it no longer is. Listing costs nothing and a home keeps earning while listed, so
   the test counts the sale alone (counting both would make a high-ask listing always worth trying). No credit against a
   home exists, so borrowing isn't an option.
@@ -440,6 +443,9 @@ money with a market maker", "market makers can compete for clients by charging l
   rent × the share of time let, λ ÷ (λ + μ), from the letting and tenancy records. The lowest rent is a cent (letting
   costs nothing an empty home doesn't).
 - **Buyers bid**: each has the most they'd pay; the top bidder pays the runner-up's most (at least the ask).
+- **Turned away for want of money**: a bank counts each borrower it turns away once a day (one buyer asking about several
+  homes is one customer). A buyer already turned away today doesn't ask again for a loan no bank they ask has the money
+  for (their public `lendCap`): the answer could only be no.
 
 ### Choosing, buying, renting
 - **Each household values a home by its own taste** (Nathan, 2026-12-03; `tasteOf`, `homeShape`). A standard home is worth

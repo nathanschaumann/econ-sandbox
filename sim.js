@@ -1932,7 +1932,8 @@ function offerFrom(b, q) {
 }
 // The borrower takes the lowest offer they'd accept (accept(offer): e.g. a home buyer's payment against their rent) from a
 // bank that has the money (canLend). The bank whose acceptable offer was lowest but couldn't fund it counts it as turned
-// away (b.ratDay), which raises what its scarce money costs (b.lam, bankRateDay). Returns the offer, or null with q.why =
+// away (b.ratDay), which raises what its scarce money costs (b.lam, bankRateDay); a bank counts each borrower it turns away
+// once a day (its first request: one customer asking about several homes is one customer). Returns the offer, or null with q.why =
 // "risk" (no bank would lend at any rate), "price" (no offer they'd take) or "money" (no bank with the money).
 // Whether some bank would make loan q today (an offer and the money to lend it), without the side effects of asking.
 function wouldLend(q, books = null) { return bankList().some(b => { const o = offerFrom(b, q); return !!o && canLend(b, q.amt, books || (books = bookMap()), 0); }); }   // (books built only once some bank makes an offer)
@@ -1944,7 +1945,11 @@ function bestOffer(q, books, c = null, out = 0, accept = null, banks = bankList(
   offers.sort((x, y) => x.r - y.r || x.b.id - y.b.id);
   // Turned away for money counts toward a bank's scarcity price (b.ratDay -> b.lam) only if it could have made the loan with
   // more money in its vault: its equity allows a loan that size. A loan bigger than that is no sign its money is too cheap.
-  const turnedAway = b => { if (q.amt <= Math.max(0, b.eq / CAP_REQ - books.get(b.id).L)) { b.ratDay += q.amt; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1; } };
+  const turnedAway = b => {
+    if (!(q.amt <= Math.max(0, b.eq / CAP_REQ - books.get(b.id).L))) return;
+    if (q.who != null) { const k = b.id + ":" + q.who; if (S.taDay !== S.day) { S.taDay = S.day; S.taSeen = new Set(); } if (S.taSeen.has(k)) return; S.taSeen.add(k); if (c) c.taDay = S.day; }
+    b.ratDay += q.amt; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1;
+  };
   for (const o of offers) if (canLend(o.b, q.amt, books, c && c.bk === o.b.id ? out : 0)) { if (o !== offers[0]) turnedAway(offers[0].b); return o; }
   turnedAway(offers[0].b); q.why = "money";
   return null;
@@ -4097,13 +4102,16 @@ function ownUse(h) {
   return alt * homeShape(h, t);
 }
 // What keeping it is worth to its owner: what it brings a month (holdRent), kept up or run down, whichever is worth more
-// (incomeValue), at what their money costs or earns them (their ρ less wear). One whose money runs out in s.D days holds
-// it only that long, then must sell it at what a forced sale fetches.
+// (incomeValue), at what their money costs or earns them (their ρ less wear). One whose money runs out in s.D days must
+// sell by then, and keeping it now means choosing again next week: a week of what it brings, then listing it next week
+// with a week less to sell in (listPlan with D a week shorter, a week more worn and a week later: e^(−7ρ)). Within a
+// week of running out, keeping it means a forced sale when the money runs out.
 function keepWorth(h, s) {
   const r = holdRent(h); if (!isFinite(r)) return Infinity;
-  const y = Math.max(1e-6, s.rho - s.w), v = incomeValue(h, r, y * 365);
-  if (!(s.D > 0)) return v;
-  const q = Math.exp(-y * s.D); return v * (1 - q) + q * forcedWorth(h, -s.rentIn);
+  const y = Math.max(1e-6, s.rho - s.w);
+  if (!(s.D > 0)) return incomeValue(h, r, y * 365);
+  if (s.D <= 7) { const q = Math.exp(-y * s.D); return r / 30 * s.D + q * forcedWorth(h, -s.rentIn); }
+  return r / 30 * 7 + Math.exp(-7 * s.rho) * listPlan(h, Object.assign({}, s, { D: s.D - 7 }), 0).w;
 }
 // How many days a person's money lasts (cash, savings, shares, money in funds, and once retired their retirement account):
 // when what they can expect to earn a day falls short of their own costs (ownDay), their money over the shortfall; 0 when
@@ -4311,6 +4319,9 @@ function housingDay(essDay) {
         const loan = price - Math.max(0, own);
         if (loan > 0) {
           if (!fit(price, loan, mortgagePay(loan, minRate), minRate)) return null;
+          // Already turned away today for want of bank money: they don't ask again for a loan no bank they ask has the
+          // money for (lendCap is public), since the answer can only be no.
+          if (c.taDay === S.day && !myBanks.some(b => canLend(b, loan, books, Math.max(0, own - c.cash)))) { if (why) why.money = loan; return null; }
           const acc = o => fit(price, loan, o.pay, o.r), q = mortTerm(c, loan, value, own, 0, acc).q, o = bestOffer(q, books, c, Math.max(0, own - c.cash), acc, myBanks);
           if (!o) { if (why && q.why === "money") why.money = loan; return null; }
         } else if (!fit(price, 0, 0, 0)) return null;
