@@ -1082,7 +1082,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       lowDown = rateOf({ ...base, amt: Math.round(0.95 * V), lgd: Math.max(0, (0.95 * V - FORE_REC * V) / (0.95 * V) * bizLGD()) });
     // a founder: the same startup loan, with the business expected to earn a lot, or nothing beyond their pay
     const g = 0, cost = entryView(g)?.cost ?? 0, em = 4 * annuity(cost, 10, 84);   // (a seven-year loan's payment)
-    const bizRich = rateOf(bizQ(c, cost, RESALE * cost, g, em, 10 * em, 0, 84)), bizBare = rateOf(bizQ(c, cost, RESALE * cost, g, em, 0, 0, 84));
+    const bizRich = rateOf(bizQ(c, cost, newKitFetch(g, cost), g, em, 10 * em, 0, 84)), bizBare = rateOf(bizQ(c, cost, newKitFetch(g, cost), g, em, 0, 0, 84));
     out.loanRisk = { safe, poorer, noSavings: noSav, bankrupt, down5: lowDown, founderProfitable: bizRich, founderPayOnly: bizBare, bankRate: b.rate };
     // (2) Beyond the profit peak it refuses: a borrower whose income barely covers the payment is offered (if at all) no
     //     more than the rate where its expected return peaks, and a higher rate would earn less; one with no income at all
@@ -1225,7 +1225,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       BP_CACHE = null; EV_CACHE = null; const v = entryView(g); fs.forEach((f, i) => { [f.km, f.mBud, f.stock, f.made] = sv[i]; }); EV_CACHE = null; return v ? v.profitH / v.need : 0; };
     const pays = {}; for (const x of [0, 1, 3, 4, 5, 6, 8, 9]) if (openFirms(x).length) pays[IND[x].id] = +payOf(x).toFixed(2);
     const g = [0, 1, 3, 4, 5, 6, 8, 9].filter(x => openFirms(x).length).sort((a, b) => payOf(b) - payOf(a))[0], fs = openFirms(g), d0 = S.day;
-    const empty = () => { for (const f of fs) { f.km = 0; f.mBud = 0; f.stock = 0; for (const c of S.cit) if (c.job === f.id) layOff(c, f); } };   // (no crew either: with the minimum-output rule a crew with no machines still makes a little)
+    const empty = () => { for (const f of fs) { f.km = 0; f.mBud = 0; f.stock = 0; for (const c of S.cit) if (c.job === f.id) layOff(c, f); } };   // (no crew either)
     empty(); tick();
     empty(); for (const f of fs) f.made = 0;                       // (they would rebuy machines and rehire: kept at none, the trade stays empty)
     BP_CACHE = null; EV_CACHE = null;
@@ -1307,23 +1307,24 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const bldg = x => S.lots.some(L => L.biz && L.biz.of === x.id && L.biz.occ === x.id && L.biz.u * 0.8 >= BIZ_EMPTY_U);
     { const f = openFirms().filter(x => ![B, BANK].includes(x.g) && x.founded === 0 && !x.cls.some(id => !S.cl[id].wage) && tenure(x) === "Owned" && bldg(x)).sort((a, b) => b.revY - a.revY)[0] || openFirms().filter(x => ![B, BANK].includes(x.g) && tenure(x) === "Owned" && bldg(x)).sort((a, b) => a.founded - b.founded)[0], wage0 = coLoanOf(f);
       for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u *= 0.8; syncKb(f); f.km *= 0.8; const n0 = S.cl.length, v0 = vaultTotal(), bs = buildingSeller(), bc0 = bs.cash, fc0 = f.cash;
-      const rev = f.revY * 365, tc = capWant(f, reqYield(), rev, buildWait()).reduce((a, b) => a + b, 0) * kAdj(), wl = capWant(f, bizRate(f.g) / 100, rev, buildWait());   // as invest() does: the builders' wait lowers what buildings are worth
-      const amt = Math.round(Math.min((wl[0] + wl[1]) * kAdj(), tc));
+      const rev = f.revY * 365, wc = capWant(f, ownReq(f), rev, buildWait()), sx = [f.tsPay, f.sxN, f.sxM, f.sxV]; kSalesSeen(f); const pc = kPace(f, ownReq(f), wc); [f.tsPay, f.sxN, f.sxM, f.sxV] = sx;   // (invest sees the same payday's sales)
+      const tc = wc[0] * pc[0] + wc[1] * pc[1], wl = capWant(f, bizRate(f.g) / 100, rev, buildWait());   // as invest() does: the builders' wait lowers what buildings are worth
+      const amt = Math.round(Math.min(wl[0] * pc[0] + wl[1] * pc[1], tc));
       // The offer it should take: the lowest from a bank with the money, at a rate at which it still wants that much capital.
-      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev, buildWait()); return (w[0] + w[1]) * kAdj(); }, q = coTerm(f, amt, o => wantAt(o.r) >= amt).q;   // the term it picks (owners' money, and its risk of not keeping up)
+      const books = bookMap(), wantAt = r => { const w = capWant(f, r / 100, rev, buildWait()); return w[0] * pc[0] + w[1] * pc[1]; }, q = coTerm(f, amt, o => wantAt(o.r) >= amt).q;   // the term it picks (owners' money, and its risk of not keeping up)
       const best = bankList().map(b => offerFrom(b, q)).filter(o => o && wantAt(o.r) >= amt).sort((x, y) => x.r - y.r || x.b.id - y.b.id).find(o => canLend(o.b, amt, books));
       const canLend_ = amt >= CO_MIN * rev && !!best;
       invest(f, 0); const l = S.cl[n0];
       out.companyLoanCase = l ? "made" : "refused (no bank with the money, or no offer it would take)";
       out.companyLoan = !canLend_ ? !l && ok() : !!l && l.f === f.id && l.rate === best.r && l.bk === best.b.id && v0 - vaultTotal() === l.amt && bs.cash - bc0 + (f.cash - fc0) === l.amt && coLoanOf(f) === l.amt + wage0 && bizLoanOf(S.cit[0]) >= 0 && ok();
-      // Closing: rivals buy its machines at half price, the rest is scrapped; its buildings and land stay on their lots (to its
+      // Closing: businesses that want machines buy them at the last buyer's bid, the rest is scrapped; its buildings and land stay on their lots (to its
       // biggest owner, or sold to pay the loan); the proceeds repay the loan, the rest is written off.
       const rival = openFirms(f.g).find(x => x !== f), rk0 = rival ? rival.km : 0, scrap0 = S.kScrap, cv = capValM(f), wo0 = S.coWritten, mine = bizLotIdx().filter(i => S.lots[i].biz.of === f.id && S.lots[i].biz.occ === f.id), lent = bizLotIdx().filter(i => S.lots[i].biz.of === f.id && S.lots[i].biz.occ >= 0 && S.lots[i].biz.occ !== f.id).map(i => [i, S.lots[i].biz.occ]);   // (what it used itself; and buildings it owned that other businesses lease)
-      const rc0 = rival ? rival.cash : 0, sold0 = S.kSold;
+      const rc0 = rival ? rival.cash : 0, sold0 = S.kSold, soldN0 = S.kSoldN || 0;
       f.mBud = 0; closeCapital(f);
       const raised = S.kSold - sold0;
-      out.closingSellsCapital = f.kb === 0 && f.km === 0 && coLoanOf(f) === 0 && f.cls.length === 0 && raised <= cv * RESALE + 1 && Math.abs((S.kScrap - scrap0) + raised / RESALE - cv) < cv * 1e-6 + 2 / RESALE
-        && (!rival || (rival.km >= rk0 && rc0 - rival.cash <= raised)) && depositsBacked() && money() === S.total;
+      out.closingSellsCapital = f.kb === 0 && f.km === 0 && coLoanOf(f) === 0 && f.cls.length === 0 && raised >= 0 && Math.abs((S.kScrap - scrap0) + ((S.kSoldN || 0) - soldN0) - cv) < cv * 1e-6 + 2
+        && (!rival || rival.km >= rk0) && depositsBacked() && money() === S.total;
       out.closingEmptiesProperty = mine.length > 0 && mine.every(i => { const P = S.lots[i].biz; return P && P.occ === -1 && P.of !== f.id && (P.oc >= 0 || P.of >= 0); })
         && lent.every(([i, t]) => { const P = S.lots[i].biz; return P && P.occ === t && P.of !== f.id && (P.oc >= 0 || P.of >= 0); })   // its tenants stay, with a new landlord && !S.lots.some(L => L.biz && (L.biz.occ === f.id || L.biz.of === f.id))
         && spaceOptions(6, 1000000).some(o => o.kind === "lease") && money() === S.total;   // an empty building any new business can lease
