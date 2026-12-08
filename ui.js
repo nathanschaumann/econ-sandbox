@@ -270,7 +270,7 @@ cvMoney.addEventListener("mouseleave", () => { ui.hoverMoney = null; hideChartTi
 /* ---- Saving rate: share of the last 30 days' income not spent ---- */
 const cvSave = document.getElementById("cvSave");
 let saveGeom = null;
-const SAVE_TIP = "Share of citizens' income (wages, dividends, rent and interest received) not spent on goods, rent, mortgage or debt payments, over the last month (whole pay periods).";
+const SAVE_TIP = "Share of townspeople's income not spent over the last month. Income includes what their funds earn for them; paying down a loan's principal counts as saving.";
 function drawSave() {
   const { ctx, w, h } = prep(cvSave);
   const data = S.hist.save, len = data.length, [i0, i1] = rangeIdx(len);

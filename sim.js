@@ -2402,7 +2402,7 @@ function collect(c, amt, counts = false) {                                      
   if (x > 0 && payOut(c, x)) {
     const toInt = Math.min(x, c.debtInt), prin0 = c.debt - c.debtInt;
     if (c.debtBiz > 0 && prin0 > 0) c.debtBiz -= Math.min(c.debtBiz, Math.round((x - toInt) * c.debtBiz / prin0));   // business-loan part shrinks in step
-    bank.cash += toInt; bank.res += x - toInt; c.debt -= x; c.debtInt -= toInt; paid = x; c.debtPaid = (c.debtPaid || 0) + x; if (counts) addOut(x);
+    bank.cash += toInt; bank.res += x - toInt; c.debt -= x; c.debtInt -= toInt; paid = x; c.debtPaid = (c.debtPaid || 0) + x; if (counts) addOut(toInt);   // (only the interest is spending: principal paid down is saving)
   }
   if (c.debt === 0) { c.debtBiz = 0; c.bizDefAmt = 0; }
   if (amt > paid && c.rentDebt > 0) paid += payRentDebt(c, amt - paid);
@@ -2533,7 +2533,8 @@ function bizLoanDay() {
     const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
     if (l.mm && S.cit[l.ci].fund && S.cit[l.ci].cash < pay) fundRaise(S.cit[l.ci], pay, fundToday(), true);   // a fund short of a payment sells shares to make it
     if (payOut(S.cit[l.ci], pay)) {
-      addOut(pay); const bank = S.firms[l.bk];
+      if (l.mm) S.fi -= Math.min(pay, int); else addOut(Math.min(pay, int));   // interest only (principal is saving); a fund's interest comes out of its clients' income
+      const bank = S.firms[l.bk];
       bank.cash += Math.min(pay, int); bank.res += pay - Math.min(pay, int); l.bal -= pay - Math.min(pay, int); l.missed = 0;
       if (l.bal <= 0) endBizLoan(l);
     } else if (++l.missed >= 3) bizDefault(l);
@@ -3910,8 +3911,8 @@ function housingDay(essDay) {
     if (h && !l.walk && !h.fore && walkAway(c, h, l)) { l.walk = true; S.walkaways++; }
     l.due += 30;
     if (!l.walk && payOut(c, l.pay)) {
-      addOut(l.pay);
       const int = Math.round(l.bal * l.rate / 100 / 12), prin = Math.min(l.bal, l.pay - int), bank = S.firms[l.bk];
+      addOut(l.pay - prin);   // (the interest is spending; principal paid down is saving)
       bank.cash += l.pay - prin; bank.res += prin; l.bal -= prin; l.missed = 0;
       if (l.bal <= 0) { l.closed = true; h.loan = null; }
     } else if (++l.missed >= 3 && !h) { closeLoan(l, 0); S.mr.def++; }   // nothing built to take yet: what's owed becomes their debt
@@ -4261,7 +4262,7 @@ function prepayLoans(f, amt) {
 // huge yearly dividend and send the price far up.
 function payOwners(f, amount, capital = 0) {
   let dpaid = 0;
-  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (!c.trust && !c.fund) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
+  for (const o of f.owners) { const c = S.cit[o.ci], amt = Math.floor(amount * o.shares / f.shares); c.cash += amt; c.divs += amt; if (c.fund) S.fi += amt; else if (!c.trust) addInc(c, amt); c.lastDiv = (c.lastDivDay === S.day ? c.lastDiv : 0) + amt; c.lastDivDay = S.day; dpaid += amt; }
   for (let r = 0; dpaid < amount; r++, dpaid++) { const c = S.cit[f.owners[r % f.owners.length].ci]; c.cash++; c.divs++; c.lastDiv++; }
   f.divTotal += amount; f.dps = (f.dps || 0) + amount / f.shares;   // per share since the index last counted it
   if (amount - capital > 0) f.divLog.push({ day: S.day, ps: (amount - capital) / f.shares });   // per share, for buyers' trailing yield
@@ -4908,7 +4909,7 @@ function fundDay(F, avgPay) {
   const n = F.rn = (F.rn || 0) + 1, a = Math.max(1 / MM_REC, 1 / n), m0 = F.rR || 0;
   F.rR = m0 + a * (r - m0); F.rV = (1 - a) * (F.rV || 0) + a * (r - m0) ** 2;
   const mine = ownUnits(F), fee = feeNow(m), v = F.U > 1e-9 ? Math.max(0, (F.U - mine) * navG * fee / 365) : 0;
-  if (v > 0 && A > 2 * v) { addUnits(m, F, v * F.U / (A - v)); addInc(m, v); S.mmFees = (S.mmFees || 0) + v; }
+  if (v > 0 && A > 2 * v) { addUnits(m, F, v * F.U / (A - v)); addInc(m, v); S.fi -= v; S.mmFees = (S.mmFees || 0) + v; }   // (the fee is its manager's income and comes out of the clients')
   F.nav = F.U > 1e-9 ? Math.max(0, fundAssets(F)) / F.U : 1;
   const take = v + (F.U > 1e-9 ? F.sprDay * mine / F.U : 0);
   F.spr = F.spr + a * (F.sprDay - F.spr); F.feeDay = v;
@@ -6642,7 +6643,9 @@ function recordHistory() {
       e.mv.push(Math.round(last ? f.closePS * f.shares : f.sp * f.shares) / 100);
       e.tr.push(Math.round((last ? f.tr * ((f.dps || 0) + (f.closeDepPS || 0)) / f.spPrev : f.tr) * 100) / 100);
     } }
-  // Saving rate: share of the last ~30 days' income not spent. Blank until a full window exists.
+  // Saving rate: share of the last ~30 days' income not spent. Blank until a full window exists. Income: wages, rent,
+  // interest, dividends, and what funds earn for their clients (dividends less the funds' loan interest and fees);
+  // spending: goods, rent, and the interest part of loan payments (principal paid down is saving).
   h.flowInc.push(S.fi); h.flowOut.push(S.fo); S.fi = 0; S.fo = 0;
   const n = h.flowInc.length;
   const win = Math.max(1, Math.round(SAVE_DAYS / params.payday)) * params.payday;   // whole pay periods, or paydays alias into the average
