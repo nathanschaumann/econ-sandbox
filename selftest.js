@@ -146,7 +146,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     }
     const vault0 = vaultTotal(), fromDep = Math.max(0, t2.own - poor.cash), emp = poor.job >= 0 && S.firms[poor.job].g !== BANK ? S.firms[poor.job] : null, ed0 = emp ? emp.dep : 0;   // leaving their job, their employer pays them from its till, then its savings
     const f2 = t2.ok ? foundBusiness(poor, g2, t2) : null, l2 = f2 && f2.loan != null ? S.bl[f2.loan] : null;
-    out.startupGetsLoan = !!l2 && l2.amt === t2.loan && t2.loan > 0 && t2.own > 0 && l2.rate === t2.o.r && l2.bk === t2.o.b.id && (l2.rate >= S.firms[l2.bk].rate + BL_MARGIN - 0.01 || l2.peak) && l2.pay === annuity(l2.amt, l2.rate, l2.n) && BL_TERMS.includes(l2.n)
+    out.startupGetsLoan = !!l2 && l2.amt === t2.loan && t2.loan > 0 && t2.own > 0 && l2.rate === t2.o.r && l2.bk === t2.o.b.id && (l2.rate >= S.firms[l2.bk].rate - 0.01 || l2.peak) && l2.pay === annuity(l2.amt, l2.rate, l2.n) && BL_TERMS.includes(l2.n)
       && vault0 - vaultTotal() === t2.loan + fromDep + (emp ? ed0 - emp.dep : 0) && bizLoanOf(poor) === t2.loan && ok();
     out.bizLoan = l2 ? { cost$: Math.round(t2.cost / 100), own$: Math.round(t2.own / 100), loan$: Math.round(t2.loan / 100), rate: l2.rate, mortgage: S.rate, pay$: Math.round(l2.pay / 100) } : { refused: t2 && t2.why, industry: IND[g2].id };
     // 3. The founder takes another job and has nothing to pay with; the business paid nothing (so it can't hire
@@ -380,7 +380,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.gdpChartsDrawn = ink(cvGdp) > 200 && ink(cvGdpPc) > 200 && !!gdpGeom.total?.area && !!gdpGeom.pc?.area && gdpGeom.total.legendEnd <= gdpGeom.total.area.x1 && gdpGeom.pc.legendEnd <= gdpGeom.pc.area.x1;
       const G = gdpSeries(); out.gdpEnd = { realPc: Math.round(G.realPc.at(-1)), nomPc: Math.round(G.nomPc.at(-1)), real: Math.round(G.real.at(-1)) }; }
     out.rateSeries = H.rate.length === n && H.bizRate.length === n && H.rate.every(v => Number.isFinite(v) && v >= RATE_MIN)
-      && H.bizRate.every((v, i) => Number.isFinite(v) && v >= H.rate[i] + BL_MARGIN - 0.01) && H.rate.at(-1) === S.rate;
+      && H.bizRate.every((v, i) => Number.isFinite(v) && v >= H.rate[i] - 0.01) && H.rate.at(-1) === S.rate;
     out.rateChartDrawn = ink(cvRate) > 200 && rateGeom != null;
     drawTech();
     out.techSeries = TECH_G.every(g => H.tech[g].length === n && H.tech[g].every(v => Number.isFinite(v) && v >= 1 - 1e-9)) && H.tech[BANK].every(v => v === 1)
@@ -1095,7 +1095,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // (3) A bank that is short raises its rates and its savings rate rather than turning borrowers away at a low rate: on
     //     days it turns borrowers away, the price of its money (b.lam) climbs LAM_UP a day, so the same borrower is offered a
     //     higher rate (not refused); a short bank (the one with the least savings) raises its savings rate a step when that
-    //     wins its rivals' savers (rivals paying SAV_GAP less than its new rate). With nobody turned away b.lam falls.
+    //     wins its rivals' savers (rivals paying 0.5 less than its new rate). With nobody turned away b.lam falls.
     const rivals = bankList().filter(x => x !== b);
     const keep = { rate: b.rate, lam: b.lam, ratDay: b.ratDay, lastLoan: b.lastLoan, sav: b.sav, rq: JSON.parse(JSON.stringify(b.rq)), bx: { ...b.bx }, ratM: b.ratM }, rsav = rivals.map(x => x.sav);
     const o0 = offerFrom(b, { ...base }); const lam0 = b.lam;
@@ -1106,13 +1106,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const books = bookMap(), sb = bankList().sort((x, y) => books.get(x.id).D - books.get(y.id).D || x.id - y.id)[0], sk = { sav: sb.sav, lam: sb.lam, rate: sb.rate };
     const srv = bankList().filter(x => x !== sb), srs = srv.map(x => x.sav);
     sb.lam = 8 * LAM_UP; sb.rate = Math.round((sk.rate - sk.lam + sb.lam) * 100) / 100;
-    sb.sav = Math.max(SAV_GAP, Math.min(sb.rate - 1.5 - SAV_STEP, 2)); for (const r of srv) r.sav = sb.sav + SAV_STEP - SAV_GAP;
+    sb.sav = Math.max(0.5, Math.min(sb.rate - 1.5 - SAV_TICK, 2)); for (const r of srv) r.sav = sb.sav + SAV_TICK - 0.5;
     const savUp = savRateFor(sb, books), sav1 = sb.sav, rivalSav = srv[0].sav;
     Object.assign(sb, sk); srv.forEach((r, i) => { r.sav = srs[i]; });
     for (let d = 0; d < 8; d++) { b.ratDay = 0; bankRateDay(b, 0); }
     const lamDown = b.lam;
     out.shortBank = { lamUp: +lamUp.toFixed(2), before: o0 && o0.r, after: o1 && o1.r, savBank: sb.name, sav: sav1, savChosen: savUp, rivalSav, lamAfterQuiet: lamDown };
-    out.shortBankRaisesRates = !!o0 && !!o1 && Math.abs(lamUp - 8 * LAM_UP) < 1e-6 && o1.r > o0.r + 1 && savUp === Math.round((sav1 + SAV_STEP) * 100) / 100 && lamDown < lam0 + 8 * LAM_UP;
+    out.shortBankRaisesRates = !!o0 && !!o1 && Math.abs(lamUp - 8 * LAM_UP) < 1e-6 && o1.r > o0.r + 1 && savUp === Math.round((sav1 + SAV_TICK) * 100) / 100 && lamDown < lam0 + 8 * LAM_UP;
     Object.assign(b, keep, keep0); rivals.forEach((r, i) => { r.sav = rsav[i]; });
     out.loanPricingMoneyConserved = ok() && m0 === S.total; });
   // (4) A profitable monopoly draws a funded rival: an industry where one business sells (the one with fewest businesses; any
