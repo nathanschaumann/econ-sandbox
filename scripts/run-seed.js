@@ -46,7 +46,7 @@ const med=a=>{a=a.slice().sort((x,y)=>x-y); return a.length?a[a.length>>1]:null;
 const r={}; for (const k of ['w','cpi','u','f','g','hl','own','p0','p1']) r[k]=A[k]/A.n; r.bm=A.bm/Math.max(1,A.bmn);
 const dv=sumC('divs')-d0, ea=sumC('earned')-e0;
 const su=[...SU.values()].filter(e=>e.done); const real=e=>(e.sales-e.wages-e.wear*e.days)/(3*365)*30;
-const gr=S.hist.gdpReal; const gdpPc = gr ? gr.slice(-30).reduce((a,b)=>a+b,0)/30*365/S.live.length/100 : null;
+const gr=S.hist.gdpReal; const gdpPc = gr ? gr.slice(-365).reduce((a,b)=>a+b,0)/Math.min(365,gr.length)*365/S.live.length/100 : null;
 const SR=[]; if (SR0) for (const [c,[e0,m0]] of SR0) { if (c.dead||c.job<0) continue; const de=c.earned-e0; if (de>0) SR.push(+((c.cash+c.dep+stocksOf(c)+raValue(c)-m0)/de).toFixed(3)); }
 const ad=S.live.filter(c=>!isMinor(c));
 const LH=S.houses.filter(h=>!h.gone), NB=S.houses.filter(h=>h.spec), bl=new Map(); for (const h of NB) if (h.apt) bl.set(h.bldg,(bl.get(h.bldg)||0)+1);
