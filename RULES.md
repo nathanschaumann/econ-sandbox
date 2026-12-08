@@ -167,12 +167,17 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   first, property and capital sold to cover loans, machines sold secondhand (see Capital) or scrapped; the founder's
   unpaid loan becomes their debt.
 - **Required yield** (Nathan, 2026-12-07: each owner their own): a person wants what their money earns elsewhere
-  (`oppRate`: the higher of their bank's savings rate and the dearest loan they pay; a fund's margin loan counts) plus
+  (`oppRate`: the higher of their bank's savings rate and the dearest loan they pay) plus
   their own premium for risk (`riskPremium`: their risk aversion 2-6, the same taste that sizes their share holdings,
   × `PREMIUM_PER_RA` 1.25%, so 2.5-7.5%). A business's owners decide together, weighted by shares (`ownReq`): capital,
   payouts, loan prepayment, closing, share values, builders' margins. Landlords and building investors use their own
   (`reqYieldOf`). Where nobody in particular chooses (a newcomer's horizon, market rent of business property, a home's
   income value to a buyer in general, pension funds) the adults' average (`reqYield`). No floor.
+  **A fund asks what its clients ask** (`fundReq`): the unit-weighted average of its unit holders' own required yields
+  (its market maker's stake included), not the rate on its own margin loans. A fund's loans are its market maker's bet
+  on closing price gaps; when they counted, one fund's small loan at 200%+ became the required yield of every business it
+  held, so their share values, capital and closing tests followed it (seed 1, day 91-93: the farm's `ownReq` 9% to 109%,
+  the market's value $7.5M to $2.9M in a day).
 
 ## Capital: buildings and machines
 - **Capital** (Nathan: "machines and buildings that businesses invest in"): buildings (from builders, 3%/yr wear) and
@@ -339,8 +344,10 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 money with a market maker", "market makers can compete for clients by charging lower fees or posting larger returns",
 "market makers shouldn't divide their money evenly across all businesses, they should be profit seeking".)
 - **A fund** per market maker (`makeFund`): a non-person record in `S.cit` (`F.fund`, like the retirement pool) holding
-  cash (clients' money, counted with pocket cash in the money check), shares, and loans in its own name. Clients own units
-  (`p.fu`); a unit is worth (cash + shares at their last price − loans) ÷ units (`navOf`), so gains and losses are
+  cash (clients' money, counted with pocket cash in the money check), shares, and loans in its own name (and savings only
+  when a business it owns closes with savings its bank can't pay out, `closeDeposits`; these count in its unit value and
+  pass on with its cash when it closes). Clients own units
+  (`p.fu`); a unit is worth (cash + savings + shares at their last price − loans) ÷ units (`navOf`), so gains and losses are
   shared pro rata. Money in buys units at that value; money asked back is paid from the fund's cash, the fund selling
   into waiting bids only at or above its own reservation price for that business; what can't be paid waits (`s.out`).
 - **Fee**: a yearly share of clients' money (not the market maker's own stake), taken daily as new units for the market
@@ -511,9 +518,8 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   anything. In a 1-year seed-1 trace with the guard off, health, transit, restaurants, manufacturing, schools and
   entertainment emptied and stayed empty 150-250 days. Fix entry's view of an empty trade first.
 - **One-person businesses** make most short paydays (sales under a full wage).
-- **Required yields follow fund loans**: funds count their ~30% margin loans as their opportunity cost, so businesses
-  the funds own require 20-50% a year (median `ownReq` in a seed-2 trace rose from ~10% to ~50% over two years): they
-  hold less capital and are valued low.
+- **Required yields still follow the savings rate's spikes**: a bank in trouble paying ~38% on savings lifts everyone's
+  `oppRate`, so in seed 1 the median `ownReq` went from ~7% to ~45% in years 3-4 even with no fund loans counting.
 - **Secondhand machines** often fetch little (median 1-70% of new across businesses in a seed-2 trace): few businesses
   have a gap at once.
 - **Machine maker** crews still swing with investment waves; it can over-stock.
@@ -522,11 +528,22 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
 - **Market rent from a few leases** still drives `essDay` (and so `investable` and other cushions), landlords' yardstick
   and owners' keep/repair sums; "Price ÷ yearly rent" reads oddly.
 - **Home glut**: asks fall to `HZ_LO` and each sale pulls the level down; builders mostly put up Basic studios.
-- **Shares**: at the start people want far fewer shares than they hold (all money is ~$1M against ~$9.7M of shares), so
-  they ask money back from the funds and prices settle at ~0.35-0.5 of value (index ~25-40 in the first two years); the
-  funds borrow heavily against those discounts; values switch between the carrying-on and closing figures, and a share
-  that hasn't traded keeps a stale price in a fund's unit value. More businesses open than before the funds (~50 vs ~30
-  by year 2, seed 1); not traced.
+- **Shares still trade at ~0.6 of their value** (traced 2026-12-08, seeds 1-2). Three causes, none fixed yet:
+  - *Two risk scales*: values use a premium of risk aversion × `PREMIUM_PER_RA` (1.25%, i.e. a market variance of 1.25%
+    a year at a full stake), while the funds size holdings by mean-variance on `RV0` (14.6% a year, per business and
+    for the common swing) and then on measured `f.fv`/`S.vfv` (100-500% a year). At a price equal to value a fund with
+    risk aversion 4 wants ~8% of its money in shares (seed 1, day 10: the farm's reservation price 499 against a value
+    of ~950), so prices settle where expected returns reach ~60% a year. Tying `RV0` to `PREMIUM_PER_RA` (4 towns × 5
+    years) lifted price/value to 0.88 on its own but real GDP fell to $9,162; on top of `fundReq` funds borrowed at ~47%
+    and GDP fell to $8,988.
+  - *Measured earnings risk is mostly the valuation's own jumps*: in 3-year traces about half of the squared 90-day
+    changes of `fundPS` come from flips between carrying on and closing (`earnView` against `divYear`), the rest from
+    `ownReq` and lumpy trailing dividends; the market's dividends themselves vary ~5% a year.
+  - *Tiny trades reprice whole businesses*: index days of ±20-60% come from $1-3 trades between funds (often among
+    20+ small funds with opinions ±26% apart) setting the farm's last price; fund unit values, clients' fund records
+    (`F.rV`, 200-1500% a year) and banks' fund-loan pricing (`fundQ`) all read those marks. Clients judging funds without
+    the record (holdings' risk only) cut early withdrawals (day 10: $1.5M asked back per fund to none) but alone left
+    GDP lower ($9,674).
 - **Fund loans** run ~33% a year: funds expect a share's gap to its value to close within a year (`fundPlan`'s er), so
   borrowing at that rate still pays them, and banks lend since the shares cover most of a default. Mortgages ~11%,
   company loans ~19% in a 4-town, 5-year run. Funds' cash swings widely (from none to most of a fund's book): the

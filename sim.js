@@ -4126,7 +4126,7 @@ function housingDay(essDay) {
       const int = Math.round(l.bal * l.rate / 100 / 12), prin = Math.min(l.bal, l.pay - int), bank = S.firms[l.bk];
       addOut(l.pay - prin);   // (the interest is spending; principal paid down is saving)
       bank.cash += l.pay - prin; bank.res += prin; l.bal -= prin; l.missed = 0;
-      if (l.bal <= 0) { l.closed = true; h.loan = null; }
+      if (l.bal <= 0) { l.closed = true; if (h) h.loan = null; }   // (h null: a rebuild on credit paid off before it was finished)
     } else if (++l.missed >= 3 && !h) { closeLoan(l, 0); S.mr.def++; l.fd = W; }   // nothing built to take yet: what's owed becomes their debt
     else if (l.missed >= 3 && !h.fore) {
       h.fore = true; S.foreclosures++; S.mr.def++; l.fd = W; if (h.occ === l.ci) evict(h, true);
@@ -4496,9 +4496,13 @@ function payOwners(f, amount, capital = 0) {
 /* What each owner wants their money to earn in a business (their required yield): what the same money earns them
    elsewhere at no risk, plus what they ask for bearing a business's ups and downs.
    - Elsewhere (oppRate): the higher of their own bank's savings rate and the dearest loan they are paying (a cent put in a
-     business is a cent not used to pay that loan down). A fund borrowing against its shares counts that loan's rate.
+     business is a cent not used to pay that loan down).
    - For the risk: their own taste (riskPremium), the same risk aversion that sizes how much of their money they put in
-     shares (riskAversion, 2-6, a fund's being its market maker's), at PREMIUM_PER_RA a year for each unit of it.
+     shares (riskAversion, 2-6), at PREMIUM_PER_RA a year for each unit of it.
+   - A fund holds its shares for its clients, so what its money must earn is what its unit holders ask of theirs, each
+     weighed by their units, its market maker's own stake included (fundReq). Not the rate on its own margin loans: those
+     are its market maker's bet on closing price gaps, and counting them made one fund's small loan at 200%+ the required
+     yield of every business it held (their values, capital and closing tests followed it).
    A business's owners decide together, each counting as much as the shares they hold (ownReq). Where nobody in particular
    is choosing (a newcomer not yet known, what a building lets for in general) the town's average of what its adults ask
    is used (reqYield). */
@@ -4514,7 +4518,16 @@ function oppRate(c) {
   const b = S.firms[c.bk], sav = (b && b.sav != null ? b.sav : S.savAvg != null ? S.savAvg : params.saveRate) / 100;
   return Math.max(sav, (S.ryDebt.m.get(c.id - 1) || 0) / 100);
 }
-const reqYieldOf = c => oppRate(c) + riskPremium(c);
+const reqYieldOf = c => c.fund ? fundReq(c) : oppRate(c) + riskPremium(c);
+function fundReq(F) {   // (every fund's, worked out once a day: one pass over everyone's stakes)
+  if (!S.frq || S.frq.day !== S.day) {
+    const m = new Map();
+    for (const p of S.cit) if (!p.fund) for (const s of stakesOf(p)) if (s.u > 0) { const a = m.get(s.m) || [0, 0]; a[0] += s.u * (oppRate(p) + riskPremium(p)); a[1] += s.u; m.set(s.m, a); }
+    S.frq = { day: S.day, m };
+  }
+  const a = S.frq.m.get(F.id - 1), m = mgrOf(F);
+  return a && a[1] > 0 ? a[0] / a[1] : oppRate(m) + riskPremium(m);
+}
 function ownersBy(f, fn, dflt) {                                       // the owners' figure, each weighed by their shares
   let a = 0, n = 0; for (const o of f.owners || []) { a += fn(S.cit[o.ci]) * o.shares; n += o.shares; }
   return n > 0 ? a / n : dflt();
@@ -4904,11 +4917,11 @@ function forceSell(c, f) {
 const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60, MM_FEE0 = 0.01, MM_FEE_STEP = 0.0025, MM_FEE_WIN = 90, MM_REC = 180, MM_START = 2;
 const fundRows = () => (S.funds || []).map(i => S.cit[i]).filter(F => F.open);
 const fundLoans = F => S.bl.filter(l => !l.closed && l.ci === F.id - 1);
-const fundAssets = F => F.cash + stocksOf(F) - bizLoanOf(F);           // what it's worth to its unit holders (cents)
+const fundAssets = F => F.cash + (F.dep || 0) + stocksOf(F) - bizLoanOf(F);   // what it's worth to its unit holders (cents; dep: a closing business's savings its bank couldn't pay out, closeDeposits)
 const navOf = F => FRZ ? frozen(FRZ.nav, F, () => navOf0(F)) : navOf0(F);
 const navOf0 = F => F.U > 1e-9 ? fundAssets(F) / F.U : 1;              // a unit, at market prices
 const navBookOf = F => FRZ ? frozen(FRZ.navB, F, () => navBookOf0(F)) : navBookOf0(F);
-const navBookOf0 = F => F.U > 1e-9 ? (F.cash + shareBook(F) - bizLoanOf(F)) / F.U : 0;   // a unit, shares at book value (finWorth)
+const navBookOf0 = F => F.U > 1e-9 ? (F.cash + (F.dep || 0) + shareBook(F) - bizLoanOf(F)) / F.U : 0;   // a unit, shares at book value (finWorth)
 const stakesOf = p => p.fu || [];
 const stakeIn = (p, F) => stakesOf(p).find(s => s.m === F.id - 1) || null;
 const stakeOf = p => stakesOf(p).reduce((a, s) => a + s.u * navOf(S.cit[s.m]), 0);       // their money in funds (cents)
@@ -5077,7 +5090,7 @@ const fundRf = F => (S.firms[mgrOf(F).bk]?.sav || 0) / 100;
 // Its money to invest, as its market maker sees it: cash, and shares at its own values (not the last sale's price: its own
 // sales would otherwise mark its money down and push its next asks lower), less loans and what clients asked back.
 function fundEq(F, fund = fundToday()) {
-  const m = mgrOf(F); let x = F.cash - bizLoanOf(F) - outAsked(F);
+  const m = mgrOf(F); let x = F.cash + (F.dep || 0) - bizLoanOf(F) - outAsked(F);
   for (const h of F.hold) { const f = S.firms[h.f]; if (!f.closed) x += h.shares * (fund[f.id] > 1 ? valueOf(m, f, fund) : f.sp); }
   return x;
 }
@@ -5145,6 +5158,8 @@ function fundBorrow(F, fund, fs) {
     return;
   }
 }
+// x cents of fund F's savings (a closing business's savings its bank couldn't pay out, closeDeposits) to p's savings.
+function depTo(F, p, x) { if (!(x > 0)) return; F.dep -= x; p.dep += x; ibPay(S.firms[F.bk], S.firms[p.bk], x); }
 // Close fund F (its market maker quits, retires or dies, or it's broke).
 function closeFund(F) {
   const fi = F.id - 1, m = mgrOf(F); cancelOrders(fi, null);
@@ -5161,7 +5176,7 @@ function closeFund(F) {
       if (l.bal > 0) bizDefault(l); else endBizLoan(l);
     }
     for (const p of holders) { const s = stakeIn(p, F); F.U -= s.u; dropStake(p, s); }
-    to = m; m.cash += F.cash; F.cash = 0;
+    to = m; m.cash += F.cash; F.cash = 0; depTo(F, m, F.dep || 0);
     for (const h of F.hold.slice()) moveShares(S.firms[h.f], fi, m.id - 1, h.shares);
     props(); F.U = 0; if (loans) S.mmBroke = (S.mmBroke || 0) + 1;
     return;
@@ -5170,7 +5185,7 @@ function closeFund(F) {
   if (others.length) {
     // Into the largest other fund: its unit value doesn't move; each holder's stake keeps its value.
     const G = others[0], navF = navOf(F), navG = navOf(G); to = G;
-    G.cash += F.cash; F.cash = 0;
+    G.cash += F.cash; F.cash = 0; depTo(F, G, F.dep || 0);
     for (const h of F.hold.slice()) moveShares(S.firms[h.f], fi, G.id - 1, h.shares);
     for (const l of fundLoans(F)) l.ci = G.id - 1;
     for (const p of holders) { const s = stakeIn(p, F), out = s.out, u = s.u * navF / navG; dropStake(p, s); if (!(u > 0)) continue; addUnits(p, G, u); if (out > 0) { const t = stakeIn(p, G); t.out = Math.max(t.out || 0, out); } }
@@ -5182,8 +5197,9 @@ function closeFund(F) {
   for (const l of fundLoans(F)) l.ci = m.id - 1;
   if (debt > 0) claims.push([m, debt]);
   const tot = claims.reduce((a, c) => a + c[1], 0) || 1;
-  const cash0 = F.cash;
-  for (const [p, c] of claims) { const x = Math.floor(cash0 * c / tot); F.cash -= x; p.cash += x; }
+  const cash0 = F.cash, dep0 = F.dep || 0;
+  for (const [p, c] of claims) { const x = Math.floor(cash0 * c / tot); F.cash -= x; p.cash += x; depTo(F, p, Math.floor(dep0 * c / tot)); }
+  depTo(F, m, F.dep || 0);
   for (const h of F.hold.slice()) {
     const f = S.firms[h.f], n0 = h.shares;
     for (const [p, c] of claims) { const q = Math.floor(n0 * c / tot); if (q > 0) moveShares(f, fi, p.id - 1, q); }
@@ -6886,7 +6902,7 @@ const realEstate = c => homeValue(c) + propsOfC(c);                    // plus b
 // A fund's record: its book less what its unit holders own (nothing while it has any); theirs: their units at book value.
 function finWorth(c) {
   if (c.trust) return penUnits() * navBook();
-  if (c.fund) return c.cash + shareBook(c) - bizLoanOf(c) - c.U * navBookOf(c);
+  if (c.fund) return c.cash + (c.dep || 0) + shareBook(c) - bizLoanOf(c) - c.U * navBookOf(c);
   return c.cash + c.dep + shareBook(c) + c.rentClaim - loanOf(c) - bizLoanOf(c) - c.debt - c.rentDebt + c.ra * navBook() + stakeBook(c);
 }
 function netWorth(c) { return c.trust ? penUnits() * navMkt() : c.fund ? 0 : finWorth(c) - shareBook(c) + shareValue(c) + realEstate(c) + c.ra * (navMkt() - navBook()) + stakeOf(c) - stakeBook(c); }   // shares, funds and retirement accounts at market price
