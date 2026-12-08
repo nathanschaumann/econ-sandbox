@@ -1,6 +1,7 @@
 # Econ Sandbox
 
 A small-town economy simulation in the browser (served at nschaumann.com/econ-sandbox by GitHub Pages straight from this repo's main branch, github.com/nathanschaumann/econ-sandbox, public).
+index.html links its scripts and CSS with `?v=<content hash>` so browsers never mix a cached old script with a new one (scripts are cached 4 h). `scripts/stamp-assets.sh` updates them; the local pre-commit hook (`.git/hooks/pre-commit`, not in the repo) runs it, so recreate that hook in a fresh clone.
 
 ## Files
 - `index.html` — markup only; loads `style.css`, `sim.js`, `ui.js`.
