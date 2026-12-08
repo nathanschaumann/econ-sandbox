@@ -237,29 +237,41 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   profit goes to equity until there, the rest is paid out (released equity is not a dividend record: `f.capBack`). Below
   that it sells new shares to its biggest savers and the retirement pool (`bankRaise`), counting loans it turned away
   for want of money while equity earns more than owners require.
-- **Savings rate**: reviewed monthly, a step up, same or down by what a year of savings won or lost earns it (counting the
-  pocket cash its savers would bank, `savRateFor`). A bank whose vault turns savers away raises it the same day to what
-  brings in enough (`bankRescueSav`). Savers look monthly (a tenth) and move for 0.5+ points.
+- **Savings rate**: monthly, the rate from 0 to its lending rate that pays it best (`savRateFor`): savings it would win
+  from rivals or lose to them (savers who'd move at each gap, judged from its own savers and taken to be like its
+  rivals'), times what a lent dollar earns it, less the interest on all its savings, counting the pocket cash its savers
+  would bank. A bank whose vault turns savers away raises it the same day to what brings in enough (`bankRescueSav`).
+- **Moving banks** (savers and businesses, monthly when interest is paid): to the best-paying bank when a year's extra
+  interest on their balance beats their own cost of switching (`saverCost`, `firmSwitchCost`: two hours of their time
+  at what an hour of it earns them; a business at its hourly rate).
 - **Scarcity price** (`b.lam`): +0.25 points on a day it turns away a borrower who'd have taken the offer and whom its
   equity allowed; −0.1 on a day it turns nobody away; no ceiling. The quarterly base-rate test moves the base rate.
-- **Interbank overnight market** (`interbankDay`): short banks borrow from those above reserve (ask savings + 0.5 points).
+  (Still fixed steps: see Open problems.)
+- **Interbank overnight market** (`interbankDay`): short banks borrow from those above reserve; a lender asks what the
+  money is worth to it (its savings rate plus its own `b.lam`), a short bank bids up to its own rate.
 - **Failure**: equity below zero, or refusing withdrawals 30 days running. The bank with most equity takes its savers and
-  loans (loans at 80%); savers and overnight lenders share the shortfall; owners lose everything. No deposit insurance.
+  loans, buying the loans at what it expects them to bring in (`bookWorth`: each loan's balance less its expected loss
+  over what's left of it, at the odds and loss share it was priced at); savers and overnight lenders share the shortfall;
+  owners lose everything. No deposit insurance.
 - **Loss record** (`S.bkLoss`): losses ÷ loans on the books at the month's start, weighted by dollars lent, fading a 36th
   a month. Feeds equity buffers and bank founding.
 
 ## Loans
 - **Each loan priced for its borrower** (Nathan: loans judged on expected profit and risk; refuse beyond the profit peak).
   Default odds = track record (mortgages town-wide; business loans by trade; founders' loans and construction loans each
-  their own record, `bizDefaultRate(g, kind)`, `conBase`) × payment-to-income term × past record (bankruptcy) ÷ savings
-  cushion. Loss if default = what collateral doesn't cover × the written-off share. The bank offers the lowest rate that
-  earns its own rate (plus a business margin) up to the profit peak, after **its owners' cost of the risk to their stake**
+  their own record, `bizDefaultRate(g, kind)`, `conBase`) × how the odds move with payment burden, savings cushion and
+  past record (bankruptcy, past defaults). That shape is learned monthly from the town's loan record (`pdFit`: each
+  loan's burden, cushion and record at signing, the loan-years it ran and whether it defaulted; most-likely fit, starting
+  from a weak prior belief). Loss if default = what collateral doesn't cover × the written-off share. The bank offers the
+  lowest rate that earns its own rate (the same for businesses and people) up to the profit peak, after **its owners' cost of the risk to their stake**
   (`stakeCost`: one loan near the size of the equity costs a lot, many small ones almost nothing). Borrowers ask the
   banks they shop (see Housing) and take the cheapest offer that still pays them.
 - **Terms**: the borrower picks the term (1-30 years, `BL_TERMS`) whose payments are worth least to them at what their own
-  money earns, plus the cost of payments pushing them under (`coTerm`, `defaultCost`, `ruinP`: Brownian first passage on
-  their own cash swings).
-- **Kinds**: mortgages (fixed, 30 years, "Down payment" setting, banks' 35% payment-to-income rule `DTI`); founders'
+  money earns, plus the cost of payments pushing them under (`coTerm`, `mortTerm`, `defaultCost`, `ruinP`: Brownian first
+  passage on their own cash swings; a person's income swings as a job does at the town's unemployment record, and a
+  default costs a home buyer what they put in plus the foreclosure bill).
+- **Kinds**: mortgages (fixed rate, the term the borrower picks, "Down payment" setting; whether income carries the
+  payment is priced, not capped); founders'
   loans (personally guaranteed); company loans (`coLoan`, the business's capital backs them); wage loans (24 months,
   unsecured, after a year, only what cash flow repays); construction loans (`conLoan`, below); rebuild loans
   (`rebuildOnCredit`, a mortgage on the home being built, only if the rebuilt home is worth more than it costs); repair
@@ -460,7 +472,7 @@ money with a market maker", "market makers can compete for clients by charging l
 Speed, Price change per week, Raise to switch at once, Skill gaps, Builder layoffs after, Start a business after,
 Startup costs, Research payoff, Payday every, How fast wants grow, Sickness, Retired year is worth, Birth rate,
 Disasters, Building permits, Starting mortgage rate, Starting savings rate, Down payment, Starting cash, Industry owners.
-Kept limits besides these: 10% reserve and 8% equity (law), 35% payment-to-income (banks), 40-hour week, 30 apartments a
+Kept limits besides these: 10% reserve and 8% equity (law),  40-hour week, 30 apartments a
 building, want meter −50..200, retirement contributions ≤ 15% and pensions ≤ 25% of wages, share issues 90 days apart,
 output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule.
 
@@ -492,3 +504,10 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   still limiting new-share issue and forced-sale prices.
 - **Price level**: the first-year surge from the start's spare money; some towns drift down as money piles into vaults.
 - High inequality (Gini ~0.7).
+- **Bank lending rate still moves in fixed steps** (`b.lam` ±0.25/0.1 a day, base-rate test ±0.5 a quarter, 1.5% floor).
+  Tried: pricing scarce money as a sealed-bid auction over each bank's month of applications, with the base at a lent
+  dollar's cost. Borrowers' bids run to hundreds of points (small loans, buyers with a large housing gain), and with the
+  base at cost the savings rate and lending rate chase each other (each set from the other) and through the overnight
+  rate; rates swung 1-150% and credit to the funds exploded. A replacement needs the savings rate and the lending rate
+  chosen together, and banks' market power (few banks) in the base rate.
+- **New-bank equity floors** (`BANK_EQ0`: 2% of all money to found one, 1% as the raise floor) are still fixed.
