@@ -89,6 +89,20 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   worth wage × (1 + its value to that worker).
 - **Retirement accounts**: 0-15% of pay (none for ~30%), locked until retirement, drawn down to 90, passed to heirs, safe
   from bankruptcy.
+- **The pool invests for its members as the funds do** (Nathan: every agent chooses; `trustPlan`, `trustTrade`). Each
+  business that beats its bank's savings rate gets er ÷ (risk aversion × variance) of its money (er as in the funds'
+  plan: a year's dividends plus closing the gap to its value over the price). It holds for income (pensions are paid
+  from what holdings pay and the cash it keeps), so its variance is the swing of each business's posted earnings over a
+  year (`trustVar`: payday earnings' variance ÷ their mean², ÷ paydays a year; with no record of earning money, `f.fv`
+  as the funds judge it), never price swings; the whole book is sized so its expected return over savings is worth its
+  risk, its holdings counted as moving together (it can't see how they co-move); the rest stays in savings at its bank.
+  Risk aversion = its members' own (`trustRA`: each member's, weighed by their account plus what their pensions are
+  worth). **Cash it keeps** (`trustCashWant`): months' payouts less contributions (`S.trRec`, the last `TRUST_REC` 12
+  months) beyond its savings must be sold into the waiting bids at a discount d (to its values, best bids first, for the
+  largest month); it keeps the j-th largest month, j = months × (er − savings) ÷ (12 × d). **Trading**: takes offers
+  under its reservation price and sells into bids above it, each up to what it wants at that price; what it still wants
+  at the last price waits there; buys from savings beyond the cash it keeps, best expected return first. A month's
+  payouts its savings can't cover are sold into every waiting bid, best first (`trustRaise`): pensions are owed.
 
 ## Jobs and pay
 - **Hourly pay**: each business posts one rate `f.hr` for a 1.0× worker; a worker earns rate × productivity × their own
@@ -154,14 +168,15 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 - **Owner-operators alone draw what is left** (`solo`): not a missed payroll; whether running it is worth it is their own
   job-market choice (`mineOf`). Before a lone founder leaves, its co-owners may offer more pay if that costs less than
   the business earns over its capital sold (`c.disc`, `f.fdisc`).
-- **Owners choose to stop** (`ownersEarnY`): on a short payday, after the layoffs, and whenever it stands empty, the owners
-  compare its earnings record (free cash growth a payday; for a young business weighed with its founder's forecast by
-  how far such forecasts can be trusted, `forecastSpread`; a day-0 business with neither, its expected dividends,
-  `earnView`) at their required yield (`ownReq`) with what closing would fetch (`closeFetch`: the property it owns at
-  business-property value, its machines sold secondhand today). At or below, with a rival open, they let the crew go /
-  close. Builders do this once they hold no prepaid orders. An empty business whose rate is under what keeps a worker in
-  essentials raises it to that if the business still beats closing after the raise. **The last business in a trade never
-  closes** (it keeps looking for staff): a newcomer can't yet judge an empty trade (see Open problems).
+- **Owners choose to stop** (`ownersEarnY`): on a short payday, after the layoffs, and whenever it stands empty, the
+  owners compare its earnings record (free cash growth a payday; for a young business weighed with its founder's
+  forecast by how far such forecasts can be trusted, `forecastSpread`; a day-0 business with neither, its expected
+  dividends, `earnView`; the forecast is the owners' own knowledge, used in their own choices only) at their required
+  yield (`ownReq`) with what closing would fetch (`closeFetch`: the property it owns at business-property value, its
+  machines sold secondhand today). At or below, with a rival open, they let the crew go / close. Builders do this once
+  they hold no prepaid orders. An empty business whose rate is under what keeps a worker in essentials raises it to that
+  if the business still beats closing after the raise. **The last business in a trade never closes** (it keeps looking
+  for staff): a newcomer can't yet judge an empty trade (see Open problems).
 - **Hand-off and sale** (Nathan approved): an owner may sell the whole stake to someone for whom it pays better than
   their job, at its value (at least its cash plus `closeFetch`); the price pays the founder's loan first. Closing: savings
   first, property and capital sold to cover loans, machines sold secondhand (see Capital) or scrapped; the founder's
@@ -235,7 +250,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 - **Horizon** (`entryYears`): 1 ÷ (owners' required yield + the town's closures per business-year).
 - **Track record** (`suTrack`): realised ÷ expected profit by trade, ratio of sums, shrunk toward the town's, counting
   young startups for the months they've run; founders, banks and incumbents scale forecasts by it. A founder values
-  their own stake at their own forecast in the first year (`f.ev0`), then the larger of dividends and what it earns.
+  their own stake at their own forecast in the first year (`f.ev0`, `ownValue`), then the larger of dividends and what it
+  earns. Nobody else knows the forecast.
 - **Startup cost** = the planned kit × "Startup costs"; premises the cheapest of leasing, buying, or a lot plus building
   (`spaceOptions`), each with its wait and a payroll reserve for it (`o.wc`). A kit with no buildings waits for no builder.
 - **Financing** (`financeTerms`): the founder puts in what they can keeping a month of costs; a loan is taken only if the
@@ -320,11 +336,18 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   heirs) in their own business and banks' owners ("founders keep their own shares, and sell directly to the market
   makers"); they sell into waiting bids when short of cash and, on their look days, what they hold beyond what they want
   (`wantStock`, `bestAsk`). The bidders are the funds and the retirement pool, so founders sell only to them.
-- **What a share is worth** (`fundPS`, Nathan, 2026-12-06: what the owner will actually get): cash per share + expected
-  dividends ÷ its owners' required yield (`ownReq`); if closing is the owners' better choice, what closing pays
-  (`closeValPS`, with its capital at `closeFetch`). A business under a year old is valued on `ownersEarnY` (its founder's forecast, its
-  record taking over), not early payouts scaled up. Each person's value = fundamentals × market mood × their own view
-  (`valueOf`, `OPINION_SD`). No momentum.
+- **What a share is worth** (`fundPS`, Nathan, 2026-12-06: what the owner will actually get; only from what the valuer
+  can see): cash per share + expected dividends ÷ its owners' required yield (`ownReq`); if closing is the better choice
+  on what outsiders see (`pubView`), what closing pays (`closeValPS`, with its capital at `closeFetch`). Expected
+  dividends = the last year's posted dividends; a business under a year old: what it earns as an outsider judges it
+  (`pubEarnY`): its posted record (free cash growth a payday) weighed with what similar businesses pay out (`peerPay`:
+  dividends ÷ sales, a bank's net interest, of the businesses in its trade with a year behind them, else of all of them,
+  × its own sales; with nobody a year old, its posted accounts: sales less payroll, wear and rent) by how far each can
+  be trusted (the peers' figure as far off as their payout ratios differ, shrunk as if `SU_PRIOR` had been off by the
+  whole figure). Not its founder's private forecast (only the founder values on it, `ownValue`), not early payouts
+  scaled up, not a fixed share of sales. A bank's record is its net interest less payroll (its free cash moves with
+  lending and savers). Each person's value = that × their own view (`valueOf`, `OPINION_SD`). No shared market mood, no
+  momentum.
 - **Trading activity** (Nathan, 2026-12-06): each person has a fixed activity 0..1 (`investAct`): the most active look
   daily, the most passive every 90 days (`LOOK_MAX_DAYS`, `lookChance`), at funds and (holders) at their own shares.
 - **New businesses' shares** (`openingAsk`, Nathan, 2026-12-06): the founder asks high and lowers each day nobody buys;
@@ -378,7 +401,7 @@ money with a market maker", "market makers can compete for clients by charging l
   market maker's own debt (`bizDefault`), collected or written off as any.
 - **Clients** (any adult, in funds other than their own) look at their own pace (`lookChance`): each fund's expected
   return over their savings rate after its posted fee, forward-looking from what it holds at their own values (no
-  momentum), plus how its record has beaten the funds' average (skill), and its variance (holdings' risk blended with its
+  momentum: its past returns don't count), and its variance (holdings' risk blended with its
   record's swings as the record grows, `MM_REC` days weighing as much; `fundOutlook`). They pick the fund with the best
   return for its risk, hold E ÷ (risk aversion × variance) of what they could put at risk (investable savings plus
   stakes) there, ask back what's in any other fund, and hold nothing if no fund beats savings. Anyone short of a month's
@@ -391,8 +414,8 @@ money with a market maker", "market makers can compete for clients by charging l
 - **Closing a fund** (`closeFund`): clients, holdings, loans and business property move to the largest other fund at both
   funds' unit values (nobody gains or loses); with no other fund, loans become the market maker's own and everything is
   shared out in kind by claim; a broke fund pays the banks its cash and the rest is its market maker's debt.
-- **Banks raising equity** sell new shares to the funds (what each plan wants at that price, from spare cash) and the
-  retirement pool (`bankRaise`); a forced sale's last resort is the fund with the most cash that values the share at
+- **Banks raising equity** sell new shares to the funds and the retirement pool (what each plan wants at that price,
+  from spare cash beyond what it keeps; `bankRaise`); a forced sale's last resort is the fund with the most cash that values the share at
   the price.
 - **Estates and bankruptcy**: stakes pay estate debts and bankruptcy as far as the funds can pay today; the rest of the
   units pass to the heirs in equal parts.

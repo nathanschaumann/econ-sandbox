@@ -69,7 +69,7 @@ const UC_GRID = 0.01;
 // worth; it cuts only when the job market lets it, never because it is losing money. A payroll its cash can't cover comes from a
 // company loan over WAGE_LOAN_MONTHS (as much as a bank will price and lend); past that it pays
 // what it can and lets workers go. OWNER_SHARE: the share of sales owners took under the old profit sharing, used to
-// set day-0 rates and a new business's dividend guess.
+// set day-0 rates.
 const HOURS_WEEK = 40, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24;
 // Productivity (see prodRel): talent spread; classes for ~63% of the class gain; output units of a seasoned worker; a typical starting worker's years in the job.
 const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
@@ -101,7 +101,7 @@ const BED_UNITS = [0.5, 0.7, 1, 1.3, 1.65], APT_MAX = 30, APT_SAVE = 0.1, APT_ST
 // Stock market (see stockDay). A business issues shares worth about SHARE_PX0 (cents) each when it's founded (and on day 0,
 // after the starting stakes are dealt out in SHARES shares each); f.shares grows when it issues more.
 const SHARE_PX0 = 1000;
-const MOVE_CAP = 0.05, MOOD_KEEP = 0.995, MOOD_SD = 0.01, OPINION_SD = 0.15,
+const MOVE_CAP = 0.05, OPINION_SD = 0.15,
   MIN_ORDER = 20000, NEED_ASK = 0.95, FORCED_DISC = 0.8, HOME_DISC = 0.9,
   ISSUE_GAP = 90, SHORT_RUN = 7, FUND_PAYDAYS = 4, REV_EMA = 0.03;
 // Startup costs and business loans (see "7. Startups" and bizLoanDay). A bank startup costs IND[g].capWk weeks of the average
@@ -224,6 +224,7 @@ function newSim(seed) {
   startMMs();
   makeTrust();
   initRates();
+  PEER_CACHE = null; for (const f of S.firms) if (!f.closed) f.sp = Math.max(1, Math.round(fundPS(f)));   // opening share prices, once each business's payroll is posted (the property they own counts)
   startTills();
   startFunds();
   recordHistory();
@@ -351,7 +352,7 @@ function makeState(seed, rng, cit, total, mkt) {
             gdp: [], gdpReal: [], gdpParts: { cons: [], rep: [], rent: [], imp: [], home: [], bizB: [], mach: [] } },
     rate: params.mortRate, savAvg: params.saveRate, ibl: [], ib: null, failQ: new Set(), bankLog: [], bankFails: 0, bailIns: 0, brng: mulberry32((seed * 1597334677) ^ 0xba4c),
     bl: [], bb: { exp: IND.map(() => 0), def: IND.map(() => 0), fexp: IND.map(() => 0), fdef: IND.map(() => 0), y: IND.map(() => 0), fy: IND.map(() => 0), n: 0, wo: 0 }, mr: { exp: 0, def: 0 }, bizLent: 0, bizDefaults: 0, bizWritten: 0, blRejected: 0, blRejPeople: 0, startCosts: 0, handoffs: 0, bizSales: 0, saleRepaid: 0,
-    mood: 0, idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
+    idx: 100, trades: 0, sharesTraded: 0, volume: 0, issues: 0, issued: 0, forcedSales: 0, tradesDay: 0, volDay: 0, soldBy: {}, bmP: 0, bmH: 0,
     rrng: mulberry32((seed * 2654435761) ^ 0x5eed), rd: { exp: IND.map(() => 0), val: IND.map(() => 0) }, breakthroughs: 0,
     live: cit.slice(), lrng: mulberry32((seed * 2246822519) ^ 0xa9e5), names: new Set(cit.map(c => c.name)), births: 0, deathsN: 0, deaths: [], noHeirs: 0, movedIn: 0, estates: 0, estateLoss: 0, depN: null,
     kref: IND.map(() => ({ b: 0, m: 0 })), cl: [], invDay: 0, invCum: 0, coLent: 0, wageLent: 0, premPaid: 0, coDefaults: 0, coWritten: 0, kSold: 0, kScrap: 0, kLostDis: 0, bDel: 0, gdpD: gdpZero(),
@@ -1363,7 +1364,7 @@ function coldStart(seed) {
     f.owners = who.map((ci, k) => ({ ci, shares: sh[k] })).sort((a, b) => b.shares - a.shares);
     for (const o of f.owners) cit[o.ci].hold.push({ f: fi, shares: o.shares });
   });
-  // Opening share prices: what a year of the owners' cut of each business's expected sales is worth.
+  // Each business's expected sales (its opening share price is set in newSim, once its payroll is posted).
   slots.forEach((n, g) => { S.firms[g].revEma = n * startEff(g) * IND[g].per * IND[g].price * 100; });
   seedCapital();
   placeBizDay0();                                                      // businesses on the central lots (the town grew around its shops)
@@ -1386,7 +1387,6 @@ function coldStart(seed) {
   }
   for (const h of S.houses) if (h.occ < 0) { h.rentAsk = Math.round(START_RENT * rentF(h)); h.vacantSince = 0; }
   tenureDay0(seed, heads);
-  slots.forEach((n, g) => { const f = S.firms[g]; f.sp = Math.max(1, Math.round(fundPS(f))); });   // opening share prices (the property they own counts)
 }
 
 /* ---- Houses, rent, sales, mortgages and savings ---- */
@@ -2290,7 +2290,7 @@ function banksDay() {
 // Raising equity (monthly): a bank whose equity is under the level it chooses (bankEqNeed) (or under half BANK_EQ0 of all money, so
 // it could lend) while lending pays (its rate above what its money costs) sells new shares at book value (equity and cash
 // per share, at least a cent) to the market makers' funds (what each fund's plan wants of it at that price, from its spare
-// cash) and the retirement pool (up to half what it holds in savings beyond its cash target, as in trustTrade), the most
+// cash) and the retirement pool (what its plan wants at that price, from savings beyond the cash it keeps: trustPlan), the most
 // wanted first, until it reaches that level. The money (the funds' cash, the pool's savings through the banks) becomes
 // equity in its vault, so all money still adds up. Without it a bank whose losses took its equity to zero could never
 // lend again (its income, and so its retained equity, come only from lending).
@@ -2303,15 +2303,15 @@ function bankRaise(b, books, essDay) {
   if (b.eq >= target || b.rate <= fundCost(b)) return 0;
   const p = Math.max(1, Math.floor((b.eq + b.cash) / b.shares));
   let need = target - b.eq, raised = 0;
-  const t = trustC(), tSpare = t ? Math.min(t.dep, t.cash + t.dep - Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + stocksOf(t)), S.penOutM || 0))) : 0;
-  // Buyers: the funds, each for what its plan wants of the bank at that price beyond what it holds, from its spare cash;
-  // and the retirement pool.
-  const fund = stockFund(), fs = openFirms().filter(f => fund[f.id] > 1), buyers = [];
+  // Buyers: the funds and the retirement pool, each for what its plan wants of the bank at that price beyond what it
+  // holds, from its spare cash (beyond what it keeps).
+  const fund = stockFund(), fs = openFirms().filter(f => fund[f.id] > 1), fsB = fs.includes(b) ? fs : fs.concat([b]), buyers = [];
   for (const F of fundRows()) {
-    const P = fundPlan(F, fund, fundRf(F), f => f === b ? p : f.sp, fs.includes(b) ? fs : fs.concat([b])), hd = holdOf(F, b);
+    const P = fundPlan(F, fund, fundRf(F), f => f === b ? p : f.sp, fsB), hd = holdOf(F, b);
     buyers.push([F, Math.min(F.cash - outAsked(F) - nextLoanPay(F) - P.C, fundWant(F, b, fund, P.k, fundEq(F), p) - (hd ? hd.shares * p : 0))]);
   }
-  if (t && tSpare > 0) buyers.push([t, tSpare / 2]);
+  const t = trustC();
+  if (t) { const P = trustPlan(fund, fsB, f => f === b ? p : f.sp), hd = holdOf(t, b); buyers.push([t, Math.min(t.dep + t.cash - P.C, trustWant(b, fund, P, p) - (hd ? hd.shares * p : 0))]); }
   for (const c of buyers.filter(x => x[1] > 0).sort((x, y) => y[1] - x[1] || x[0].id - y[0].id)) {
     if (need <= 0) break;
     const c0 = c[0], n = Math.floor(Math.min(need, c[1], c0.fund ? c0.cash : c0.dep) / p); if (n <= 0) continue;
@@ -4536,18 +4536,61 @@ function reqYield() {
   let a = 0, n = 0; for (const c of S.live) if (!isMinor(c)) { a += reqYieldOf(c); n++; }
   return (S.ryAvg = { day: S.day, v: n > 0 ? a / n : base() }).v;
 }
-// Dividends per share over the last year, in cents. Young businesses annualize what they've
-// paid; before a business has paid anything, a guess from its sales (the owners' cut of them).
+// Dividends per share a year, in cents, as anyone can see them. A business with a year behind it: what it paid over the
+// last year (its posted dividends). One under a year old: what it is expected to earn its owners a year as an outsider
+// judges it (pubEarnY: its posted record weighed with what similar businesses pay out), not its first payouts scaled to
+// a year (they are lumpy) and not its founder's own forecast (which only the founder knows; see ownValue).
 function divYear(f) {
+  if (S.day - f.founded < 365) return Math.max(0, pubEarnY(f)) / f.shares;
   let s = 0; for (const d of f.divLog) if (d.day > S.day - 365) s += d.ps;
-  const age = S.day - f.founded;
-  if (age >= 365) return s;
-  // A business started after day 0, under a year old: what it is expected to earn its owners a year (ownersEarnY: its
-  // founder's forecast, with its own record taking over as it builds one), not its payouts or sales so far scaled to a year.
-// (Nathan 2026-12-06.) Its first sales are lumpy, so scaling them to a year would value its shares far too high.
-  if (f.ev0 != null) return Math.max(0, ownersEarnY(f)) / f.shares;
-  if (age >= 2 * params.payday && s > 0) return s * 365 / age;
-  return f.revEma * 365 * OWNER_SHARE / f.shares;
+  return s;
+}
+/* What a business earns its owners a year as an outsider judges it, from what is public:
+   - its record: the change in its free cash each payday (flowSeen; its posted accounts), f.flowN readings;
+   - what similar businesses pay out: the dividends a year over sales a year (a bank's: its net interest) of the businesses
+     in its trade with a year behind them (banks: other banks; a trade with none: every other business with a year behind it), times its own
+     sales (f.revEma). With nobody yet a year old, its own posted accounts: sales less its payroll at its posted rate,
+     the wear on its capital and its rent (peerPay).
+   A bank's free cash moves with its lending and its savers' money, so its record is its posted net interest less payroll.
+   The two are weighed by how far each can be trusted, as founders' forecasts are against a record (ownersEarnY): each
+   payday's reading has its own swing (f.flowV); the peers' figure is off by as much as their payout ratios differ from
+   each other, shrunk toward "off by the whole figure" as if SU_PRIOR businesses had been (peerPay's spread). */
+function pubEarnY(f) {
+  const kP = 365 / params.payday, nR = f.g === BANK ? 0 : f.flowN || 0, pp = peerPay(f), ev = pp.y / kP;   // (a bank's free cash moves with its lending and savers: its net interest is its record)
+  const tau2 = ev * ev * pp.spread, k = tau2 > 0 ? Math.max(0, f.flowV || 0) / tau2 : kP;
+  return (nR + k > 0 ? (nR * (f.flowM || 0) + k * ev) / (nR + k) : ev) * kP;
+}
+// Peers' payout records, worked out once a day: per trade (and for all non-banks together) the summed dividends and
+// sales a year and each business's own ratio. Returns { y: the expected earnings a year (cents), spread }.
+let PEER_CACHE = null;
+// Its sales a year (cents): a bank's are its net interest (bankNet), worked out once a day.
+function salesY(f) {
+  if (f.g !== BANK) return Math.max(0, f.revEma) * 365;
+  const m = PEER_CACHE && PEER_CACHE.S === S && PEER_CACHE.day === S.day ? PEER_CACHE.bn : null;
+  if (m && m.has(f.id)) return m.get(f.id);
+  const x = Math.max(0, bankNet(f)) * 365; if (m) m.set(f.id, x); return x;
+}
+function peerPay(f) {
+  if (!PEER_CACHE || PEER_CACHE.S !== S || PEER_CACHE.day !== S.day) {
+    const by = new Map(), pay = new Map(), add = (k, d, r) => { let e = by.get(k); if (!e) by.set(k, e = { d: 0, r: 0, xs: [] }); e.d += d; e.r += r; e.xs.push(d / r); };
+    for (const c of S.live) if (c.job >= 0) pay.set(c.job, (pay.get(c.job) || 0) + hourly(c, S.firms[c.job]) * HOURS_WEEK * 365 / 7);   // (each payroll a year at its posted rate)
+    for (const p of S.firms) {
+      if (p.closed || S.day - p.founded < 365) continue;
+      const r = salesY(p); if (!(r > 0)) continue;
+      let s = 0; for (const d of p.divLog) if (d.day > S.day - 365) s += d.ps;
+      const d = s * p.shares;
+      add(p.g, d, r); if (p.g !== BANK) add("all", d, r);
+    }
+    PEER_CACHE = { S, day: S.day, by, pay, bn: new Map() };
+  }
+  const by = PEER_CACHE.by, e = by.get(f.g) || (f.g !== BANK ? by.get("all") : null), sales = salesY(f);
+  if (!e || !(e.r > 0)) {   // its posted accounts: sales less payroll, wear and rent
+    const P = PEER_CACHE.own || (PEER_CACHE.own = new Map());
+    if (!P.has(f.id)) P.set(f.id, { y: sales - (PEER_CACHE.pay.get(f.id) || 0) - (f.wear0 || 0) * 365 - 12 * bizRentOf(f), spread: 1 });
+    return P.get(f.id);
+  }
+  const m = e.d / e.r, n = e.xs.length, v = n > 1 && m > 0 ? e.xs.reduce((a, x) => a + (x / m - 1) ** 2, 0) / (n - 1) : 0;
+  return { y: m * sales, spread: (n * v + SU_PRIOR) / (n + SU_PRIOR) };
 }
 // Cash book per share (cents): its cash less what it owes on company loans (the bank's also counts interest it's owed but
 // hasn't collected). These add up to all business cash less company loans, so finWorth adds up to all money (the money check).
@@ -4578,13 +4621,21 @@ const bookPS = f => cashPS(f) + (capVal(f) + (f.closed ? 0 : f.onB * kPrices().b
 // property and its machines sold secondhand, less its company loans and the founder's loan the bank takes first
 // (closeValPS). Buildings and machines count only as the way out, at what they'd fetch, not as a floor at replacement
 // cost: that floor wore down every day and dragged share prices with it.
-// A business with no record of its own yet (the day-0 ones) is judged on the dividends it is expected to pay.
+// Everyone values a share on what they can see (pubView: the business's posted record and dividends, and what similar
+// businesses pay out); only its founder also knows the forecast they opened it on (ownValue).
 const closeValPS = f => Math.max(0, cashPS(f) + (closeFetch(f) - (f.loan != null ? S.bl[f.loan].bal : 0)) / f.shares);
-function fundPS(f) {
-  const ry = ownReq(f), carry = cashPS(f) + divYear(f) / ry;
+function psFrom(f, earnY, divPS) {
+  const ry = ownReq(f), carry = cashPS(f) + divPS / ry;
   if (f.closed || f.g === BANK) return carry;
-  return earnView(f) / ry <= closeFetch(f) ? closeValPS(f) : carry;
+  return earnY / ry <= closeFetch(f) ? closeValPS(f) : carry;
 }
+// What it earns its owners a year as an outsider sees it: its record weighed with its peers' payouts (pubEarnY) while it
+// has a record or is under a year old; else the dividends it pays.
+const pubView = f => f.flowN > 0 || S.day - f.founded < 365 ? pubEarnY(f) : divYear(f) * f.shares;
+const fundPS = f => psFrom(f, pubView(f), divYear(f));
+// Its founder's own value of a share while it is under a year old: the same, with their own forecast (ownersEarnY) in
+// place of what outsiders expect.
+const ownValue = f => Math.max(1, psFrom(f, earnView(f), Math.max(0, ownersEarnY(f)) / f.shares));
 // No momentum (Nathan 2026-12-06): a rising share price tells a buyer nothing about what the business will pay them (growing
 // earnings would). Counting it would let one wild trade feed straight into the next buyers' values.
 // Each citizen's own view of a business, a deterministic ±OPINION_SD that changes monthly (no rng draws).
@@ -4628,8 +4679,9 @@ function homeBanks(c, a) {
   const k = Math.max(1, Math.round(1 + a * (bs.length - 1))), i0 = Math.max(0, bs.findIndex(b => b.id === c.bk));
   const out = []; for (let j = 0; j < bs.length && out.length < k; j++) out.push(bs[(i0 + j) % bs.length]); return out;
 }
-// What a citizen thinks a share is worth: fundamentals × market mood × their own view.
-const valueOf = (c, f, fund) => fund[f.id] * Math.exp(S.mood + opinion(c, f));
+// What a citizen thinks a share is worth: what it is worth on what they can see (stockFund; its founder, in its first
+// year, on their own forecast too), × their own view.
+const valueOf = (c, f, fund) => (f.ev0 != null && c.id === (f.starter ?? f.founder) && S.day - f.founded < 365 ? ownValue(f) : fund[f.id]) * Math.exp(opinion(c, f));
 const holdOf = (c, f) => c.hold.find(h => h.f === f.id);
 const stocksOf = c => c.hold.reduce((a, h) => a + S.firms[h.f].sp * h.shares, 0);   // market value (cents)
 /* How much each investor holds in a business's shares (Nathan 2026-12-02). Each investor weighs expected return against
@@ -4885,11 +4937,11 @@ function forceSell(c, f) {
      repaid from cash beyond what it keeps once the plan at the loan's rate no longer wants the money. A default (three missed payments, or
      the fund closing broke) becomes its market maker's own debt (bizDefault).
    - Clients (any adult, for funds other than their own) look at the funds at their own investing pace (lookChance): each
-     fund's expected return over their savings rate, net of its posted fee, and its variance, from its public record (daily
-     return per unit before fees, ~MM_REC days) blended with what it holds (fundOutlook, at their own values) while the
-     record is short. They pick the fund with the best return for its risk and hold E ÷ (risk aversion × variance) of the
-     money they could put at risk (investable savings plus their stakes) there, asking back what's in any other fund; nothing
-     if no fund beats savings. Anyone short of a month's costs, or in debt, asks back what they need.
+     fund's expected return over their savings rate, net of its posted fee, from what it holds at their own values (not
+     its past returns), and its variance: its holdings' risk blended with its public record's swings (daily return per
+     unit, ~MM_REC days) as the record grows (fundOutlook). They pick the fund with the best return for its risk and
+     hold E ÷ (risk aversion × variance) of the money they could put at risk (investable savings plus their stakes)
+     there, asking back what's in any other fund; nothing if no fund beats savings. Anyone short of a month's costs, or in debt, asks back what they need.
    - Joining: someone in the workforce, on their look days, when an equal share of the fees the funds' clients pay (public:
      funds' sizes and fees) plus their own money's share of the gaps between share prices and values (S.gapEma) beats
      their pay (out of work: what they'd take, askShare). They quit their job, open a fund and put their spare savings in.
@@ -5090,11 +5142,11 @@ function fundTarget(F, fund, fs) {
   return { C: P.C, T: r => { const k = P.kRaw(r); let T = 0; for (const x of P.w.values()) T += Math.min(1, k * x) * E; return T; } };
 }
 // What a client expects of fund F (a year): { E: return over their savings rate after its fee, V: variance }. The return
-// is forward-looking, from what it holds at the client's own values (as people judged their own shares; no momentum: a
-// past rise in prices says nothing); its public record (daily return per unit before fees, ~MM_REC days) adds how it has
-// done against the funds' average (its market maker's skill: Nathan, 2026-12-07, "posting larger returns") and its swings,
-// weighed by how long the record is against the holdings view (MM_REC days weigh as much).
-function fundOutlook(p, F, fund, rf, avgR) {
+// is forward-looking, from what it holds at the client's own values (as people judged their own shares) less its posted
+// fee; its past returns are no part of it (no momentum: a fund whose holdings rose says nothing about what they will
+// earn). Its public record (daily return per unit, ~MM_REC days) gives only its swings, weighed against its holdings'
+// risk by how long the record is (MM_REC days weigh as much).
+function fundOutlook(p, F, fund, rf) {
   const A = fundAssets(F), fee = feeNow(mgrOf(F)); if (!(A > 0)) return null;
   let e = 0, vI = 0;
   for (const h of F.hold) {
@@ -5104,7 +5156,7 @@ function fundOutlook(p, F, fund, rf, avgR) {
   }
   const loans = fundLoans(F), debt = loans.reduce((a, l) => a + l.bal, 0), intY = loans.reduce((a, l) => a + l.bal * l.rate / 100, 0);
   const n = F.rn || 0, a = n / (n + MM_REC);
-  const E = e - intY / A - rf * (1 - (F.cash - debt) / A) - fee + a * 365 * ((F.rR || 0) - avgR);   // (cash earns nothing: it lags savings by rf)
+  const E = e - intY / A - rf * (1 - (F.cash - debt) / A) - fee;   // (cash earns nothing: it lags savings by rf)
   return { E, V: Math.max(1e-6, a * 365 * (F.rV || 0) + (1 - a) * vI) };
 }
 // A loan of amt to fund F over n months, as a bank sees it.
@@ -5223,7 +5275,6 @@ function mmDay(open, fund, essDay) {
   const avgPay = (S.avgWk || 0) / 7;
   for (const F of fundRows()) fundDay(F, avgPay);
   let funds = fundRows();
-  const avgR = (() => { let a = 0, w = 0; for (const F of funds) { const x = Math.max(0, fundAssets(F)); a += x * (F.rR || 0); w += x; } return w > 0 ? a / w : 0; })();   // the funds' average record, by size
   // Clients: money asked back for want of cash, then whoever looks today; then what was asked back is paid as far as it can be.
   for (const p of S.live) {
     if (isMinor(p)) continue;
@@ -5238,7 +5289,7 @@ function mmDay(open, fund, essDay) {
     let best = null;
     for (const F of funds) {
       if (p.mmF === F.id - 1) continue;
-      const o = fundOutlook(p, F, fund, rf, avgR); if (!o || !(o.E > 0)) continue;
+      const o = fundOutlook(p, F, fund, rf); if (!o || !(o.E > 0)) continue;
       const sc = o.E * o.E / o.V; if (!best || sc > best.sc) best = { F, sc, want: Math.max(0, Math.min(1, o.E / (ra * o.V))) * room };
     }
     for (const s of st) if (!best || s.m !== best.F.id - 1) s.out = Infinity;   // money in any other fund comes out
@@ -5311,8 +5362,6 @@ function stockFund() { const fund = {}; for (const f of S.firms) if (!f.closed) 
 function stockDay(essDay) {
   const rng = S.rng, open = openFirms(), fund = stockFund();
   S.tradesDay = 0; S.volDay = 0;
-  // Mood: a slow random walk shared by everyone (booms and busts), pulled back toward 0.
-  S.mood = MOOD_KEEP * S.mood + MOOD_SD * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
   // The book: a closed business's goes; the dead's orders go (the retirement pool and the funds count as dead but trade).
   for (const id of Object.keys(S.book || {})) {
     if (S.firms[id].closed) { delete S.book[id]; continue; }
@@ -5914,8 +5963,8 @@ function lifeDay(essDay) {
    shares behind every employer pension fund and every personal retirement account. Each of those owns units of it
    (f.pen.u, c.ra; S.ru = all units). Units are bought and redeemed at market value (cash + shares at today's prices);
    for the money check they count at book value (cash + shares' slice of business cash), so finWorth still adds up to
-   all money. The pool buys shares across the whole market (weighted by market value) with cash above its cash target
-   and sells when below it, through the daily auctions; dividends flow to it like to any owner.
+   all money. The pool invests for its members as the funds do (see trustPlan) through the order books; dividends flow to
+   it like to any owner.
    - Employer pensions (defined benefit): a business that offers one pays part of each payday's wages into its fund:
      the cost of this period's accrual plus a tenth a year of any shortfall (nothing while 25%+ overfunded; at most 25%
      of wages). Each worker earns PEN_ACC (1.5%) of final pay per year of service there, theirs at once, kept after
@@ -5926,7 +5975,7 @@ function lifeDay(essDay) {
      drawn down monthly (balance ÷ months left to age 90, at least 3 years). Passed to heirs at death (into their own
      accounts); not touched by bankruptcy or estate debts. */
 const PEN_ACC = 0.015, PEN_LIFE = 82, PEN_SAFE_LIFE = 95, PEN_IMPAT = 0.01, PEN_ON = 1.05, PEN_OFF = 0.9, PEN_AMORT = 10, PEN_MAXC = 0.25, PEN_HOLIDAY = 1.25,
-  TRUST_CASH = 0.002, TRUST_BUY = 0.5, TRUST_MAXP = 2, TRUST_OVER = 0.05, RA_NONE = 0.3, RA_LO = 0.02, RA_HI = 0.10, RA_MAX = 0.15, RA_END = 90;
+  TRUST_REC = 12, RA_NONE = 0.3, RA_LO = 0.02, RA_HI = 0.10, RA_MAX = 0.15, RA_END = 90;
 const ann = (n, r) => n <= 0 ? 0 : (1 - Math.pow(1 + r, -n)) / r;                       // value of 1 a year for n years
 // Value today, per $1 of yearly pay, of one year's pension accrual for someone this age: an annuity from PEN_AGE to `life`, discounted at r.
 const penRate = (age, r, life) => PEN_ACC * ann(life - Math.max(PEN_AGE, age), r) * Math.pow(1 + r, -Math.max(0, PEN_AGE - age));
@@ -5945,7 +5994,7 @@ const navMkt = () => FRZ ? frozen(FRZ.g, "mkt", navMkt0) : navMkt0();
 const navMkt0 = () => S.ru > 1e-9 ? (trustC().cash + trustC().dep + stocksOf(trustC())) / S.ru : 1;
 const raValue = c => (c.ra || 0) * navMkt();
 const penUnits = () => S.firms.reduce((a, f) => a + (f.pen ? f.pen.u : 0), 0);
-function buyUnits(amt) { const n = amt / navMkt(); trustC().cash += amt; S.ru += n; return n; }
+function buyUnits(amt) { const n = amt / navMkt(); trustC().cash += amt; S.ru += n; S.trIn = (S.trIn || 0) + amt; return n; }   // (S.trIn: what came in this month, for the cash it keeps)
 // Redeem up to `units` (as far as the pool's cash goes). Returns [cents paid, units used].
 function sellUnits(units) {
   if (!(units > 0)) return [0, 0];
@@ -5997,6 +6046,14 @@ function retireDay() {
   for (const f of S.firms) if (!f.closed && S.day > f.founded && (S.day - f.founded) % 365 === 0) penDecide(f);
   if (S.day % 30) return;
   let out = 0;
+  { // what falls due this month: savings short of it are raised by selling shares into the waiting bids
+    let due = 0; const nav = navMkt();
+    for (const c of S.live) if (c.retired) {
+      if (ageOf(c) >= PEN_AGE) for (const e of c.pens) due += Math.max(0, Math.min(Math.round(penBen(e) / 12) + e.owed, S.firms[e.f].pen.u * nav));
+      if (c.ra > 0) due += c.ra / Math.max(36, (RA_END - ageOf(c)) * 12) * nav;
+    }
+    if (due > 0) trustRaise(due);
+  }
   for (const c of S.live) {
     if (!c.retired) continue;
     if (ageOf(c) >= PEN_AGE) for (const e of c.pens) {
@@ -6015,7 +6072,7 @@ function retireDay() {
       retIncome(c, amt, "ra");
     }
   }
-  S.penOutM = 0.8 * S.penOutM + 0.2 * out;
+  S.trRec.push(out - (S.trIn || 0)); S.trIn = 0; if (S.trRec.length > TRUST_REC) S.trRec.shift();   // (the month's payouts less what came in: the cash it keeps)
   // A closed business's fund with no living members left: its units are cancelled, so the rest of the pool shares what's left.
   const live = new Set(); for (const c of S.live) for (const e of c.pens) live.add(e.f);
   for (const f of S.firms) if (f.closed && f.pen && f.pen.u > 0 && !live.has(f.id)) { S.ru = Math.max(0, S.ru - f.pen.u); f.pen.u = 0; }
@@ -6030,29 +6087,119 @@ function penClose(f) {
   else if (L > 0) { const k = A / L; for (const c of S.live) for (const e of c.pens) if (e.f === f.id) e.cut *= k; f.pen.cutTo = k; }
   f.pen.closedL = L; f.pen.closedA = A;
 }
-// The pool's daily trading: cash above its reserve (a month of payouts, at least 0.2% of its value) buys shares across the
-// market by market value (half the excess a day, up to 5% over the price), skipping any priced over TRUST_MAXP× what its dividends and cash are worth;
-// below half the reserve, it sells a slice of every holding a little under the price.
+/* The pool's investing (Nathan: every agent chooses). It holds what is put aside for its members' pensions and
+   retirement accounts, and invests it as the funds do, for those members:
+   - What it holds (trustPlan): each business that beats its savings rate gets er ÷ (risk aversion × variance) of its
+     money (er = a year's dividends plus closing the gap to its value, over the price; variance = the swing of the
+     business's posted earnings, trustVar, never share-price swings), sized so the whole book's expected return over the
+     savings rate is worth its risk, its holdings' swings counted as moving together (it can't see how they co-move). The risk aversion is its members'
+     own (trustRA: each member's, weighed by what the pool holds for them). What it doesn't put in shares stays in savings
+     at its bank (its cash sits there, so the bank can lend it).
+   - The cash it keeps for payouts (trustCashWant): pensions and account drawdowns fall due monthly, less what comes in
+     (contributions); a month's net payouts beyond its savings must be raised by selling into the waiting bids, each dollar
+     losing d (the discount below its values it would take selling into today's bids, best first, for the largest month
+     on record). One more dollar kept in savings gives up the shares' expected return over savings (e − rf) a year and saves
+     d in each month that would have paid out more: it keeps the j-th largest month on record (TRUST_REC months),
+     j = months × (e − rf) ÷ (12 × d).
+   - Trading (trustTrade, daily): it takes waiting offers under its reservation price (where it wants exactly what it
+     holds, as the funds' fundResPx) and sells into waiting bids above it, each up to what it wants at that price; what it
+     still wants at the last price it leaves as an order there. Buys come from savings beyond the cash it keeps, best
+     expected return first. A month's payouts its savings can't cover are raised by selling into every waiting bid, best
+     first (trustRaise): pensions are owed. */
+function trustRA() {
+  if (S.trRA && S.trRA.day === S.day) return S.trRA.v;
+  const r = reqYield(), nav = navMkt(); let a = 0, w = 0, a0 = 0, n0 = 0;
+  for (const c of S.live) {
+    if (isMinor(c)) continue;
+    a0 += riskAversion(c); n0++;
+    let x = (c.ra || 0) * nav;
+    if (c.pens.length) { const k = penRate(ageOf(c), r, PEN_LIFE) / PEN_ACC; for (const e of c.pens) x += penBen(e) * k; }
+    if (x > 0) { a += x * riskAversion(c); w += x; }
+  }
+  return (S.trRA = { day: S.day, v: w > 0 ? a / w : a0 / Math.max(1, n0) }).v;   // (before it holds anything for anyone: the town's adults')
+}
+// The risk it bears in a business, a year: it holds for income (pensions are paid from what its holdings pay and the
+// cash it keeps, not by selling), so the swing of the business's own posted earnings: the variance of a payday's
+// earnings (f.flowV) over a year of paydays, relative to their mean. A business without a record of earning money: the
+// swing of what it is worth on its earnings (f.fv), as the funds judge it.
+function trustVar(f) {
+  const kP = 365 / params.payday, m = f.flowM || 0;
+  return (f.flowN || 0) >= 2 && m > 0 ? Math.max(0, f.flowV || 0) / (kP * m * m) : 365 * assetVar(f);
+}
+const trustRf = () => (S.firms[trustC().bk]?.sav || 0) / 100;
+const trustEq = fund => { const t = trustC(); let x = t.cash + t.dep; for (const h of t.hold) { const f = S.firms[h.f]; if (!f.closed) x += h.shares * (fund[f.id] > 1 ? fund[f.id] : f.sp); } return x; };
+// Its plan at given prices (pxOf): { k, w: Map(f.id -> share before k), C: the cash it keeps, E: its money }.
+function trustPlan(fund, fs, pxOf = f => f.sp) {
+  const ra = trustRA(), rf = trustRf(), w = new Map(), E = Math.max(0, trustEq(fund)); let S0 = 0, eX = 0, vX = 0;
+  for (const f of fs) {
+    const px = pxOf(f), ret = (divYear(f) + fund[f.id] - px) / Math.max(1, px), vr = trustVar(f);
+    const x = Math.max(0, (ret - rf) / (ra * Math.max(1e-6, vr)));
+    if (x > 0) { w.set(f.id, x); S0 += x; eX += x * ret; vX += x * Math.sqrt(vr); }
+  }
+  if (!(S0 > 0) || !(E > 0)) return { k: 0, w, C: 0, E };
+  const e = eX / S0, v = (vX / S0) ** 2, C = Math.min(E, trustCashWant(e - rf, fund));
+  return { k: Math.min(Math.max(0, (e - rf) / (ra * Math.max(1e-6, v))), 1 - C / E) / S0, w, C, E };
+}
+// What it wants to hold of f (cents) at price px; and its reservation price holding `held` shares (fundResPx's closed form).
+function trustWant(f, fund, P, px) {
+  const er = (divYear(f) + fund[f.id] - px) / Math.max(1, px) - trustRf();
+  return Math.min(1, P.k * Math.max(0, er / (trustRA() * Math.max(1e-6, trustVar(f))))) * P.E;
+}
+function trustResPx(f, fund, P, held) {
+  const rf = trustRf(), dv = divYear(f) + fund[f.id], a = held * trustRA() * Math.max(1e-6, trustVar(f)), b = P.k * P.E * (1 + rf), c = P.k * P.E * dv;
+  if (!(P.E > 0) || !(P.k > 0)) return 1;
+  const px = a > 0 ? (-b + Math.sqrt(b * b + 4 * a * c)) / (2 * a) : dv / (1 + rf);
+  return Math.max(1, held > 0 ? Math.min(px, P.E / held) : px);
+}
+function trustCashWant(ex, fund) {
+  const t = trustC(), rec = S.trRec || []; if (!rec.length || !(ex > 0)) return 0;
+  const srt = rec.slice().sort((a, b) => b - a), Q = srt[0]; if (!(Q > 0)) return 0;
+  const got = [];
+  for (const h of t.hold) {
+    const f = S.firms[h.f]; if (f.closed) continue;
+    const v = fund[f.id] > 1 ? fund[f.id] : f.sp;
+    let n = h.shares; for (const b of obook(f.id).b) if (b.ci !== S.trust && n > 0) { const q = Math.min(n, b.qty); got.push([b.lim, Math.max(0, v - b.lim) * q, b.lim * q]); n -= q; }
+  }
+  let cash = 0, loss = 0;
+  for (const [, l, x] of got.sort((a, b) => b[0] - a[0])) { if (cash >= Q) break; const u = Math.min(1, (Q - cash) / x); cash += x * u; loss += l * u; }
+  const d = cash > 0 ? loss / cash : 0, j = d > 0 ? Math.floor(srt.length * ex / (12 * d)) : Infinity;
+  return j < srt.length ? Math.max(0, srt[j]) : 0;
+}
+// Sell the pool's shares into every waiting bid, best first, until its savings reach amt.
+function trustRaise(amt) {
+  const t = trustC(), have = () => t.cash + Math.min(t.dep, S.firms[t.bk].res);
+  const bids = [];
+  for (const h of t.hold) { const f = S.firms[h.f]; if (f.closed) continue; for (const b of obook(f.id).b) if (b.ci !== S.trust) bids.push([f, b]); }
+  for (const [f] of bids.sort((x, y) => y[1].lim - x[1].lim)) { const short = amt - have(); if (short <= 0) break; sellIntoBids(t, f, short, "trust"); }
+}
 function trustTrade(open, fund) {
-  const t = trustC(), sv = stocksOf(t), T = Math.round(Math.max(TRUST_CASH * (t.cash + t.dep + sv), S.penOutM));
+  const t = trustC();
   cancelOrders(S.trust, null);   // it re-decides every day
-  // Its cash sits in the bank (so the bank can lend it) and comes out for payouts and share purchases.
   if (t.cash > 0) deposit(t, t.cash);
-  if (!open.length) return;
-  const avail = t.cash + Math.min(t.dep, S.firms[t.bk].res);
-  if (avail > T + MIN_ORDER) {
-    const spend = (avail - T) * TRUST_BUY, cap = open.reduce((a, f) => a + f.sp * f.shares, 0);
-    for (const f of open) {
-      if (f.sp > TRUST_MAXP * fund[f.id]) continue;
-      const lim = Math.round(f.sp * (1 + TRUST_OVER)), q = Math.floor(spend * f.sp * f.shares / cap / lim);
-      if (q > 0) placeOrder(f, "b", { ci: S.trust, lim, qty: q });
+  const fs = quotable(open, fund); if (!fs.length) return;
+  const P = trustPlan(fund, fs), rf = trustRf();
+  let budget = t.cash + Math.min(t.dep, S.firms[t.bk].res) - P.C;
+  const order = fs.map(f => ({ f, er: (divYear(f) + fund[f.id] - f.sp) / Math.max(1, f.sp) - rf })).sort((x, y) => y.er - x.er || x.f.id - y.f.id);
+  for (const { f } of order) {
+    const B = obook(f.id), held = () => holdOf(t, f)?.shares || 0;
+    // Sell into bids above its reservation price, each up to what it would shed at that price.
+    B.b.sort((x, y) => y.lim - x.lim || x.t - y.t);
+    for (const r of B.b.slice()) {
+      if (r.ci === S.trust || held() <= 0 || r.lim <= trustResPx(f, fund, P, held())) break;
+      const q = Math.min(r.qty, held() - Math.ceil(trustWant(f, fund, P, r.lim) / r.lim)); if (q <= 0) break;
+      placeOrder(f, "a", { ci: S.trust, k: "trust", lim: r.lim, qty: q }, true);
     }
-  } else if (avail < 0.5 * T && sv > 0) {
-    const need = (T - avail) * 0.5;
-    for (const h of t.hold) {
-      const f = S.firms[h.f], lim = Math.max(1, Math.round(f.sp * (1 - MOVE_CAP / 5))), q = Math.min(h.shares, Math.ceil(need * f.sp * h.shares / sv / lim));
-      if (q > 0 && !f.closed) placeOrder(f, "a", { ci: S.trust, k: "trust", lim, qty: q });
+    // Take offers under it, each up to what it wants at that price, from what it can spend.
+    B.a.sort((x, y) => x.lim - y.lim || x.t - y.t);
+    for (const r of B.a.slice()) {
+      if (r.ci === S.trust || budget < r.lim || r.lim >= trustResPx(f, fund, P, held())) break;
+      const q = Math.min(r.qty, Math.floor(trustWant(f, fund, P, r.lim) / r.lim) - held(), Math.floor(budget / r.lim)); if (q <= 0) break;
+      budget -= placeOrder(f, "b", { ci: S.trust, lim: r.lim, qty: q }, true) * r.lim;
     }
+    // What it still wants at the last price waits there.
+    const px = Math.max(1, f.sp), rp = trustResPx(f, fund, P, held());
+    if (px < rp) { const q = Math.min(Math.floor(trustWant(f, fund, P, px) / px) - held(), Math.floor(budget / px)); if (q > 0) { placeOrder(f, "b", { ci: S.trust, lim: px, qty: q }); budget -= q * px; } }
+    else if (px > rp && held() > 0 && !f.ipo) { const q = held() - Math.ceil(trustWant(f, fund, P, px) / px); if (q > 0) placeOrder(f, "a", { ci: S.trust, k: "trust", lim: px, qty: Math.min(q, held()) }); }
   }
 }
 function makeTrust() {
@@ -6060,7 +6207,7 @@ function makeTrust() {
   t.dead = true; t.trust = true; t.retired = true; t.born = -1e7; t.incRing.fill(0); t.inc = 0; t.cashHist = [0];
   t.bk = t.debtBk = bankList().sort((a, b) => b.res - a.res || a.id - b.id)[0].id;
   S.trust = S.cit.length; S.cit.push(t);
-  Object.assign(S, { ru: 0, penOutM: 0, penDay: 0, raDay: 0, penStarts: 0, penStops: 0, raIn: 0 });
+  Object.assign(S, { ru: 0, trIn: 0, trRec: [], penDay: 0, raDay: 0, penStarts: 0, penStops: 0, raIn: 0 });
   for (const f of S.firms) penDecide(f);
 }
 /* ---- Natural disasters: random, unlikely events that destroy capital (see DECISIONS, "Natural disasters") ----
