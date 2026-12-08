@@ -1016,35 +1016,6 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     out.easyEntry = { funded, limits, over, chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), entryVsCost: +(entryView(gR).pLim * 100 / f.pxLast.mc0).toFixed(2), newcomers: openFirms(gR).length - n0, log: log.join(" ") };
     out.easyEntryLimitPrices = funded >= 3 && limits >= 3 && over === 0 && log.every(m => m[0] !== "f" || m.split("/").at(-1) !== "1");   // (sixteenth round: was endsWith("1"), which also matched 11 sellers)
     out.easyEntryMoneyConserved = ok && m0 === S.total; params.startCostX = cx0; });
-  // (C) A shop making goods that keep (clothing: not manufacturing, which also sells machines to businesses), with a crew
-  // (workers it can lay off) and 40 days' sales of extra stock. It counts that stock as cheap (its marginal cost is
-  // discounted), so it cuts its price week by week and hires nobody while more than a week's sales of extra stock is left;
-  // the stock is back near normal within 200 days; then its price goes back up. Cuts and rises are of its price over its
-  // full marginal cost (while pay and prices rise fast, a discounted price can still go up in dollars). Money adds up every
-  // day. Fixture (a fresh town on day 60): the biggest clothing shop, brought up to five workers, its longest-serving one
-  // made its founder (who gives it a year), half a year of payroll in its savings (from the biggest saver: money only
-  // moves), and the only clothing seller (rivals priced 100× it with no stock, as in A2-A4), expecting the industry's sales.
-  sec(["stockSellDown","stockPriceRecovers","stockMoneyConserved"], () => { reset(7); for (let d = 0; d < 60; d++) tick();
-    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
-    const crewOf = x => S.cit.filter(c => c.job === x.id), gT = IND.findIndex(x => x.id === "tex");
-    const f = openFirms(gT).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0]; staffUp(f, 5);
-    { const fo = crewOf(f).find(c => c.id === f.founder) || crewOf(f).sort((a, b) => a.jobSince - b.jobSince || a.id - b.id)[0]; f.founder = fo.id; f.opSince = S.day; }
-    const rivalsAway = () => { for (const r of openFirms(gT)) if (r !== f) { r.price = 100 * f.price; r.stock = 0; } };
-    const soldDay = openFirms(gT).reduce((a, x) => a + x.qd, 0), n0 = crewOf(f).length; f.qd = soldDay;
-    { const r = S.live.slice().sort((a, b) => b.dep - a.dep || a.id - b.id)[0]; moveDep(r, f, Math.min(r.dep, Math.round(26 * crewOf(f).reduce((a, c) => a + hourly(c, f), 0) * HOURS_WEEK))); }
-    f.stock = (STOCK_NORM + 40) * soldDay;                              // its normal stock plus 40 days' sales
-    // Fixture: it believes (firmly) its customers respond to price (elasticity PX_E0, −3), as most shops' do, and starts at
-    // that belief's most-profit price.
-    f.price = margCost(f) / 100 * PX_E0 / (PX_E0 + 1); f.px = { ...f.px, e: PX_E0, sxy: 50 * PX_E0, sxx: 50, pc: f.price };
-    const mkp = () => f.px.pc * 100 / margCost(f);                    // its price over its full (undiscounted) marginal cost: a cut net of rising pay and prices
-    let ok = true, hired = 0, end = null, cuts = 0, disc = 0, upAfter = false, prev = mkp(); const pcs = [];
-    for (let d = 1; d <= 200; d++) { const ids = new Set(crewOf(f).map(c => c.id)); rivalsAway(); tick(); if (money() !== S.total) ok = false;
-      if (end == null && f.stock > (STOCK_NORM + 7) * soldDay) hired += crewOf(f).filter(c => !ids.has(c.id)).length;   // adds workers while more than a week's extra stock is left
-      if (f.pxLast && f.pxLast.day === S.day) { pcs.push(+f.px.pc.toFixed(2)); if (end == null) { if (f.pxLast.mc < margCost(f) - 1e-9) disc++; if (mkp() < prev) cuts++; } else if (mkp() > prev) upAfter = true; prev = mkp(); }
-      if (end == null && f.stock <= (STOCK_NORM + 2) * soldDay) end = d; }
-    out.stockSellDown = { firm: IND[f.g].id, staff: n0, staffEnd: crewOf(f).length, soldDay: +soldDay.toFixed(1), clearedDay: end, cuts, discounted: disc, hiredWhileHigh: hired, chosen: pcs };
-    out.stockPriceRecovers = end != null && upAfter;
-    out.stockMoneyConserved = ok; });
   // (D) Workers it doesn't need: a service business told its sales are a fifth of what it makes (two decisions in a row)
   // lets go of a quarter of its staff (at least one), least productive first, never its founder or last worker, and only
   // while what's left still makes what it expects to sell (plus its slack). Money adds up.

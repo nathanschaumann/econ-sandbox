@@ -1,14 +1,14 @@
 # 1-Page Spec — Econ Sandbox
 
 ## What it does
-A local, single-file market you can watch and poke at: 100 citizens earn wages in 10 industries,
+A local, single-file market you can watch and poke at: 100 citizens earn wages in 9 industries,
 spend on what they want most, and prices move with supply and demand.
 
 ## Data model / core logic
 - **Money:** USD. 100 citizens × $100.00 = $10,000, the whole money supply. Firms start at $0.
   No money is created or destroyed (v1), so every dollar is always somewhere you can see.
 - **One tick = one day.** Payday every 7 days.
-- **The 10 industries** (one firm each, PROVISIONAL), each making one good:
+- **The 9 industries** (one firm each, PROVISIONAL), each making one good:
 
 | # | Industry | Good | Kind | Want grows |
 |---|---|---|---|---|
@@ -16,12 +16,11 @@ spend on what they want most, and prices move with supply and demand.
 | 2 | Utilities | Power & water | Essential | Fast |
 | 3 | Construction | Housing (rent-nights) | Essential | Fast |
 | 4 | Healthcare | Doctor visits | Essential, random spikes | When sick |
-| 5 | Textiles | Clothing | Basic | Slow |
-| 6 | Transit | Rides | Basic | Medium |
-| 7 | Restaurants | Meals out | Comfort | Medium |
-| 8 | Manufacturing | Household goods | Comfort | Slow |
-| 9 | Education | Classes | Investment (raises the buyer's productivity) | Slow |
-| 10 | Entertainment | Shows & games | Luxury | Medium |
+| 5 | Transit | Rides | Basic | Medium |
+| 6 | Restaurants | Meals out | Comfort | Medium |
+| 7 | Manufacturing | Household goods | Comfort | Slow |
+| 8 | Education | Classes | Investment (raises the buyer's productivity) | Slow |
+| 9 | Entertainment | Shows & games | Luxury | Medium |
 
 - **Workers:** everyone has a job; start ~10 per industry. Each worker makes a set number of
   units per day (differs by industry). On payday a firm keeps 10% of its cash as a buffer and

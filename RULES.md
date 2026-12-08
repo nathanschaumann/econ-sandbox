@@ -39,8 +39,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   maker's own into their fund, everyone else's, biggest first, into the smaller fund; `startFunds`). Funds also start
   with cash: each adult puts their savings free to invest (`investable`) into their fund (Nathan, 2026-12-07: "a mix of
   cash and shares"). Bank owners keep their bank shares.
-- **Starting prices** (Nathan approved, 2026 US): groceries $12/day, power & water $5, doctor visit $170, clothing $40,
-  rides $10, meals out $15, household goods $25, classes $100, shows $15; homes $90,000, rent $600/month; $10,000 an
+- **Starting prices** (Nathan approved, 2026 US): groceries $12/day, power & water $5, doctor visit $170, rides $10,
+  meals out $15, household goods $25, classes $100, shows $15; homes $90,000, rent $600/month; $10,000 an
   adult; payday 14 days. `IND` holds each trade's weights, output, spoilage, skill ceiling and startup weeks.
 - Day-0 businesses: each pays the rate at which its crew is the crew it would choose at its price (`initRates`); owners
   put in its first payroll by their shares (`startTills`); manufacturing is staffed for the wear on everyone's machines
@@ -122,8 +122,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   An owner-operator alone counts its labour at the lesser of its rate and the town's going rate (`costHr`): to its owner
   the day costs what they could earn elsewhere. A startup waiting for its kit costs a unit at the multiplier it will have
   (`kxP`).
-- **Spoilage per trade** (Nathan: a doctor visit doesn't spoil like food): groceries 15%/day, clothing and household
-  goods 2%, services 100%.
+- **Spoilage per trade** (Nathan: a doctor visit doesn't spoil like food): groceries 15%/day, household goods
+  2%, services 100%.
 - **Output**: units wanted at the new price (4-week average moved by its elasticity), plus for goods closing the gap to
   half a day's stock over a week. The forecast is never above the whole town's demand curve (`townDemand`, built from
   households' usual budgets, `demandTable`; for manufacturing plus machine orders). It counts dearer rivals' customers

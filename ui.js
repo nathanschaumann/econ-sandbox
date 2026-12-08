@@ -172,7 +172,7 @@ const ui = { priceMode: lsGet("econ.priceMode") || "usd", range: lsGet("econ.ran
 /* ---- Prices: one small chart per good or service, plus home price, construction price, rent and their ratio.
    Each is its own graph (own cell and canvas) so it can be hidden; "$ / % of start" sits at the top of the charts card. ---- */
 let pricePanels = [];
-const PANELS = [0, 1, 3, 4, 5, 6, 7, 8, 9, REP].map(g => ({ id: "price" + g, label: IND[g].good, data: () => S.hist.price[g], base: () => S.hist.price[g][0], fmt: v => fmtUSD(v), axis: shortUSD }))
+const PANELS = IND.map((_, g) => g).filter(g => g !== B && g !== BANK).map(g => ({ id: "price-" + IND[g].id, label: IND[g].good, data: () => S.hist.price[g], base: () => S.hist.price[g][0], fmt: v => fmtUSD(v), axis: shortUSD }))
   .concat([
     { id: "homePrice", label: "Home price", data: () => S.hist.price[B], base: () => S.hist.price[B][0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
     { id: "bldPrice", label: "Construction price", data: () => S.hist.bld, base: () => S.hist.bld[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "The cheapest builder's quote for the building of a standard 2-bedroom home (what a business or an owner rebuilding pays). Builders price for profit, never below what their crew costs them." },
@@ -1336,7 +1336,7 @@ const tInd = new DataTable({
     { id: "cost",    label: "Startup cost",        type: "num",  w: 80,  get: r => r.f.founder ? r.f.cost / 100 : null, fmt: v => fmtUSD(v, 0), tip: "What opening it cost: its first buildings (from the builders) and machines (from manufacturers), so the money became its own capital. Weeks of the average wage at the time, more for clinics, schools, factories and utilities, less for repair shops and restaurants. Blank for founding businesses." },
     { id: "bloan",   label: "Loan owed",           type: "num",  w: 120,  get: r => r.f.g === BANK ? (bookOf(r.f).BL + bookOf(r.f).CL) / 100 : r.f.loan != null || r.f.cls.length ? ((r.f.loan != null ? S.bl[r.f.loan].bal : 0) + coLoanOf(r.f)) / 100 : null, fmt: (v, r) => fmtUSD(v, 0) + (r.f.g !== BANK && r.f.loan != null ? ` · ${S.bl[r.f.loan].rate.toFixed(1)}%` : ""), tip: "What it owes the bank: the founder's loan that paid for opening it (shown with its yearly rate; it's the founder's own, and if the business closes owing, the rest becomes their debt) plus loans the business took in its own name for buildings and machines (if it can't pay those, the bank takes its cash and capital and writes off the rest). The bank's row: all business loans it has out." },
     { id: "stock",   label: "Stock",               type: "num",  w: 60,  get: r => Math.floor(r.f.stock), fmt: v => fmtNum(v), tip: "Units made but not yet sold." },
-    { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Power is sold by the day, so it counts as a service. Clothing and household goods barely spoil." },
+    { id: "spoil",   label: "Lost per day",        type: "num",  w: 60,  get: r => r.g.spoil * 100, fmt: v => v + "%", tip: "Share of unsold stock lost each day. Services are 100%: unused time can't be saved. Power is sold by the day, so it counts as a service. Household goods barely spoil." },
     { id: "made",    label: "Made per day",        type: "num",  w: 64,  get: r => r.f.made, fmt: v => fmtNum(v, 1), tip: "Units produced today: the sum of each worker's productivity × output per worker × its technology × what its buildings and machines add (more per worker helps, with less from each addition), minus what its researchers didn't make." },
     { id: "rs",      label: "Research",            type: "num",  w: 64,  get: r => r.f.g === BANK ? null : r.f.rs * 100, fmt: v => fmtNum(v, 1) + "%", tip: "Share of its payroll (its workers' time) spent on research instead of producing. It learns how much from what its past research earned: more when breakthroughs paid back the lost output, less when they didn't." },
     { id: "tech",    label: "Tech",                type: "num",  w: 56,  get: r => r.f.tech, fmt: v => v.toFixed(2) + "×", tip: "Its technology: output per worker vs day 0 (1.00×). Each research breakthrough adds 5-15% for good; behind its industry's best, it copies about 10% of the gap a year. New businesses start at their industry's average." },
@@ -1710,6 +1710,12 @@ function renderTiles() {
    ========================================================================== */
 const graphState = Object.assign({ hidden: [], deleted: [], log: [], collapsed: [], pinned: [] }, lsGet("econ.graphs") || {});
 for (const k of ["collapsed", "pinned"]) if (!Array.isArray(graphState[k])) graphState[k] = [];
+{ // Price graphs were once named by their place in the industry list ("price4"); they are named by industry now, so a
+  // saved pin, hide or log setting still finds its graph when industries are added or removed.
+  const OLD = ["farm", "util", null, "health", "tex", "transit", "rest", "mfg", "edu", "ent", "repair"];
+  const ren = id => { const m = /^price(\d+)$/.exec(id); return m && OLD[+m[1]] ? "price-" + OLD[+m[1]] : id; };
+  for (const k of ["hidden", "deleted", "log", "pinned"]) if (Array.isArray(graphState[k])) graphState[k] = graphState[k].map(ren);
+}
 function graphShown(id) { return !graphState.hidden.includes(id) && !graphState.deleted.includes(id); }
 const cvSec = id => document.getElementById(id).closest(".sec");
 const GRAPHS = [
@@ -1798,10 +1804,13 @@ function applyGraphs() {
   lsSet("econ.graphs", graphState);
   ui.logIds = graphState.log.slice();
   for (const g of GRAPHS) { g.sec.hidden = !graphShown(g.id); const on = graphState.log.includes(g.id); g.sec.classList.toggle("log-on", on); g.sec.querySelector(".g-log-l").textContent = on ? "Log scale: on" : "Log scale: off"; }
-  graphState.pinned = graphState.pinned.filter(id => graphById[id] && !graphState.deleted.includes(id));
+  // Saved pins are kept even when this version has no graph by that id (a graph renamed or not built yet), so a deploy
+  // never drops them; only the ones that exist are shown.
+  graphState.pinned = [...new Set(graphState.pinned)].filter(id => !graphState.deleted.includes(id));
+  const pins = graphState.pinned.filter(id => graphById[id]);
   const order = [];
   for (const s of graphSections) {
-    s.cur = s.pinned ? graphState.pinned.map(id => graphById[id]) : s.graphs.filter(g => !graphState.pinned.includes(g.id));
+    s.cur = s.pinned ? pins.map(id => graphById[id]) : s.graphs.filter(g => !pins.includes(g.id));
     order.push(s.head, ...s.cur.map(g => g.sec));
   }
   if (order.some((n, i) => n.previousElementSibling !== (i ? order[i - 1] : chartsBar))) chartsBar.after(...order);

@@ -7,7 +7,6 @@ const IND = [
   { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40, rd: 0.75, aB: 0.15, aM: 0.15 },
   { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.002 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0, aM: 0.06 },   // aB 0: builders and repairers work on their customers' lots, not in a building of their own
   { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30, rd: 0.3, aB: 0.08, aM: 0.12 },
-  { id: "tex",     ind: "Textiles",      good: "Clothing",        kind: "Basic",      w: 2,   rate: 5.52,  price: 40,  per: 1.65  , spoil: 0.02, top: 2.2, master: 2, capWk: 8, rd: 0.8, aB: 0.08, aM: 0.17 },
   { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7, aB: 0.05, aM: 0.25 },
   { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3, capWk: 10, rd: 0.5, aB: 0.08, aM: 0.04 },
   { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4, capWk: 24, rd: 1, aB: 0.1, aM: 0.2 },
@@ -16,7 +15,7 @@ const IND = [
   { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4, aB: 0, aM: 0.08 },
   { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 20, rd: 0, aB: 0, aM: 0 },   // capWk: a new bank's equity
 ];
-const NG = IND.length, H = 3, EDU = 8, B = 2, REP = 10, BANK = 11, N_CIT = 100, SHARES = 1000;
+const NG = IND.length, H = 3, EDU = 7, B = 2, REP = 9, BANK = 10, N_CIT = 100, SHARES = 1000;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, INC_DAYS = 28, SAVE_DAYS = 30, START_INC = 6600, RELIEF = 50;
 // Pricing (see "4. Prices" in tick and priceWeek): one rule for every business that sells to shoppers. It sets the
 // price (and the output and staff to go with it) for the most profit, from its own sales. Once a week (each business on
@@ -2560,7 +2559,7 @@ function bizLoanDay() {
    are worth to a buyer (waitPrice). Machines are bought like any good: the money is set aside
    (f.mBud) and spent a little each day from manufacturers' stock, cheapest first, at most ORDER_SHARE of a seller's stock
    (shoppers keep the rest); what can't be bought counts as turned away, so manufacturers raise prices and hire. */
-const REV_Y_DAYS = 180, DEP_B = 0.03, DEP_M = 0.10, K_FLOOR = 0.05, K_CAP = 50, RESALE = 0.5, ORDER_SHARE = 0.5, CO_MIN = 0.01, MFG = 7;
+const REV_Y_DAYS = 180, DEP_B = 0.03, DEP_M = 0.10, K_FLOOR = 0.05, K_CAP = 50, RESALE = 0.5, ORDER_SHARE = 0.5, CO_MIN = 0.01, MFG = 6;
 const bQuote = f => f.bp ?? S.mkt.bld;                                 // a builder's quote a unit (cents)
 function buildingSeller() {                                             // the cheapest quote (ties: the most staff)
   const n = f => S.cit.filter(c => c.job === f.id).length;
@@ -4828,7 +4827,7 @@ function fundBorrow(F, fund, fs) {
   if (ls.length) {
     const l = ls[0], spare = M - fundTarget(F, fund, fs)(l.rate / 100);
     if (spare > 0) {
-      const x = Math.min(l.bal, Math.floor(spare), F.cash - outAsked(F) - nextLoanPay(F));
+      const x = Math.floor(Math.min(l.bal, spare, F.cash - outAsked(F) - nextLoanPay(F)));   // whole cents (what it owes clients leaving can be fractional)
       if (x > 0) { F.cash -= x; S.firms[l.bk].res += x; l.bal -= x; if (l.bal <= 0) endBizLoan(l); }
       return;
     }
