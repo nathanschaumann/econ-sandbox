@@ -609,31 +609,22 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       perRetiree: [H.retPen, H.retRA, H.retOth].map(a => Math.round((a.at(-1) - a[n - 366]) / 100)) };
     out.pensionsPaid = S.penStarts > 0 && H.pfVal.at(-1) > 0 && H.raVal.at(-1) > 0 && H.retPen.at(-1) > 0 && H.retRA.at(-1) > 0;
     out.retireColumns = !!(tCit.colMap.pension && tCit.colMap.rasave && tInd.colMap.pension); });
-  // Job search. The switching curve, measured: 4,000 workers with no loyalty, each offered the same raise every day for
-  // 30 days, through the same decision the job market uses (takesJob). Targets: 5% -> ~1%, 25% -> ~25%, 50% -> ~75%,
-  // 60%+ -> all on day 1, none for no raise.
+  // Job search. A worker with a job moves at once for any job paying more than their pay × (1 + loyalty), never for
+  // less (takesJob); employers read only the raises the town's switchers took (leaveShare, drawRaise).
   const jobP0 = { ...BASE }; for (const d of PARAM_DEFS) params[d.id] = d.def; params.disasters = 0; BASE = { ...params };   // these job tests run at the default settings
-  sec(["hopCurveMeasured","hopCurvePoints","hopCurveSmooth","hopRaiseSetting","loyaltyRaisesBar","loyaltyMeasured","loyaltySpread","loyaltyGrowsWithYears"], () => { const hr0 = params.hopRaise; params.hopRaise = 60; reset(7);
-    const rnd = mulberry32(12345), N = 4000;
-    const rate = (r, loy = 0) => { let sw = 0, day1 = 0; for (let i = 0; i < N; i++) { const c = { job: 0, jobSince: S.day, loy };
-      for (let d = 0; d < 30; d++) if (takesJob(c, 1000, 1000 * (1 + r), rnd)) { sw++; if (d === 0) day1++; break; } } return [sw / N, day1 / N]; };
-    const m = [0, 0.05, 0.25, 0.5, 0.6, 0.8].map(r => rate(r));
-    out.hopCurveMeasured = Object.fromEntries([0, 5, 25, 50, 60, 80].map((r, k) => [r + "%", +m[k][0].toFixed(3)]));
-    out.hopCurvePoints = m[0][0] === 0 && Math.abs(m[1][0] - 0.01) <= 0.005 && Math.abs(m[2][0] - 0.25) <= 0.03 && Math.abs(m[3][0] - 0.75) <= 0.03 && m[4][1] === 1 && m[5][1] === 1;
-    { let prev = 0, ok = true; for (let r = 0; r <= 0.7; r += 0.005) { const p = hopChance30(r); if (p < prev - 1e-12 || p < 0 || p > 1) ok = false; prev = p; } out.hopCurveSmooth = ok; }
-    // The setting stretches the curve: at 120%, a 50% raise counts as 25%.
-    params.hopRaise = 120; out.hopRaiseSetting = Math.abs(hopChance30(0.5) - 0.25) < 1e-9 && hopChance30(1.2) === 1; params.hopRaise = 60;
-    // Loyalty: a 10%-loyal worker needs 10% more before the curve starts; the same 25% raise tempts them less (~8%).
-    const loyal = rate(0.25, LOY_MAX)[0], noRaise = rate(0.1, LOY_MAX)[0];
-    out.loyaltyRaisesBar = noRaise === 0 && loyal > 0.04 && loyal < 0.12;
-    out.loyaltyMeasured = { at25: +loyal.toFixed(3), at10: noRaise };
+  sec(["switchAtLoyalty","loyaltySpread","loyaltyGrowsWithYears","employersReadMoves"], () => { reset(7);
+    const c0 = { job: 0, jobSince: S.day, loy: 0.05 };
+    out.switchAtLoyalty = !takesJob(c0, 1000, 1049) && takesJob(c0, 1000, 1051) && takesJob({ job: -1 }, 1000, 1);
     const ls = S.cit.map(c => c.loy), lm = ls.reduce((a, b) => a + b, 0) / ls.length;
     out.loyaltySpread = ls.every(x => x >= 0 && x < LOY_MAX) && lm > 0.04 && lm < 0.06 && Math.max(...ls) > 0.09 && Math.min(...ls) < 0.01;
     // A year in the same job adds a point; a new job starts back at their own base.
     { const c = S.cit.find(x => x.job >= 0 && inWorkforce(x)), js = c.jobSince; c.jobSince = S.day - 3 * 365;
       const three = loyaltyOf(c) - c.loy; c.jobSince = S.day; const fresh = loyaltyOf(c) - c.loy; c.jobSince = js;
       out.loyaltyGrowsWithYears = Math.abs(three - 3 * LOY_YEAR) < 1e-9 && fresh === 0; }
-    params.hopRaise = hr0; });
+    // Employers: with moves at 10% and 30% on record, half leave for 20% more, all for 30%; a worker seen moving for 5% is drawn at 5%.
+    { const rec = S.hopRec; S.hopRec = [0.1, 0.3]; const w = { hopMin: 0.05 }, v = {};
+      out.employersReadMoves = leaveShare(0.2) === 0.5 && leaveShare(0.3) === 1 && leaveShare(0.05) === 0 && drawRaise(w) === 0.05 && drawRaise(v) === 0.3;
+      S.hopRec = rec; } });
   // In a real run: workers with a job switch on any day (no check days), the unemployed find work, every switch resets
   // loyalty to the worker's base, and money adds up every day.
   sec(["employedSwitchAnyDay","unemployedFindWork","switchResetsLoyalty","jobSearchMoneyConserved","jobSearchCounts"], () => { reset(7);
@@ -850,9 +841,9 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const f1 = openFirms().filter(x => x.g !== BANK && x.g !== B && crewOf(x).length >= 2).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
     for (const c of crewOf(f1)) c.disc = c.id === f1.founder ? 1.3 : 0.15;
     f1.price *= 2 * minHr(essDay) / Math.max(1e-9, outVal(f1)); f1.hr = outVal(f1);   // its rate: twice a week of essentials an hour, all of it what a 1.0x worker's work is worth
-    S.spell = 60; S.sep = 0.005; params.hopRaise = 1e9; only(f1); let undo = solo(poor);   // (and nobody leaves a job for a raise, so a cheaper worker stays as long)
+    S.spell = 60; S.sep = 0.005; const hr0 = S.hopRec; S.hopRec = []; only(f1); let undo = solo(poor);   // (and no moves on record, so a cheaper worker is expected to stay as long)
     const ask = askShare(poor), sw = undercutDay().find(x => x.hired === poor), pay = poor.job >= 0 ? hourly(poor, S.firms[poor.job]) : null;
-    back(); undo(); params.hopRaise = 60;
+    back(); undo(); S.hopRec = hr0;
     out.undercutNoFloor = { ask: +ask.toFixed(3), disc: +poor.disc.toFixed(3), pay$: pay != null ? +(pay / 100).toFixed(2) : null, essentials$: +(minHr(essDay) / 100).toFixed(2) };
     out.undercutBelowEssentials = !!sw && poor.job === f1.id && ask < 0.1 && ask > 0 && poor.disc >= ask - 1e-9 && poor.disc < 0.15 && pay > 0 && pay < minHr(essDay);
     // (2) a business in a skilled industry, every worker paid the plain rate and seasoned; the bidder a beginner there

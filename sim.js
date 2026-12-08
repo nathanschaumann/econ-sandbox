@@ -51,11 +51,8 @@ const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20,
 //   marginal cost).
 const PX_TEST = 0.03, PX_KEEP = 0.85, PX_PRIOR = 0.003, PX_E0 = -3, PX_ELASTIC = 1.05, PX_WEEKS = 4, PX_OUT = 2, PX_LIMIT = 0.99, ENTRY_POOL = 20, PX_EXCESS = 2, PX_SLACK = 0.1,
   STOCK_NORM = 0.5, RD_DAYS = 7;
-// Job switching (see jobHop): the chance an employed worker takes a better open job within 30 days, by the raise it
-// offers over their own last 30 days of pay (counted against pay × (1 + loyalty)). Points are [raise, 30-day chance],
-// joined by a smooth (monotone) curve; at the last point or above they switch that day. The "Raise to switch at once"
-// setting stretches the curve along the raise axis (default 60%).
-const HOP_PTS = [[0, 0], [0.05, 0.01], [0.25, 0.25], [0.5, 0.75], [0.6, 1]], HOP_WIN = 30;
+// Job switching (see takesJob): pay is compared over the last HOP_WIN days of paychecks (pay30).
+const HOP_WIN = 30;
 // Loyalty: each worker's own pay bonus a new job must beat, 0-LOY_MAX of pay, plus LOY_YEAR a year in the same job
 // (back to their own base on switching).
 const LOY_MAX = 0.10, LOY_YEAR = 0.01;
@@ -159,7 +156,6 @@ const FIRST = ["Ava","Ben","Cara","Dev","Eli","Fay","Gus","Hana","Ivan","Jade","
 const PARAM_DEFS = [
   { id: "speed",      label: "Speed",                   tip: "How many simulated days pass per second while playing.", stops: [1,2,5,10,20,50,100], def: 5, badge: v => `${v} days/s`, tick: v => `${v}` },
   { id: "priceWeek",  label: "Price change per week",   tip: "The most a business moves its price in a week. Every business prices for the most profit: it tests its price a little up and down to learn how many customers it loses to a higher price (or to a cheaper rival), and sets price over its cost per unit by the markup that earns most. When customers barely respond it keeps raising. Stock it can't sell counts as cheap, so it cuts its price and makes less. Its output and staff follow what it expects to sell.", stops: [2,5,10,20,30], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
-  { id: "hopRaise",   label: "Raise to switch at once", tip: "Workers switch for a raise on a smooth curve. At 60%: 5% more pay gives a ~1% chance within 30 days, 25% ~25%, 50% ~75%, 60%+ at once. This stretches the curve.", stops: [30,45,60,90,120], def: 60, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "skillGap",   label: "Skill gaps",              tip: "Scales how far experience, classes and talent lift a worker above a beginner. At 1×, top workers reach about 2-3× in farming and 5-10× in healthcare or banking.", stops: [0.5,0.75,1,1.25,1.5], def: 1, badge: v => `${v}× normal`, tick: v => `${v}` },
   { id: "layoffDays", label: "Builder layoffs after",   tip: "A builder with no homes to build and no orders lets its least productive worker go after this many days in a row (keeping at least one). Other businesses size their staff to what they expect to sell (see Price change per week). Laid-off workers earn nothing and apply for a job every day. Off = no builder layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startupDays", label: "Start a business after", tip: "Everyone in the workforce compares what running a new business would pay them (a worker's pay there plus its expected profit, over the years a new business can expect to last, after its cost and loan interest) with what they earn now (out of work: the average wage times the chance of finding a job). Someone for whom founding has looked better for this many days in a row tries the industry where it pays most. Where a newcomer would expect to earn back the startup cost and its loan's interest, anyone who can pay for it (own money plus a bank loan) may open one, without waiting. A newcomer judges what the town would buy at any price from people's wants and budgets, expects to price where the sellers would settle (a deep cut under a seller charging far over cost), and picks its loan's term (1-30 years). No limit on how many open. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} days` : "off", tick: v => v ? `${v}` : "off" },
@@ -361,29 +357,32 @@ function makeState(seed, rng, cit, total, mkt) {
 const baseLoyalty = id => ((id * 0.6180339887498949) % 1) * LOY_MAX;
 // Loyalty today: their base plus LOY_YEAR for each year in their current job.
 const loyaltyOf = c => (c.loy || 0) + (c.job >= 0 ? LOY_YEAR * Math.max(0, S.day - c.jobSince) / 365 : 0);
-// The 30-day chance of taking a job that pays `r` more (0.25 = 25%) than their pay × (1 + loyalty), on the HOP_PTS curve
-// (monotone cubic, Fritsch-Carlson, so it never dips), stretched by the "Raise to switch at once" setting.
-const HOP_M = (() => {
-  const x = HOP_PTS.map(p => p[0]), y = HOP_PTS.map(p => p[1]), n = x.length, d = [], m = new Array(n).fill(0);
-  for (let k = 0; k < n - 1; k++) d.push((y[k + 1] - y[k]) / (x[k + 1] - x[k]));
-  m[0] = d[0]; m[n - 1] = d[n - 2];
-  for (let k = 1; k < n - 1; k++) m[k] = d[k - 1] * d[k] > 0 ? (d[k - 1] + d[k]) / 2 : 0;
-  for (let k = 0; k < n - 1; k++) { if (!d[k]) { m[k] = m[k + 1] = 0; continue; } const a = m[k] / d[k], b = m[k + 1] / d[k], h = a * a + b * b; if (h > 9) { const t = 3 / Math.sqrt(h); m[k] = t * a * d[k]; m[k + 1] = t * b * d[k]; } }
-  return m;
-})();
-function hopChance30(r) {
-  const x = r * HOP_PTS.at(-1)[0] / ((params.hopRaise || 60) / 100);
-  if (!(x > 0)) return 0;
-  if (x >= HOP_PTS.at(-1)[0]) return 1;
-  let k = 0; while (x > HOP_PTS[k + 1][0]) k++;
-  const [x0, y0] = HOP_PTS[k], [x1, y1] = HOP_PTS[k + 1], h = x1 - x0, t = (x - x0) / h, t2 = t * t, t3 = t2 * t;
-  return Math.min(1, Math.max(0, (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * HOP_M[k] + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * HOP_M[k + 1]));
+// Does c take a job worth bestPay a week today? The unemployed (and anyone whose job pays nothing) always do. Someone with a
+// job weighs the raise over the time they'd expect to keep the new job against what leaving costs them: their own
+// attachment to this job (loyalty: a share of their pay they'd give up to stay, their own taste, growing with years
+// there), over the time they'd expect to keep this one. Both jobs end at the town's job-loss rate (S.sep), so the times
+// cancel; they apply while still working and start the next day, so looking costs them no pay. They move at once when
+// bestPay beats mine × (1 + loyalty), and never for less.
+const takesJob = (c, mine, bestPay) => c.job < 0 || mine == null || !(mine > 0) || bestPay > mine * (1 + loyaltyOf(c));
+// What employers can see of how readily people move: the raises (new posted pay over old posted pay, less 1) the town's
+// job switchers took, the last MEMORY_HIRES of them (S.hopRec), and each worker's own smallest one (c.hopMin). Nobody
+// sees a worker's loyalty.
+function noteMove(c, oldPost, newPost) {
+  if (!(oldPost > 0) || !(newPost > 0)) return;
+  const r = newPost / oldPost - 1, rec = S.hopRec || (S.hopRec = []);
+  rec.push(r); if (rec.length > MEMORY_HIRES) rec.shift();
+  c.hopMin = c.hopMin == null ? r : Math.min(c.hopMin, r);
 }
-// The same chance per day: 1 - (1 - p30)^(1/30); a sure thing (60%+ raise at the default) is 1, the same day.
-const jobHop = r => { const p = hopChance30(r); return p >= 1 ? 1 : 1 - Math.pow(1 - p, 1 / HOP_WIN); };
-// Does c apply to a job worth bestPay a week today? The unemployed (and anyone whose job pays nothing) always do;
-// someone with a job does with the daily chance jobHop gives for the raise over their pay × (1 + loyalty).
-const takesJob = (c, mine, bestPay, rnd) => c.job < 0 || mine == null || !(mine > 0) || rnd() < jobHop(bestPay / (mine * (1 + loyaltyOf(c))) - 1);
+let hopSorted = null, hopKey = null;
+const hopSort = () => { const k = (S.hopRec || []).length + ":" + S.day + ":" + ((S.hopRec || [])[0] ?? ""); if (k !== hopKey) { hopKey = k; hopSorted = (S.hopRec || []).slice().sort((a, b) => a - b); } return hopSorted; };
+// The share of the town's recorded moves made for a raise of r or less: the share of workers an employer expects to
+// leave at once for a job paying that much more (none while nobody has moved).
+const leaveShare = r => { const a = hopSort(); if (!a.length) return 0; let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= r) lo = m + 1; else hi = m; } return lo / a.length; };
+// The raise an employer expects worker c to need to move: the smallest they have moved for before, else the median of
+// the town's recorded moves (0 while nobody has moved).
+const drawRaise = c => { if (c.hopMin != null) return Math.max(0, c.hopMin); const a = hopSort(); return a.length ? Math.max(0, a[a.length >> 1]) : 0; };
+// What an employer sees c paid where they work: that business's posted rate × their productivity there.
+const seenRate = (c, e) => e.hr * prodRel(c, e.g);
 // Average weekly pay from their paychecks in this job over the last ~30 days (whole pay periods, so paydays don't alias);
 // null before their first paycheck here.
 function pay30(c) {
@@ -491,8 +490,9 @@ function outVal(f, units) {
 // d = h ÷ (h + s). The longer they look, the less they ask (no floor).
 const askShare = (c, idle = c.idleDays) => { const h = 1 / ((S.spell ?? SPELL0) + Math.max(0, idle)), s = S.sep ?? SEP0; return h / (h + s); };
 // How long business f expects a worker paid share d of its rate to stay: until the town's job-loss rate ends the job or
-// they leave for a full-pay job (jobHop at the raise that is, 1/d − 1). Days.
-const stayDays = d => 1 / ((S.sep ?? SEP0) + jobHop(1 / Math.max(1e-6, d) - 1));
+// they leave for a full-pay job: the share of the town's recorded moves made for the raise that is, 1/d − 1
+// (leaveShare), go at once; the rest stay until a job loss. Days.
+const stayDays = d => { const q = leaveShare(1 / Math.max(1e-6, d) - 1); return q + (1 - q) / (S.sep ?? SEP0); };
 // What a worker is worth to the business per unit of their output: the margin of its value over their pay (rate × share)
 // for as long as it expects them to stay. Only cost per unit of output counts (Nathan): productivity cancels.
 const workerVal = (f, v, d) => (v - f.hr * d) * stayDays(d);
@@ -969,28 +969,26 @@ function entryViewNow(g, all, fs) {
   // machines or building. No space to be had: nobody can open.
   const bsel = buildingSeller(), payDay = (avgHr(g) || avgHr() || 0) * HOURS_DAY, rhoY = r0;
   // The crew it can actually hire at the trade's going rate (hr): itself, plus the people out of work
-  // and the employed who would rather work for it at that rate (their own rate there, × their productivity in the trade, beats
-  // what they earn now with what staying is worth to them, loyaltyOf), less the places other businesses are already trying
+  // and the employed it expects would move for that rate (their own rate there, × their productivity in the trade, beats
+  // what they're seen paid now raised by what they're seen to move for, drawRaise), less the places other businesses are already trying
   // to fill (yesterday's unfilled openings) and the crews planned by businesses opened in the last month and not yet hired
   // (f.planL). Its plan makes no more than that crew makes.
   // This stops founders counting on hands nobody would give them.
   // It may also offer more than the going rate, to draw a crew it couldn't otherwise: each employed
-  // worker it doesn't draw at hr has a rate that would (their pay × (1 + loyalty), raised by what gives even odds of moving
-  // within a month, jobHop, as builders' drawRates; per unit of what they'd make there). Its rate is everyone's rate, the
+  // worker it doesn't draw at hr has a rate that would (what they're seen paid × (1 + drawRaise), as builders' drawRates;
+  // per unit of what they'd make there). Its rate is everyone's rate, the
   // founder's too. Its plan (planAt) weighs each such rate against the crew it brings and keeps whichever earns most;
   // the going rate is always one of the choices, so this only adds options.
   let Lmax = 1, claims = 0; const draw = [];
   { let avail = 0;
     for (const f of S.firms) if (!f.closed && f.g !== BANK) { claims += Math.max(0, (f.openings || 0) - (f.hired || 0)); if (f.planL > 0 && S.day - f.founded < 30) claims += Math.max(0, f.planL - 1 - S.cit.reduce((a, c) => a + (c.job === f.id), 0)); }
-    let hop = null;
     for (const c of S.live) {
       if (!inWorkforce(c)) continue;
       if (c.job < 0) { avail += prodRel(c, g); continue; }
       const e = S.firms[c.job]; if (e.g === g || e.founder === c.id) continue;
-      const pr = prodRel(c, g), mine = hourly(c, e) * (1 + loyaltyOf(c)), there = hr * pr; if (there > mine) { avail += pr; continue; }
+      const pr = prodRel(c, g), mine = seenRate(c, e) * (1 + drawRaise(c)), there = hr * pr; if (there > mine) { avail += pr; continue; }
       if (!(pr > 0)) continue;
-      if (hop == null) { const pd = 1 - Math.pow(0.5, 2 / 30); let lo = 0, hi = 5; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (jobHop(m) < pd) lo = m; else hi = m; } hop = hi; }
-      draw.push([mine * (1 + hop) / pr, pr]);
+      draw.push([mine / pr, pr]);
     }
     Lmax = 1 + Math.max(0, avail - claims);
     draw.sort((a, b) => a[0] - b[0]);
@@ -3678,22 +3676,19 @@ function buildWeek(f) {
    while the work the next one would do over BUILD_T is worth more than their crew cost (their pay ÷ labour's share); the
    orders' share of the planned work is the share of output that goes to orders (f.ordFrac). A builder with more workers
    than that lets one go after "Builder layoffs after" days in a row (f.slow). */
-// The rates (for a 1.0× worker, cents an hour) at which business f could draw each of the town's
-// workers it doesn't employ within its plan's span T, cheapest first: someone out of work at their asking share of the
-// going rate; someone employed at the pay that gives them even odds of switching within half the span (their pay × (1 +
-// loyalty) × (1 + that raise), jobHop), per unit of what they would make there (prodRel). A founder of their own business
-// is not counted. A business planning more hands than it holds sizes its crew on this, not on an unlimited supply at its
-// own rate.
-function drawRates(f, T) {
-  const pd = 1 - Math.pow(0.5, 2 / Math.max(2, T));                  // the daily chance that gives even odds over T/2
-  let lo = 0, hi = 5; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (jobHop(m) < pd) lo = m; else hi = m; }
+// The rates (for a 1.0× worker, cents an hour) at which business f could draw each of the town's workers it doesn't
+// employ, cheapest first: someone out of work at their asking share of the going rate; someone employed at what they're
+// seen paid (their employer's posted rate × their productivity there) raised by what they're seen to move for (drawRaise),
+// per unit of what they would make there (prodRel). A founder of their own business is not counted. A business planning
+// more hands than it holds sizes its crew on this, not on an unlimited supply at its own rate.
+function drawRates(f) {
   const town = avgHr() || f.hr, out = [];
   for (const c of S.live) {
     if (c.job === f.id || !inWorkforce(c)) continue;
     const pr = prodRel(c, f.g); if (!(pr > 0)) continue;
     if (c.job < 0) { out.push(askShare(c) * town); continue; }
     const e = S.firms[c.job]; if (e.founder === c.id) continue;
-    out.push(hourly(c, e) * (1 + loyaltyOf(c)) * (1 + hi) / pr);
+    out.push(seenRate(c, e) * (1 + drawRaise(c)) / pr);
   }
   return out.sort((a, b) => a - b);
 }
@@ -3758,7 +3753,7 @@ function buildPlans() {
     // Workers beyond its staff must be drawn from the town (drawRates): the (n+1)th costs the rate that
     // draws them, paid to the whole crew, so it is added while its work is worth more than what the crew's pay rises by.
     const totW = work.reduce((a, w) => a + w[0], 0);
-    let sup = null; const ns = staff.length, rateAt = m => m <= ns ? f.hr : Math.max(f.hr, (sup || (sup = drawRates(f, BUILD_T)))[m - ns - 1] ?? Infinity);
+    let sup = null; const ns = staff.length, rateAt = m => m <= ns ? f.hr : Math.max(f.hr, (sup || (sup = drawRates(f)))[m - ns - 1] ?? Infinity);
     if (x > 0 && cu < Infinity) for (;;) {                             // the (n+1)th worker does units [n·x, (n+1)·x) of what's left
       // A hire for the last of the work is paid only while that work lasts (un of its x units), not the whole span (else a
       // builder a little short of finishing a small rebuild would count a full span's pay against a sliver of work and hire nobody).
@@ -4890,18 +4885,21 @@ function forceSell(c, f) {
      record is short. They pick the fund with the best return for its risk and hold E ÷ (risk aversion × variance) of the
      money they could put at risk (investable savings plus their stakes) there, asking back what's in any other fund; nothing
      if no fund beats savings. Anyone short of a month's costs, or in debt, asks back what they need.
-   - Joining: someone in the workforce, on their look days, when an equal share of the fees the funds' clients pay (public:
-     funds' sizes and fees) plus their own money's share of the gaps between share prices and values (S.gapEma) beats
-     their pay (out of work: what they'd take, askShare). They quit their job, open a fund and put their spare savings in.
-     Quitting: after MM_TRY days, when the last month's take (fees plus their own stake's part of the fund's spread
-     earnings) falls short of the town's average pay; also on retiring or dying.
+   - Joining: anyone in the workforce, on their look days, when what they expect to take running a fund (mmExpect: the
+     average of the funds now open, from their public sizes, fees and spread earnings) beats
+     what they'd earn working (workAlt: their own pay; out of work, the best opening posted to them or what looking on is
+     worth). They quit their job, open a fund and put their spare savings in. Each later one that day sees the funds
+     opened before them.
+     Quitting: when their own record of the take (fees plus their own stake's part of the fund's spread earnings, a
+     30-day average that starts at what they expected on joining) falls short of what they'd earn working (workAlt,
+     just out of work); also on retiring or dying.
    - Closing a fund (closeFund): its clients, holdings, loans and property move to the largest other fund at both funds'
      unit values (nobody gains or loses). With no other fund, each loan's balance becomes its market maker's own loan and
      everything is shared out in kind (cash and shares) by claim, the market maker taking the loans' share. A fund worth
      less than its loans pays the banks what its cash and waiting bids raise; the rest is its market maker's debt, and
      anything left over is theirs.
    - Market makers are out of the workforce (not unemployed, not job hunting). */
-const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60, MM_FEE0 = 0.01, MM_FEE_STEP = 0.0025, MM_FEE_WIN = 90, MM_REC = 180, MM_START = 2;
+const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_FEE0 = 0.01, MM_FEE_STEP = 0.0025, MM_FEE_WIN = 90, MM_REC = 180, MM_START = 2;
 const fundRows = () => (S.funds || []).map(i => S.cit[i]).filter(F => F.open);
 const fundLoans = F => S.bl.filter(l => !l.closed && l.ci === F.id - 1);
 const fundAssets = F => F.cash + stocksOf(F) - bizLoanOf(F);           // what it's worth to its unit holders (cents)
@@ -5149,7 +5147,7 @@ function fundBorrow(F, fund, fs) {
 function closeFund(F) {
   const fi = F.id - 1, m = mgrOf(F); cancelOrders(fi, null);
   F.open = false; S.mmClosed = (S.mmClosed || 0) + 1;
-  m.mm = false; m.mmF = null;
+  m.mm = false; m.mmF = null; m.idleDays = 0; m.run = 0;   // (looking for work from today: no days of looking behind them)
   const holders = S.cit.filter(p => stakeIn(p, F));
   const props = () => S.lots.forEach(L => { if (L.biz && L.biz.oc === fi) L.biz.oc = to.id - 1; });
   let to = null;
@@ -5194,7 +5192,7 @@ function closeFund(F) {
   F.U = 0;
 }
 // One fund's day: yesterday's return for its record, the fee, its market maker's spread and fee tests and take.
-function fundDay(F, avgPay) {
+function fundDay(F) {
   const m = mgrOf(F), A = fundAssets(F);
   if (fundLoans(F).length && fundEq(F) + outAsked(F) <= 0) { closeFund(F); return false; }   // owes more than it has, at its market maker's own values
   (F.payRec || (F.payRec = [])).push(F.payDay || 0); F.payDay = 0; if (F.payRec.length > MM_REC) F.payRec.shift();   // (a day's payouts, for the cash it keeps)
@@ -5213,15 +5211,32 @@ function fundDay(F, avgPay) {
   const ft = m.mmFT || (m.mmFT = { k: 0, days: 0, w: [0, 0] });
   ft.w[ft.k] += v;
   if (++ft.days >= MM_FEE_WIN) { ft.days = 0; if (++ft.k === 2) { if (ft.w[0] !== ft.w[1]) m.mmFee = Math.max(0, (m.mmFee ?? MM_FEE0) + Math.sign(ft.w[0] - ft.w[1]) * MM_FEE_STEP); ft.k = 0; ft.w = [0, 0]; } }
-  if (m.dead || m.retired || (S.day - m.mmSince >= MM_TRY && m.mmPnl < avgPay)) { S.mmQuit = (S.mmQuit || 0) + 1; closeFund(F); return false; }
+  if (m.dead || m.retired || m.mmPnl < workAlt(m, 0)) { S.mmQuit = (S.mmQuit || 0) + 1; closeFund(F); return false; }
   // A loan payment due tomorrow: cash for it.
   const due = nextLoanPay(F); if (due > F.cash) fundRaise(F, due);
   return true;
 }
+// What c could earn a day working instead (cents): their own pay where they work; out of work (or leaving a fund, idle =
+// 0), the best pay posted to them by a business with an opening not yet filled, or, if more, what looking on is worth
+// to them (askShare of the town's average pay: a full-pay job at the town's pace, less the wait).
+function workAlt(c, idle = c.idleDays) {
+  if (c.job >= 0) return hourly(c, S.firms[c.job]) * HOURS_DAY;
+  let best = (S.avgWk || 0) / 7 * askShare(c, idle);
+  for (const f of S.firms) if (!f.closed && f.g !== BANK && (f.openings || 0) > (f.hired || 0)) best = Math.max(best, f.hr * prodRel(c, f.g) * HOURS_DAY);
+  return best;
+}
+// What c expects to take a day running a fund with `cap` of their own money in it, for profit: the average of the funds
+// now open, each one way it could go (public figures: its clients' money × its posted fee, shared with one more fund,
+// plus its spread earnings per dollar of its book on c's own money). With no fund open, their money's share of the gaps
+// between share prices and values traded (S.gapEma), all of it.
+function mmExpect(c, cap, funds) {
+  if (!funds.length) return S.gapEma || 0;
+  const n = funds.length;
+  return funds.reduce((a, F) => a + clientMoney(F) * feeNow(mgrOf(F)) / 365 * n / (n + 1) + cap * (F.spr || 0) / Math.max(1, F.cash + stocksOf(F)), 0) / n;
+}
 function mmDay(open, fund, essDay) {
   S.gapEma = (S.gapEma ?? 0) * (29 / 30) + (S.gapToday || 0) / 30; S.gapToday = 0;
-  const avgPay = (S.avgWk || 0) / 7;
-  for (const F of fundRows()) fundDay(F, avgPay);
+  for (const F of fundRows()) fundDay(F);
   let funds = fundRows();
   const avgR = (() => { let a = 0, w = 0; for (const F of funds) { const x = Math.max(0, fundAssets(F)); a += x * (F.rR || 0); w += x; } return w > 0 ? a / w : 0; })();   // the funds' average record, by size
   // Clients: money asked back for want of cash, then whoever looks today; then what was asked back is paid as far as it can be.
@@ -5255,19 +5270,15 @@ function mmDay(open, fund, essDay) {
   funds = fundRows();
   const fs = quotable(open, fund);
   for (const F of funds) if (mmDraw(mgrOf(F), 2) < lookChance(mgrOf(F))) fundBorrow(F, fund, fs);
-  // Joining: one a day (the next one sees this one's share).
-  {
-    let feeY = 0, books = 0; for (const F of funds) { feeY += clientMoney(F) * feeNow(mgrOf(F)); books += F.cash + stocksOf(F); }
-    for (const c of S.live) {
-      if (c.mm || !inWorkforce(c) || owes(c) > 0 || mmDraw(c, 3) >= lookChance(c)) continue;
-      const cap = Math.max(0, investable(c, essDay)); if (cap < MIN_ORDER) continue;   // (a fund needs a book to start trading)
-      const expect = feeY / 365 / (funds.length + 1) + S.gapEma * cap / Math.max(1, cap + books);
-      const pay = c.job >= 0 ? (S.firms[c.job].weeklyWage || 0) / 7 : avgPay * askShare(c);
-      if (expect > pay) {
-        if (c.job >= 0) { settleJob(c); c.job = -1; }
-        const F = makeFund(c); fundIn(c, F, cap);
-        S.mmJoined = (S.mmJoined || 0) + 1; funds.push(F); break;
-      }
+  // Joining: whoever looks today, in turn (each next one sees the funds opened before them, with no clients yet).
+  for (const c of S.live) {
+    if (c.mm || !inWorkforce(c) || owes(c) > 0 || mmDraw(c, 3) >= lookChance(c)) continue;
+    const cap = Math.max(0, investable(c, essDay)); if (cap < MIN_ORDER) continue;   // (a fund needs a book to start trading)
+    const expect = mmExpect(c, cap, funds);
+    if (expect > workAlt(c)) {
+      if (c.job >= 0) { settleJob(c); c.job = -1; }
+      const F = makeFund(c); c.mmPnl = expect; fundIn(c, F, cap);
+      S.mmJoined = (S.mmJoined || 0) + 1; funds.push(F);
     }
   }
   // Quotes.
@@ -6654,8 +6665,8 @@ function tick() {
   researchDay();
   // 6. Job market. Everyone knows every open job. A business has openings when it's short-handed (turning shoppers
   //    away, or nobody working; a builder below its crew size). The unemployed apply to the best-paying one every day.
-  //    Every day, each worker with a job compares it with their own last 30 days of pay (pay30) and applies with the
-  //    daily chance jobHop gives for that raise, counted against their pay × (1 + loyalty). A business hires as many as it
+  //    Every day, each worker with a job compares it with their own last 30 days of pay (pay30) and applies when it beats
+  //    their pay × (1 + loyalty) (takesJob). A business hires as many as it
   //    wants (no daily cap) while a worker's output is worth more than their pay, most productive applicants first. The rest
   //    are turned down.
   for (const x of counts.keys()) { counts[x] = 0; effSum[x] = 0; }
@@ -6715,7 +6726,7 @@ function tick() {
     t.add(best.id);
     if (c.job >= 0) { const o = S.firms[c.job], k = keepRaise(c, o, bestPay, mine), cur = hourly(c, o) * HOURS_WEEK;
       if (k > 0 && cur > 0) { c.disc *= (cur + k) / cur; mine += k; mineC.set(c, mine); S.keepRaises = (S.keepRaises || 0) + 1; } }
-    if (!takesJob(c, mine, bestPay, rng)) return false;
+    if (!takesJob(c, mine, bestPay)) return false;
     apps[best.id].push(c); return true;
   };
   const st0 = new Map();
@@ -6754,7 +6765,7 @@ function tick() {
         if (f.hired < f.openings && z.margin && (outAt(z.uNow + eff(c, f.g)) - outAt(z.uNow)) * cents(f.price) <= f.hr * prodRel(c, f.g) * HOURS_DAY) { f.openings = f.hired; }
         if (f.hired < f.openings) {
           z.uNow += eff(c, f.g);
-          if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; }
+          if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; else noteMove(c, seenRate(c, o), f.hr * prodRel(c, f.g)); }
           if (c.job < 0 && c.run > 0) rehired(c, posted(c, f));
           settleJob(c); c.job = f.id; c.jobSince = S.day; c.offerAt = expected(c, f); c.postAt = posted(c, f); c.offerSince = S.day; f.hired++;
         } else { c.turnedDown++; f.tdw++; rej.push(c); }

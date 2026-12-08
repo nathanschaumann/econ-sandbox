@@ -103,15 +103,24 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   job-seeker would take (`askShare` of the going rate); cuts only. **Losing money is never a reason to cut pay.**
 - **Hiring**: each next hire only while what they add (diminishing returns, after today's earlier hires) is worth more
   than their pay. Job seekers turned down go down their list of openings the same day.
-- **Job switching on a smooth curve** (Nathan): daily, each worker compares their last 28 days' pay with the best open
-  job, counted against pay × (1 + loyalty) (0-10% by id, +1 point a year); `HOP_PTS` 5% more → ~1% within 30 days,
-  25% → 25%, 50% → 75%, 60%+ → at once ("Raise to switch at once" stretches it). The unemployed take the best job daily.
+- **Job switching: each worker weighs it** (`takesJob`). Daily, a worker with a job compares the best open job with
+  their last 28 days' pay: the raise over the time they'd expect to keep the new job against what leaving costs them,
+  their own loyalty (0-10% of pay by id, +1 point a year in the job: their attachment, which only they know) over the
+  time they'd expect to keep this one. Both end at the town's job-loss rate, and they apply while still working (no
+  pay lost looking), so they move at once when the offer beats pay × (1 + loyalty), and never for less. The unemployed
+  take the best job daily.
+- **What employers know of moving**: the raises the town's switchers took (posted pay to posted pay, the last
+  `MEMORY_HIRES`, `S.hopRec`) and each worker's own smallest (`c.hopMin`); never loyalty or a worker's private pay deal.
+  A business expects the share of recorded moves made for a smaller raise to leave at once for a full-pay job
+  (`leaveShare`, in `stayDays`), and expects to draw an employed worker at what they're seen paid (their employer's
+  posted rate × their productivity) × (1 + the smallest raise they've moved for, else the town's median; `drawRaise`).
 - **Undercutting: each side weighs it** (Nathan: "no floor"; `undercutDay`). Someone out of work asks the share of a rate
   at which a job now beats looking on (lower the longer they look, no floor); a business values a worker by (worth − pay)
   × how long they'd stay; the incumbent worker may match. Never the founder.
 - **Skill** (Nathan asked for realism): each trade has a ceiling and years to master; lognormal talent; classes help.
 - **Builders' crews**: each worker beyond its staff is drawn at the rate that brings them within the plan's span
-  (`drawRates`, `rateAt`), paid to the whole crew; a builder raises no further than that planned rate (`f.crewHr`).
+  (`drawRates`, `rateAt`: out of work at their asking share, employed at `drawRaise` over what they're seen paid), paid
+  to the whole crew; a builder raises no further than that planned rate (`f.crewHr`).
   Banks value the next worker directly.
 
 ## Businesses: prices, output, payroll, closing
@@ -383,11 +392,16 @@ money with a market maker", "market makers can compete for clients by charging l
   return for its risk, hold E ÷ (risk aversion × variance) of what they could put at risk (investable savings plus
   stakes) there, ask back what's in any other fund, and hold nothing if no fund beats savings. Anyone short of a month's
   costs or in debt asks back what they need; buying a home, they ask back the down payment first (`raiseCash`).
-- **Joining**: someone in the workforce with at least `MIN_ORDER` to put in, on their look days, when an equal share of
-  the fees the funds' clients pay plus their own money's share of the gaps between prices and values (`S.gapEma`) beats
-  their pay (out of work: what they'd take, `askShare`); one a day. **Quitting**: after `MM_TRY` days, when the last
-  month's take (fees plus their own stake's part of the fund's spread earnings) is under the town's average pay; also on
-  retiring or dying. Market makers are out of the workforce.
+- **Joining** (`mmExpect` vs `workAlt`): anyone in the workforce with at least `MIN_ORDER` to put in, on their look
+  days, when what they expect to take running a fund beats what they'd earn working. Their take: the average over the
+  funds now open of each one's take (public: its clients' money × its posted fee, shared with one more fund, plus its
+  spread earnings per dollar of book on their own money); with no fund open, the gaps between prices and values traded (`S.gapEma`). Working: their own pay; out of work, the
+  best pay posted to them by a business with an unfilled opening, or what looking on is worth (`askShare` of the town's
+  average pay), whichever is more. Everyone who looks that day decides in turn, each seeing the funds opened before.
+- **Quitting**: when their own record of the take (fees plus their stake's part of the fund's spread earnings, a 30-day
+  average starting at what they expected on joining) is below what they'd earn working (`workAlt`, just out of work);
+  also on retiring or dying. Market makers are out of the workforce; one who quits starts looking for work that day
+  (their days of looking, which lower what they ask, count from then).
 - **Closing a fund** (`closeFund`): clients, holdings, loans and business property move to the largest other fund at both
   funds' unit values (nobody gains or loses); with no other fund, loans become the market maker's own and everything is
   shared out in kind by claim; a broke fund pays the banks its cash and the rest is its market maker's debt.
@@ -494,7 +508,7 @@ money with a market maker", "market makers can compete for clients by charging l
 - Single-line text fits at 1280 px; tables widen columns to their widest cell (`DataTable.fitCells`, `ui.js`).
 
 ## Settings (`PARAM_DEFS` in `ui.js`)
-Speed, Price change per week, Raise to switch at once, Skill gaps, Builder layoffs after, Start a business after,
+Speed, Price change per week, Skill gaps, Builder layoffs after, Start a business after,
 Startup costs, Research payoff, Payday every, How fast wants grow, Sickness, Retired year is worth, Birth rate,
 Disasters, Building permits, Starting mortgage rate, Starting savings rate, Down payment, Starting cash, Industry owners.
 Kept limits besides these: 10% reserve and 8% equity (law),  40-hour week, 30 apartments a
@@ -502,6 +516,12 @@ building, want meter −50..200, retirement contributions ≤ 15% and pensions �
 output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule, the last business in a trade staying open.
 
 ## Open problems
+- **Unemployment runs high** (~10% in 4-seed, 5-year runs, worst days 36-51%; real GDP/person ~$8.4k, lower than before these
+  rules): workers now move at once for any raise above their loyalty, so the town's record of moves is full of small
+  raises and employers expect almost anyone paid below the going rate to leave at once (`stayDays` → ~1 day). Undercut
+  offers are then worth nothing to a business, so pay barely falls when people are out of work. Market makers are now
+  few (1-10 instead of 15-30), so the people they held out of the workforce look for jobs. Not yet traced: how much of
+  the lower GDP is each change, and whether a vacancy left by a mover is refilled.
 - **Startups**: ~80% close within 3 years, mostly when the founder leaves for a job; founders' forecasts still run high
   (a newcomer's expected price where demand doesn't respond, e.g. repairs, is unsolved).
 - **Minimum-output rule** (`K_FLOOR`/`K_CAP`): removing it needs startups not to wait months for machines and buildings.
@@ -531,8 +551,8 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   borrowing at that rate still pays them, and banks lend since the shares cover most of a default. Mortgages ~11%,
   company loans ~19% in a 4-town, 5-year run. Funds' cash swings widely (from none to most of a fund's book): the
   largest payout day on record sets it, and an early wave of withdrawals is kept in mind for `MM_REC` days.
-- **Private information still read**: a newcomer's crew (`Lmax`, `draw`) from every worker's own pay, loyalty and
-  productivity; machine makers' demand (`machDemand`) from buyers' own price tests (`evE`); the town's builder crew cost
+- **Private information still read**: a newcomer's crew (`Lmax`, `draw`) and builders' crews from every worker's
+  productivity; a founder's co-owners' keep-raise (`keepRaise`) from the founder's loyalty; machine makers' demand (`machDemand`) from buyers' own price tests (`evE`); the town's builder crew cost
   (`S.bcu`) from builders' own books; founders' planned output (`f.planQ`) and businesses' machine budgets.
 - **Fixed numbers left**: `PREMIUM_PER_RA` (the scale of a person's risk taste), `MOVE_CAP` still limiting new-share
   issue and forced-sale prices.
