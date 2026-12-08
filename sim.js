@@ -425,6 +425,9 @@ function settleJob(c) {
   c.acc = 0; c.accH = 0; c.disc = 1;
 }
 // Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
+// A worker left f on their own (another job, a fund, retiring, dying): its plan for this week's output (f.yT) still
+// needs their hands, so it looks for someone to fill the place now rather than at its next weekly review.
+function quitFrom(f) { if (f.hireN != null) f.hireN++; }
 function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
 // A business's hourly rate (Nathan, 2026-12-02). Pay is a bargain over the value of one more worker: one more 1.0× worker's work is worth
 // v an hour to it (outVal, at today's price); the worker it wants could get o elsewhere; the rate splits the difference
@@ -490,9 +493,10 @@ function outVal(f, units) {
 // d = h ÷ (h + s). The longer they look, the less they ask (no floor).
 const askShare = (c, idle = c.idleDays) => { const h = 1 / ((S.spell ?? SPELL0) + Math.max(0, idle)), s = S.sep ?? SEP0; return h / (h + s); };
 // How long business f expects a worker paid share d of its rate to stay: until the town's job-loss rate ends the job or
-// they leave for a full-pay job: the share of the town's recorded moves made for the raise that is, 1/d − 1
-// (leaveShare), go at once; the rest stay until a job loss. Days.
-const stayDays = d => { const q = leaveShare(1 / Math.max(1e-6, d) - 1); return q + (1 - q) / (S.sep ?? SEP0); };
+// they leave for a full-pay job. The share of the town's recorded moves made for the raise that is, 1/d − 1
+// (leaveShare), would leave as soon as they land one, which takes as long as finding a job takes (the town's typical
+// spell of looking, S.spell); the rest stay until a job loss. Days.
+const stayDays = d => { const q = leaveShare(1 / Math.max(1e-6, d) - 1); return 1 / ((S.sep ?? SEP0) + q / (S.spell ?? SPELL0)); };
 // What a worker is worth to the business per unit of their output: the margin of its value over their pay (rate × share)
 // for as long as it expects them to stay. Only cost per unit of output counts (Nathan): productivity cancels.
 const workerVal = (f, v, d) => (v - f.hr * d) * stayDays(d);
@@ -4886,13 +4890,14 @@ function forceSell(c, f) {
      money they could put at risk (investable savings plus their stakes) there, asking back what's in any other fund; nothing
      if no fund beats savings. Anyone short of a month's costs, or in debt, asks back what they need.
    - Joining: anyone in the workforce, on their look days, when what they expect to take running a fund (mmExpect: the
-     average of the funds now open, from their public sizes, fees and spread earnings) beats
-     what they'd earn working (workAlt: their own pay; out of work, the best opening posted to them or what looking on is
-     worth). They quit their job, open a fund and put their spare savings in. Each later one that day sees the funds
-     opened before them.
-     Quitting: when their own record of the take (fees plus their own stake's part of the fund's spread earnings, a
-     30-day average that starts at what they expected on joining) falls short of what they'd earn working (workAlt,
-     just out of work); also on retiring or dying.
+     average of the funds now open, from their public sizes, fees and spread earnings, scaled by the newcomers' record,
+     mmTrack) beats what they'd earn working (workAlt: the best opening posted to them; their own pay with what staying
+     is worth to them; out of work, what looking on is worth). They quit their job, open a fund and put their spare
+     savings in. Each later one that day sees the funds opened before them.
+     Quitting: when their own estimate of the take (fees plus their own stake's part of the fund's spread earnings: over
+     the first MM_REC days their forecast weighed against their record, then a 30-day average) falls short of what
+     they'd earn working (workAlt out of work, at the days of looking they had before opening it); also on retiring or
+     dying.
    - Closing a fund (closeFund): its clients, holdings, loans and property move to the largest other fund at both funds'
      unit values (nobody gains or loses). With no other fund, each loan's balance becomes its market maker's own loan and
      everything is shared out in kind (cash and shares) by claim, the market maker taking the loans' share. A fund worth
@@ -5146,7 +5151,7 @@ function fundBorrow(F, fund, fs) {
 // Close fund F (its market maker quits, retires or dies, or it's broke).
 function closeFund(F) {
   const fi = F.id - 1, m = mgrOf(F); cancelOrders(fi, null);
-  F.open = false; S.mmClosed = (S.mmClosed || 0) + 1;
+  F.open = false; S.mmClosed = (S.mmClosed || 0) + 1; mmTrackAdd(F);
   m.mm = false; m.mmF = null; m.idleDays = 0; m.run = 0;   // (looking for work from today: no days of looking behind them)
   const holders = S.cit.filter(p => stakeIn(p, F));
   const props = () => S.lots.forEach(L => { if (L.biz && L.biz.oc === fi) L.biz.oc = to.id - 1; });
@@ -5204,31 +5209,59 @@ function fundDay(F) {
   F.nav = F.U > 1e-9 ? Math.max(0, fundAssets(F)) / F.U : 1;
   const take = v + (F.U > 1e-9 ? F.sprDay * mine / F.U : 0);
   F.spr = F.spr + a * (F.sprDay - F.spr); F.feeDay = v;
-  m.mmPnl = (m.mmPnl ?? take) * (29 / 30) + take / 30;
+  // Their own estimate of what it takes a day: over its first MM_REC days (what the newcomers' record, which their forecast
+  // on opening already counted, covers: the lean first weeks with no clients are part of it), their forecast weighed as
+  // MM_REC days of record against the days they've had; after that, their last ~30 days.
+  if (!F.tkDone && F.ex0 != null) { F.tk = (F.tk || 0) + take; F.tkDays++; m.mmPnl = (m.mmE0 * MM_REC + F.tk) / (MM_REC + F.tkDays); if (F.tkDays >= MM_REC) mmTrackAdd(F); }
+  else m.mmPnl = (m.mmPnl ?? take) * (29 / 30) + take / 30;
   const t = m.mmT || (m.mmT = { k: 0, days: 0, w: [0, 0] });
   t.w[t.k] += F.sprDay; F.sprDay = 0;
   if (++t.days >= MM_WIN) { t.days = 0; if (++t.k === 2) { if (t.w[0] !== t.w[1]) m.mmH = Math.max(MM_STEP, (m.mmH ?? MM_H0) + Math.sign(t.w[0] - t.w[1]) * MM_STEP); t.k = 0; t.w = [0, 0]; } }
   const ft = m.mmFT || (m.mmFT = { k: 0, days: 0, w: [0, 0] });
   ft.w[ft.k] += v;
   if (++ft.days >= MM_FEE_WIN) { ft.days = 0; if (++ft.k === 2) { if (ft.w[0] !== ft.w[1]) m.mmFee = Math.max(0, (m.mmFee ?? MM_FEE0) + Math.sign(ft.w[0] - ft.w[1]) * MM_FEE_STEP); ft.k = 0; ft.w = [0, 0]; } }
-  if (m.dead || m.retired || m.mmPnl < workAlt(m, 0)) { S.mmQuit = (S.mmQuit || 0) + 1; closeFund(F); return false; }
+  if (m.dead || m.retired || m.mmPnl < workAlt(m, m.mmIdle0 ?? 0)) { S.mmQuit = (S.mmQuit || 0) + 1; closeFund(F); return false; }
   // A loan payment due tomorrow: cash for it.
   const due = nextLoanPay(F); if (due > F.cash) fundRaise(F, due);
   return true;
 }
-// What c could earn a day working instead (cents): their own pay where they work; out of work (or leaving a fund, idle =
-// 0), the best pay posted to them by a business with an opening not yet filled, or, if more, what looking on is worth
-// to them (askShare of the town's average pay: a full-pay job at the town's pace, less the wait).
+// What c could earn a day working instead (cents): the best pay posted to them by a business with an opening not yet
+// filled; with a job, also their own pay there with what staying is worth to them (loyalty, as in takesJob: leaving it
+// for a fund costs them that as much as leaving it for another job); out of work (idle: their days of looking; a market
+// maker judging their fund, their days of looking in the spell before they opened it), what looking on is worth to them
+// (askShare of a full-pay job for them: their last trade's average rate (nobody working in it: its businesses' posted
+// rates) by their own productivity there, or with no trade behind them the town's average rate; at the town's pace of
+// finding one, less the wait). Whichever is most.
+let HR_G = null;
+const hrByTrade = () => (HR_G && HR_G.S === S && HR_G.day === S.day) ? HR_G.v : (HR_G = { S, day: S.day, v: IND.map((_, g) => { const a = avgHr(g); if (a) return a; const fs = openFirms(g).filter(f => f.hr > 0); return fs.length ? fs.reduce((x, f) => x + f.hr, 0) / fs.length : 0; }) }).v;
 function workAlt(c, idle = c.idleDays) {
-  if (c.job >= 0) return hourly(c, S.firms[c.job]) * HOURS_DAY;
-  let best = (S.avgWk || 0) / 7 * askShare(c, idle);
-  for (const f of S.firms) if (!f.closed && f.g !== BANK && (f.openings || 0) > (f.hired || 0)) best = Math.max(best, f.hr * prodRel(c, f.g) * HOURS_DAY);
+  let best = 0;
+  if (c.job >= 0) best = hourly(c, S.firms[c.job]) * HOURS_DAY * (1 + loyaltyOf(c));
+  else { const hg = hrByTrade(), g = c.lastG, full = g != null && hg[g] > 0 ? hg[g] * prodRel(c, g) : avgHr() || 0; best = full * HOURS_DAY * askShare(c, idle); }
+  for (const f of S.firms) if (!f.closed && f.g !== BANK && f.id !== c.job && (f.openings || 0) > (f.hired || 0)) best = Math.max(best, f.hr * prodRel(c, f.g) * HOURS_DAY);
   return best;
 }
 // What c expects to take a day running a fund with `cap` of their own money in it, for profit: the average of the funds
 // now open, each one way it could go (public figures: its clients' money × its posted fee, shared with one more fund,
 // plus its spread earnings per dollar of its book on c's own money). With no fund open, their money's share of the gaps
 // between share prices and values traded (S.gapEma), all of it.
+// The newcomers' record: what funds took a day over their first MM_REC days (or until they closed) against what their
+// market makers expected on opening them (F.ex0, mmExpect), as a ratio of sums, funds still in their first MM_REC days
+// counting the days run so far. Shrunk toward 1 (a would-be market maker's own unchecked forecast) as if SU_PRIOR funds
+// had taken what was expected, as the startups' record (suTrack). Before any record: 1. A would-be market maker scales
+// mmExpect by it: newcomers start with no clients, and the record says how that has gone for those before them.
+function mmTrackAdd(F) {
+  if (F.tkDone || F.ex0 == null) return;
+  F.tkDone = true; const t = S.mmTr || (S.mmTr = { R: 0, E: 0, n: 0 });
+  t.R += F.tk || 0; t.E += F.ex0 * (F.tkDays || 0); t.n += (F.tkDays || 0) / MM_REC;
+}
+function mmTrack() {
+  const t = S.mmTr || { R: 0, E: 0, n: 0 }; let R = t.R, E = t.E, n = t.n;
+  for (const i of S.funds || []) { const F = S.cit[i]; if (!F.open || F.tkDone || F.ex0 == null || !(F.tkDays > 0)) continue; R += F.tk || 0; E += F.ex0 * F.tkDays; n += F.tkDays / MM_REC; }
+  if (!(E > 0) || !(n > 0)) return 1;
+  const K = SU_PRIOR * E / n;
+  return (R + K) / (E + K);
+}
 function mmExpect(c, cap, funds) {
   if (!funds.length) return S.gapEma || 0;
   const n = funds.length;
@@ -5274,10 +5307,11 @@ function mmDay(open, fund, essDay) {
   for (const c of S.live) {
     if (c.mm || !inWorkforce(c) || owes(c) > 0 || mmDraw(c, 3) >= lookChance(c)) continue;
     const cap = Math.max(0, investable(c, essDay)); if (cap < MIN_ORDER) continue;   // (a fund needs a book to start trading)
-    const expect = mmExpect(c, cap, funds);
+    const raw = mmExpect(c, cap, funds), expect = raw * mmTrack();
     if (expect > workAlt(c)) {
-      if (c.job >= 0) { settleJob(c); c.job = -1; }
-      const F = makeFund(c); c.mmPnl = expect; fundIn(c, F, cap);
+      const idle0 = c.idleDays;   // (with a job: the days they looked before it)
+      if (c.job >= 0) { quitFrom(S.firms[c.job]); settleJob(c); c.job = -1; }
+      const F = makeFund(c); F.ex0 = raw; F.tk = 0; F.tkDays = 0; c.mmPnl = c.mmE0 = expect; c.mmIdle0 = idle0; fundIn(c, F, cap);
       S.mmJoined = (S.mmJoined || 0) + 1; funds.push(F);
     }
   }
@@ -5748,7 +5782,7 @@ function bear(p) {
   return c;
 }
 function retire(c) {
-  if (c.job >= 0) { const f = S.firms[c.job]; if (f.founder === c.id) f.left = true; settleJob(c); c.job = -1; }
+  if (c.job >= 0) { const f = S.firms[c.job]; quitFrom(f); if (f.founder === c.id) f.left = true; settleJob(c); c.job = -1; }
   c.retired = true; c.retiredDay = S.day; c.lowDays = 0;
   const a = ageOf(c); S.retN = (S.retN || 0) + 1; S.retSum = (S.retSum || 0) + a; S.retAge = S.retAge == null ? a : S.retAge + (a - S.retAge) / 50;   // the town's record (~50 retirements)
   (S.retAges || (S.retAges = [])).push(+a.toFixed(2));
@@ -5824,7 +5858,7 @@ function die(d, essDay) {
   const h0 = d.with < 0 && d.home >= 0 ? S.houses[d.home] : null;
   d.dead = true; d.died = S.day; S.live = S.live.filter(x => x !== d);
   S.deathsN++; S.deaths.push({ day: S.day, age: (S.day - d.born) / 365 });
-  if (d.job >= 0) { const f = S.firms[d.job]; if (f.founder === d.id) f.left = true; settleJob(d); d.job = -1; }
+  if (d.job >= 0) { const f = S.firms[d.job]; quitFrom(f); if (f.founder === d.id) f.left = true; settleJob(d); d.job = -1; }
   // The household they headed (or children they looked after while living with someone else).
   const members = S.live.filter(x => x.with === di);
   const grown = members.filter(x => !isMinor(x)).sort((a, b) => a.born - b.born || a.id - b.id);
@@ -6765,7 +6799,7 @@ function tick() {
         if (f.hired < f.openings && z.margin && (outAt(z.uNow + eff(c, f.g)) - outAt(z.uNow)) * cents(f.price) <= f.hr * prodRel(c, f.g) * HOURS_DAY) { f.openings = f.hired; }
         if (f.hired < f.openings) {
           z.uNow += eff(c, f.g);
-          if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; if (o.founder === c.id) o.left = true; else noteMove(c, seenRate(c, o), f.hr * prodRel(c, f.g)); }
+          if (c.job >= 0) { const o = S.firms[c.job]; c.switches++; o.quits++; quitFrom(o); if (o.founder === c.id) o.left = true; else noteMove(c, seenRate(c, o), f.hr * prodRel(c, f.g)); }
           if (c.job < 0 && c.run > 0) rehired(c, posted(c, f));
           settleJob(c); c.job = f.id; c.jobSince = S.day; c.offerAt = expected(c, f); c.postAt = posted(c, f); c.offerSince = S.day; f.hired++;
         } else { c.turnedDown++; f.tdw++; rej.push(c); }

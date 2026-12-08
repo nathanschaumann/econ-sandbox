@@ -102,7 +102,9 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   whole crew, so it goes at most to (worth + n × rate) ÷ (n + 1). Turning applicants away: outside option = what a
   job-seeker would take (`askShare` of the going rate); cuts only. **Losing money is never a reason to cut pay.**
 - **Hiring**: each next hire only while what they add (diminishing returns, after today's earlier hires) is worth more
-  than their pay. Job seekers turned down go down their list of openings the same day.
+  than their pay. Job seekers turned down go down their list of openings the same day. A worker who leaves on their own
+  (another job, a fund, retiring, dying) leaves a place its plan still needs: the business looks to fill it from the
+  next day (`quitFrom`), not at its next weekly review.
 - **Job switching: each worker weighs it** (`takesJob`). Daily, a worker with a job compares the best open job with
   their last 28 days' pay: the raise over the time they'd expect to keep the new job against what leaving costs them,
   their own loyalty (0-10% of pay by id, +1 point a year in the job: their attachment, which only they know) over the
@@ -111,8 +113,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   take the best job daily.
 - **What employers know of moving**: the raises the town's switchers took (posted pay to posted pay, the last
   `MEMORY_HIRES`, `S.hopRec`) and each worker's own smallest (`c.hopMin`); never loyalty or a worker's private pay deal.
-  A business expects the share of recorded moves made for a smaller raise to leave at once for a full-pay job
-  (`leaveShare`, in `stayDays`), and expects to draw an employed worker at what they're seen paid (their employer's
+  A business expects the share of recorded moves made for a smaller raise to leave for a full-pay job as soon as they
+  land one, which takes the town's typical spell of looking (`S.spell`; `leaveShare`, in `stayDays`), and expects to draw an employed worker at what they're seen paid (their employer's
   posted rate × their productivity) × (1 + the smallest raise they've moved for, else the town's median; `drawRaise`).
 - **Undercutting: each side weighs it** (Nathan: "no floor"; `undercutDay`). Someone out of work asks the share of a rate
   at which a job now beats looking on (lower the longer they look, no floor); a business values a worker by (worth − pay)
@@ -395,13 +397,19 @@ money with a market maker", "market makers can compete for clients by charging l
 - **Joining** (`mmExpect` vs `workAlt`): anyone in the workforce with at least `MIN_ORDER` to put in, on their look
   days, when what they expect to take running a fund beats what they'd earn working. Their take: the average over the
   funds now open of each one's take (public: its clients' money × its posted fee, shared with one more fund, plus its
-  spread earnings per dollar of book on their own money); with no fund open, the gaps between prices and values traded (`S.gapEma`). Working: their own pay; out of work, the
-  best pay posted to them by a business with an unfilled opening, or what looking on is worth (`askShare` of the town's
-  average pay), whichever is more. Everyone who looks that day decides in turn, each seeing the funds opened before.
-- **Quitting**: when their own record of the take (fees plus their stake's part of the fund's spread earnings, a 30-day
-  average starting at what they expected on joining) is below what they'd earn working (`workAlt`, just out of work);
-  also on retiring or dying. Market makers are out of the workforce; one who quits starts looking for work that day
-  (their days of looking, which lower what they ask, count from then).
+  spread earnings per dollar of book on their own money; with no fund open, the gaps between prices and values traded,
+  `S.gapEma`), scaled by the newcomers' record (`mmTrack`: what funds took over their first `MM_REC` days against what
+  their market makers expected on opening them, a ratio of sums shrunk toward 1 as the startups' record). Working
+  (`workAlt`): the best pay posted to them by a business with an unfilled opening; with a job, also their own pay ×
+  (1 + loyalty), the attachment leaving costs them; out of work, what looking on is worth (`askShare` of a full-pay job
+  for them: their last trade's average rate × their productivity there). Whichever is most. Everyone who looks that
+  day decides in turn, each seeing the funds opened before.
+- **Quitting**: when their own estimate of the take is below what they'd earn working (`workAlt` out of work, at the
+  days of looking they had before opening the fund: the same footing they joined on). Their estimate: over the first
+  `MM_REC` days (the span the newcomers' record covers, lean first weeks included), their forecast weighed as `MM_REC`
+  days of record against the days they've had; after that, their last ~30 days. Also on retiring or dying. Market
+  makers are out of the workforce; one who quits starts looking for work that day (their days of looking, which lower
+  what they ask, count from then).
 - **Closing a fund** (`closeFund`): clients, holdings, loans and business property move to the largest other fund at both
   funds' unit values (nobody gains or loses); with no other fund, loans become the market maker's own and everything is
   shared out in kind by claim; a broke fund pays the banks its cash and the rest is its market maker's debt.
@@ -516,12 +524,11 @@ building, want meter −50..200, retirement contributions ≤ 15% and pensions �
 output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule, the last business in a trade staying open.
 
 ## Open problems
-- **Unemployment runs high** (~10% in 4-seed, 5-year runs, worst days 36-51%; real GDP/person ~$8.4k, lower than before these
-  rules): workers now move at once for any raise above their loyalty, so the town's record of moves is full of small
-  raises and employers expect almost anyone paid below the going rate to leave at once (`stayDays` → ~1 day). Undercut
-  offers are then worth nothing to a business, so pay barely falls when people are out of work. Market makers are now
-  few (1-10 instead of 15-30), so the people they held out of the workforce look for jobs. Not yet traced: how much of
-  the lower GDP is each change, and whether a vacancy left by a mover is refilled.
+- **Unemployment runs higher than under the old switching curve**: market makers are fewer (the newcomers' record
+  says new funds take a fraction of what open funds do), so more people look for jobs, and businesses add jobs only as
+  their sales targets grow (lower pay reaches hiring only through lower prices and more sales), so the extra workers
+  are slow to be taken on. Pay falls through undercutting meanwhile; workers paid under the going rate move at once for
+  any full-pay job, so job switches run ~2× the old curve's.
 - **Startups**: ~80% close within 3 years, mostly when the founder leaves for a job; founders' forecasts still run high
   (a newcomer's expected price where demand doesn't respond, e.g. repairs, is unsolved).
 - **Minimum-output rule** (`K_FLOOR`/`K_CAP`): removing it needs startups not to wait months for machines and buildings.
