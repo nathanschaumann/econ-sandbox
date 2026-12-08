@@ -1476,6 +1476,7 @@ function drawMap() {
   const road = 14, avenueEvery = 4;
   const nAve = Math.floor((MAP_W - 1) / avenueEvery);
   const cw = (w - road - nAve * road) / MAP_W, rowH = (h - 4) / MAP_H;
+  if (!(cw > 0 && rowH > 0)) return;   // the map isn't laid out yet (hidden or zero width): nothing to draw
   // land, blocks, roads
   ctx.fillStyle = "#e9efe3"; ctx.fillRect(0, 0, w, h);
   const xOf = x => road / 2 + x * cw + Math.floor(x / avenueEvery) * road;
@@ -1856,8 +1857,8 @@ function frame(t) {
     for (let i = 0; i < n; i++) tick();
     if (n) dirty = true;
   }
-  if (dirty) { renderAll(false); dirty = false; }
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame);   // first, so a drawing error never stops the clock
+  if (dirty) { dirty = false; try { renderAll(false); } catch (e) { console.error(e); } }
 }
 // Jump ahead n days. Ticks run in ~50 ms slices so the page keeps painting: the button shows a spinner and how far it has
 // got, and the jump buttons wait until it's done.
