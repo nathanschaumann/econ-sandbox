@@ -42,8 +42,8 @@ const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20,
 //   industry above which a newcomer would come. A business whose own price decides it (every rival already charges more)
 //   and whose most-profit price is above it compares, over the horizon: (a) limit pricing, just under the entry price
 //   (PX_LIMIT, with its test on top), keeping its customers; (b) the most-profit price, with chance P a newcomer opens
-//   once would-be founders have watched ("Start a business after" days), after which it keeps businesses/(businesses + 1)
-//   of its sales at the entry price. It picks the larger. P (the threat of entry, entryThreat): 0 if startups are off or
+//   once its premises could be up (entryLag: founders open as soon as it pays), after which it keeps businesses/(businesses + 1)
+//   of its sales at the entry price. It picks the larger. P (the threat of entry, entryThreat): 0 if
 //   there's no builder or manufacturer to fit out premises; otherwise the chance of an opening over its horizon at the
 //   town's public record of how often businesses open in its trade while its price is above the entry price. No limit on how many businesses an industry has, or
 //   how many open a day.
@@ -160,8 +160,6 @@ const PARAM_DEFS = [
   { id: "priceWeek",  label: "Price change per week",   tip: "The most a business moves its price in a week. Every business prices for the most profit: it tests its price a little up and down to learn how many customers it loses to a higher price (or to a cheaper rival), and sets price over its cost per unit by the markup that earns most. When customers barely respond it keeps raising. Stock it can't sell counts as cheap, so it cuts its price and makes less. Its output and staff follow what it expects to sell.", stops: [2,5,10,20,30], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "hopRaise",   label: "Raise to switch at once", tip: "Workers switch for a raise on a smooth curve. At 60%: 5% more pay gives a ~1% chance within 30 days, 25% ~25%, 50% ~75%, 60%+ at once. This stretches the curve.", stops: [30,45,60,90,120], def: 60, badge: v => `${v}%`, tick: v => `${v}` },
   { id: "skillGap",   label: "Skill gaps",              tip: "Scales how far experience, classes and talent lift a worker above a beginner. At 1×, top workers reach about 2-3× in farming and 5-10× in healthcare or banking.", stops: [0.5,0.75,1,1.25,1.5], def: 1, badge: v => `${v}× normal`, tick: v => `${v}` },
-  { id: "layoffDays", label: "Builder layoffs after",   tip: "A builder with no homes to build and no orders lets its least productive worker go after this many days in a row (keeping at least one). Other businesses size their staff to what they expect to sell (see Price change per week). Laid-off workers earn nothing and apply for a job every day. Off = no builder layoffs.", stops: [0,3,7,14,30], def: 7, badge: v => v ? `${v} slow days` : "off", tick: v => v ? `${v}` : "off" },
-  { id: "startupDays", label: "Start a business after", tip: "Everyone in the workforce compares what running a new business would pay them (a worker's pay there plus its expected profit, over the years a new business can expect to last, after its cost and loan interest) with what they earn now (out of work: the average wage times the chance of finding a job). Someone for whom founding has looked better for this many days in a row tries the industry where it pays most. Where a newcomer would expect to earn back the startup cost and its loan's interest, anyone who can pay for it (own money plus a bank loan) may open one, without waiting. A newcomer judges what the town would buy at any price from people's wants and budgets, expects to price where the sellers would settle (a deep cut under a seller charging far over cost), and picks its loan's term (1-30 years). No limit on how many open. Off = no new businesses.", stops: [0,14,30,60,90], def: 30, badge: v => v ? `${v} days` : "off", tick: v => v ? `${v}` : "off" },
   { id: "startCostX", label: "Startup costs",           tip: "Scales what opening a business costs: premises and equipment, paid to the builders. Normally 4 weeks of the average wage for a repair shop, 6 for entertainment, 10 for a restaurant, 20 for a school, 30 for a clinic, 40 for a utility. Founders pay what they can and borrow the rest from the bank, if it will lend.", stops: [0,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "free", tick: v => `${v}` },
   { id: "research",   label: "Research payoff",         tip: "How easily research pays off. Each business sends some of its workers to research instead of producing (it learns how many from what past research earned); research brings breakthroughs that raise output per worker 5-15% for good, and rivals slowly copy them. Farming and manufacturing gain the most, healthcare and education the least, banking nothing. Off = no research at all.", stops: [0,0.25,0.5,1,2,4], def: 1, badge: v => v ? `${v}× normal` : "off", tick: v => v ? `${v}` : "off" },
   { id: "payday",     label: "Payday every",            tip: "How many days between paychecks. Every two weeks is the most common US schedule.", stops: [1,3,7,14,30], def: 14, badge: v => v === 1 ? "day" : `${v} days`, tick: v => `${v}` },
@@ -201,7 +199,7 @@ const CIT_HIST_CAP = 2000;       // days of per-citizen cash history kept
 
 function newFirm(g, name, price, founder, foundedDay) {
   return { id: 0, g, name, founder, founded: foundedDay, closed: false, cash: 0, price, stock: 0, made: 0, sold: 0, short: 0,
-    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, slowDays: 0, lost: 0, qd: 0, qv: 0, laidOff: 0, pw: { q: 0, d: 0, out: 0, s: 0 }, px: null, yT: null, hireN: null, pxLaid: 0, res: 0,
+    totalSales: 0, payPerWorker: null, weeklyWage: null, owners: [], divTotal: 0, openings: 0, applicants: 0, hired: 0, lost: 0, qd: 0, qv: 0, laidOff: 0, pw: { q: 0, d: 0, out: 0, s: 0 }, px: null, yT: null, hireN: null, pxLaid: 0, res: 0,
     shares: SHARES, sp: 1, spPrev: 0, shPrev: 0, divLog: [], revEma: 0, salesPrev: 0, shortRun: 0, lastIssue: -1e9, fund: 0, issued: 0, volDay: 0, tradesDay: 0, fit: 0, loan: null, cost: 0,
     ...techStart(g), rdExp: 0, rdVal: 0, rdHits: 0, rdEst: null,
     kb: 0, km: 0, kx: 1, onB: 0, bo: [], pre: 0, dep: 0, bk: null, mBud: 0, mDaily: 0, cls: [], invTot: 0, yEma: 0, revY: 0, hr: 0, hrDay: -1e9, unf: 0, quits: 0, tdw: 0, bids: 0, payShort: false, fired: 0 };   // capital: buildings, machines (units), output multiplier, units on order, orders to deliver, company loans
@@ -1069,6 +1067,9 @@ function entryViewNow(g, all, fs) {
   }
   return { g, n, Q, qE: p0.q, LE: p0.L, Lmax, hrE: p0.hrE, boundE: p0.bound, wE, wearE: p0.wear, e, s: TD.s, D: TD.D, EY, per, mcE, lrE, pMin, pStar, cost, cb: cbE0, kit: kit0, need, profitH: sc(rawAt(pMin)), rawH: rawAt(pMin), pLim, gainAt, entP };
 }
+// How soon a newcomer could be selling, in days (at most the horizon Hd): founders open as soon as founding pays them
+// (no waiting period), but their premises come from the builders, behind the work already queued (buildWait: public).
+const entryLag = Hd => Math.min(Hd, Math.max(0, buildWait()));
 // The threat of entry (see "Pricing"): the chance a newcomer opens over its horizon while the industry's cheapest price
 // is above the entry price. Nobody can see would-be founders' savings or a bank's answer to them; what is public is how
 // often businesses have opened in the trade on days its cheapest price was above its entry price (S.abv, entryRecordDay):
@@ -1078,7 +1079,7 @@ function entryViewNow(g, all, fs) {
 // days (EY_PRIOR_D) had shown it.
 const EY_PRIOR_D = 365;
 function entryThreat(v) {
-  if (!v || !params.startupDays || !openFirms(B).length || !openFirms(MFG).length) return 0;
+  if (!v || !openFirms(B).length || !openFirms(MFG).length) return 0;
   const a = S.abv || { d: [], o: [] }; let oT = 0, dT = 0; for (let g = 0; g < NG; g++) { oT += a.o[g] || 0; dT += a.d[g] || 0; }
   const town = (oT + EY_HAZ0 / 365 * Math.max(1, v.n) * EY_PRIOR_D) / (dT + EY_PRIOR_D), rate = ((a.o[v.g] || 0) + town * EY_PRIOR_D) / ((a.d[v.g] || 0) + EY_PRIOR_D);
   return 1 - Math.exp(-rate * v.EY * 365);
@@ -1169,8 +1170,8 @@ function priceWeek(f, staff) {
       // It sells no more than it makes (today's output; goods: plus the stock above its norm, spread over
       // the horizon): customers it turns away at the limit price are no sales of its own, they buy from a dearer rival or
       // draw the newcomer anyway, so holding its price down for them earns it nothing.
-      const Hd = ev.EY * 365, T = Math.min(Hd, params.startupDays), capQ = f.made + (goods ? Math.max(0, f.stock - STOCK_NORM * qc) / Hd : 0);
-      const pi = p => Math.min(qAll(p), capQ) * (p * 100 - mc);   // a newcomer could open once would-be founders have watched ("Start a business after")
+      const Hd = ev.EY * 365, T = entryLag(Hd), capQ = f.made + (goods ? Math.max(0, f.stock - STOCK_NORM * qc) / Hd : 0);
+      const pi = p => Math.min(qAll(p), capQ) * (p * 100 - mc);   // a newcomer could open once its premises are up (entryLag)
       const eFull = pi(full) * ((1 - threat) * Hd + threat * T) + threat * pi(lim) * ev.n / (ev.n + 1) * (Hd - T), eLim = pi(lim) * Hd;
       if (eLim >= eFull) { want = lim; mode = "limit"; }
     }
@@ -3657,7 +3658,7 @@ function buildWeek(f) {
   if (ev && isFinite(ev.pLim)) {
     lim = PX_LIMIT * ev.pLim * 100 / (1 + PX_TEST);
     if (want > lim && openFirms(B).every(x => x === f || x.vacant || !(x.made > 0) || evP(x) > ev.pLim)) {
-      const threat = entryThreat(ev), Hd = ev.EY * 365, T = Math.min(Hd, params.startupDays);
+      const threat = entryThreat(ev), Hd = ev.EY * 365, T = entryLag(Hd);
       const pi = p => (f.ordRate || 0) * Math.pow(p / f.bpc, h.e) * (p - mc);
       if (pi(lim) * Hd >= pi(want) * ((1 - threat) * Hd + threat * T) + threat * pi(lim) * ev.n / (ev.n + 1) * (Hd - T)) want = lim;
     }
@@ -3676,7 +3677,7 @@ function buildWeek(f) {
    until it sells). What it has built already (f.stock) does the first of that work. Workers are added one at a time
    while the work the next one would do over BUILD_T is worth more than their crew cost (their pay ÷ labour's share); the
    orders' share of the planned work is the share of output that goes to orders (f.ordFrac). A builder with more workers
-   than that lets one go after "Builder layoffs after" days in a row (f.slow). */
+   than that lets the rest go at its weekly decision (builderLayoffs). */
 // The rates (for a 1.0× worker, cents an hour) at which business f could draw each of the town's
 // workers it doesn't employ within its plan's span T, cheapest first: someone out of work at their asking share of the
 // going rate; someone employed at the pay that gives them even odds of switching within half the span (their pay × (1 +
@@ -3695,6 +3696,16 @@ function drawRates(f, T) {
     out.push(hourly(c, e) * (1 + loyaltyOf(c)) * (1 + hi) / pr);
   }
   return out.sort((a, b) => a - b);
+}
+// A builder's weekly crew decision (Nathan: "each business should decide in a profit maximizing way"): its plan
+// (buildPlans) keeps the workers whose work over the next BUILD_T days is worth more than their pay; each worker beyond
+// that crew (f.crew) costs more than their work brings in by its own forecast, so it lets them go, least productive first,
+// never the founder, keeping at least one. No waiting period.
+function builderLayoffs(f) {
+  if (f.crew == null) return;
+  const staff = S.cit.filter(c => c.job === f.id).sort((a, b) => (a.id === f.founder) - (b.id === f.founder) || eff(a, f.g) - eff(b, f.g) || b.id - a.id);
+  let extra = staff.length - Math.max(1, f.crew);
+  for (const c of staff) { if (!(extra > 0)) break; if (c.id === f.founder) break; layOff(c, f); extra--; }
 }
 function buildPlans() {
   const bs = openFirms(B), taken = new Set(), free = freeLots();
@@ -3775,7 +3786,7 @@ function buildPlans() {
     f.crewHr = n > ns ? rateAt(n) : null;                              // (none: it draws nobody new, and may still raise to keep its own)
     f.crew = n; f.specK = k; f.specV = specV; f.planU = tot; f.yK = tot / BUILD_T; f.av = tot > 0 ? totV / tot : cu; f.mv = mv ?? cu;
     f.ordFrac = specU > 0 && ordU > 0 ? ordU / (ordU + specU) : 1;
-    f.workPays = n > 0; f.short = n > staff.length ? 1 : 0; f.slow = staff.length > Math.max(1, n);
+    f.workPays = n > 0; f.short = n > staff.length ? 1 : 0;
     f.price = S.mkt.price / 100;                                       // (shown as its price: a new home's value)
   }
 }
@@ -5595,12 +5606,12 @@ function maxOffer(c, ask, f, earnMonth, essDay, books, pm) {
 function sellBusiness(f, essDay) {
   const seller = f.founder ? S.cit[f.founder - 1] : null, h = seller && holdOf(seller, f);
   if (!h || !(f.lastWk > 0)) return null;
-  const floor = Math.max(1, Math.ceil((cashPS(f) + closeFetch(f) / f.shares) * h.shares)), ask = Math.max(floor, Math.round(fundPS(f) * h.shares)), earnMonth = f.lastWk * 30 / 7, low = params.startupDays || 30;
+  const floor = Math.max(1, Math.ceil((cashPS(f) + closeFetch(f) / f.shares) * h.shares)), ask = Math.max(floor, Math.round(fundPS(f) * h.shares)), earnMonth = f.lastWk * 30 / 7;
   const pays = c => c.job < 0 ? 0 : S.firms[c.job].weeklyWage || 0;
   let c = null, price = 0;
   const books = bookMap(), pm = Math.max(0, ownersEarnY(f)) * h.shares / f.shares / 12;   // what the stake earns its owner a month besides their pay (its owners' record, ownersEarnY, not the dividends it paid)
   for (const b of S.cit) {
-    if (b === seller || !inWorkforce(b) || b.lowDays < low || (b.job >= 0 && S.firms[b.job].founder === b.id) || !(f.lastWk > pays(b))) continue;
+    if (b === seller || !inWorkforce(b) || !(b.lowDays > 0) || (b.job >= 0 && S.firms[b.job].founder === b.id) || !(f.lastWk > pays(b))) continue;
     const p = maxOffer(b, ask, f, earnMonth, essDay, books, pm);
     if (p >= floor && p > price) { c = b; price = p; }
   }
@@ -6249,20 +6260,21 @@ function ownTake(c, g, take, tw) {
   if (!(take[g] > -Infinity)) return -Infinity;
   return take[g] + (tw.hr[g] * prodRel(c, g) * HOURS_WEEK - tw[g]) * 30 / 7;
 }
-// What this person earns now a month: their job's pay, or out of work, what their own trade pays them (its rate × their
+// What this person earns now a month: their job's pay, valued with what staying is worth to them (their loyalty, as
+// when they weigh another job), or out of work, what their own trade pays them (its rate × their
 // productivity in it) times what looking for it is worth to them now (askShare: their own chance of a job, from the town's
 // typical spell out of work plus the days they have already looked, against the town's job-loss rate).
-const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) : (c.lastG != null && c.lastG >= 0 && tw.hr[c.lastG] > 0 ? tw.hr[c.lastG] * prodRel(c, c.lastG) * HOURS_WEEK : avgWage) * askShare(c) * 30 / 7;
+const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) * (1 + loyaltyOf(c)) : (c.lastG != null && c.lastG >= 0 && tw.hr[c.lastG] > 0 ? tw.hr[c.lastG] * prodRel(c, c.lastG) * HOURS_WEEK : avgWage) * askShare(c) * 30 / 7;
 // The best job open to them today, a month (yesterday's openings, at what each would pay them: its rate × their
 // own productivity there, a pension counted as in the job market). Founding is compared with this, not only with their pay out of work.
 const bestOpening = c => { let b = 0; for (const f of S.firms) if (!f.closed && f.openings > (f.hired || 0) && f.id !== c.job && f.g !== BANK) { const v = offerValue(c, f, f.hr * prodRel(c, f.g) * HOURS_WEEK); if (v > b) b = v; } return b * 30 / 7; };
 function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   const P = params;
   // take[g]: what founding in g would pay a typical would-be founder a month (see founderTake, with entryView's typical
-  // financing). People for whom the best of these has beaten what they earn now for the "Start a business after" days
-  // (c.lowDays) try the industry where it's highest.
+  // financing). People for whom the best of these beats what they earn now (no waiting period; c.lowDays, the days in a
+  // row it has, only orders them) try the industry where it's highest.
   // Not while running a business of their own (a founder's low early pay doesn't send them off to open another).
-  const candidates = S.cit.filter(c => inWorkforce(c) && c.lowDays >= P.startupDays && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
+  const candidates = S.cit.filter(c => inWorkforce(c) && c.lowDays > 0 && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => b.lowDays - a.lowDays || a.id - b.id);
   // Banking draws a newcomer when founding one pays (the same test as any other industry): a new bank expects an equal
   // share (1/(n+1)) of what the town's banks earn a year on their loans (interest less what they pay savers, bankNet, each
   // loan counted at what it is expected to bring in after its default odds), as far as its own equity lets it lend (CAP_REQ) at what a dollar lent earns them
@@ -6509,18 +6521,12 @@ function tick() {
   // 4. Prices. Every business that sells to shoppers prices for the most profit (see "Pricing" and priceWeek): it counts
   //    the units wanted each day (sold + turned away), and once a week, on its own weekday, sets its price, the output it
   //    wants and lets go of workers it doesn't need. Builders price their building work for profit too (buildWeek) and
-  //    let a worker go after "Builder layoffs after" days with more workers than profitable work; banks set their own rates.
+  //    let go, at the same weekly decision, workers whose work is worth less than their pay (builderLayoffs); banks set their own rates.
   for (const f of S.firms) {
     if (f.closed) continue;
     if (f.vacant || f.darkUntil > S.day) { f.pw = { q: 0, d: 0, out: 0, s: 0 }; continue; }   // looking for staff, or closed for repairs: holds its price
     if (IND[f.g].shop === false) {
-      if (f.g === B && (S.day + f.id) % 7 === 0) buildWeek(f);          // builders price their building work (see "Construction prices")
-      if (f.g === B && f.slow) f.slowDays++; else f.slowDays = 0;
-      if (f.g === B && P.layoffDays && f.slowDays >= P.layoffDays) {
-        const staff = S.cit.filter(c => c.job === f.id);
-        if (staff.length > 1) layOff(staff.reduce((a, b) => eff(b, f.g) < eff(a, f.g) || (eff(b, f.g) === eff(a, f.g) && b.id > a.id) ? b : a), f);
-        f.slowDays = 0;
-      }
+      if (f.g === B && (S.day + f.id) % 7 === 0) { buildWeek(f); builderLayoffs(f); }   // builders price their building work (see "Construction prices") and size their crew
       continue;
     }
     f.pw.q += Math.max(0, f.sold + f.lost - f.back); f.pw.d++; f.pw.s += f.lost; if (f.stock < 1) f.pw.out++;
@@ -6809,8 +6815,8 @@ function tick() {
       f.unf = 0; f.quits = 0; f.tdw = 0; f.bids = 0;
     }
   }
-  // 7. Startups. Someone for whom founding pays more than what they earn now, for a while
-  //    (c.lowDays), can open their own business in an industry that's turning shoppers
+  // 7. Startups. Someone for whom founding pays more than what they earn now (no waiting period)
+  //    can open their own business in an industry that's turning shoppers
   //    away, without being hired. It costs IND[g].capWk weeks of the average wage (premises and
   //    equipment), paid to the builders as a sale. They pay what they can from cash and savings,
   //    keeping a month of costs, and borrow the rest from the bank if it will lend (see bizLoanDay).
@@ -6824,7 +6830,7 @@ function tick() {
   // Each day everyone in the workforce compares what founding would pay them a month (the best industry with room, for a
   // typical would-be founder: a worker's pay there plus its expected profit after its cost and loan interest, over
   // its horizon (entryYears)) with what they earn now (payNow); c.lowDays counts the days in a row founding has looked better.
-  const take = P.startupDays ? founderTakes(avgWage) : IND.map(() => -Infinity);
+  const take = founderTakes(avgWage);
   const best = Math.max(...take), gs = IND.map((_, x) => x).filter(x => take[x] > -Infinity), tw = typWages(avgWage);
   for (const c of S.cit) {
     if (!inWorkforce(c)) { c.lowDays = 0; continue; }
@@ -6832,7 +6838,7 @@ function tick() {
     if (own > ownPayNow(c, avgWage, tw)) c.lowDays++; else c.lowDays = 0;
   }
   // As many as find it worth it: after each opening the next would-be founder looks again (the newcomer takes its share).
-  if (P.startupDays) for (let t = take; startupsDay(avgWage, essDay, t); ) { BP_CACHE = null; EV_CACHE = null; t = founderTakes(avgWage); }   // after an opening the next founder sees it (the day's cached forecasts were from before it)
+  for (let t = take; startupsDay(avgWage, essDay, t); ) { BP_CACHE = null; EV_CACHE = null; t = founderTakes(avgWage); }   // after an opening the next founder sees it (the day's cached forecasts were from before it)
   // 8. Closing: a business with nobody working closes if its industry has another open one.
   //    Its cash goes to its owners as a final dividend. Before that:
   //    - Handing off: while it's worth more running than closed by more than the wait has cost, it stays open
