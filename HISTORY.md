@@ -3152,3 +3152,19 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
   funds, $0.3-1.2M borrowed, fees ~1.2%, share trade days 65-84%, price/value 0.4-0.5; money adds up every day.
   Prices sit well under values because people start holding far more shares than they want. More startups (~50 firms vs
   ~30). Runs 2x+ slower than main: quick.sh (5 years) timed out on all 4 seeds at its 10-minute limit.
+
+## 2026-12-09 — Builders forecasting from rents (tried, not kept)
+- Asked (Nathan approved): a builder's expected price for a new home from current rents, since the comparables' price
+  stays frozen when nothing sells while rents fall. Before and after this round, the builder's expected price is the
+  comparables' level (`S.mkt.price` via `newHomePrice` and `bestDesign`).
+- Seed 44123 (homes / empty / standard-home price / market rent at days 300, 900, 1500, 2100, 2700):
+  main 80/10/$116k/$1,215, 97/24/$166k/$1,074, 99/26/$104k/$581, 98/24/$51k/$266, 98/24/$14k/$144.
+  Ratio buyers paid × today's rent (ratio set from the comparables at the first sale): 77/7/$102k/$2,022,
+  100/28/$136k/$1,158, 102/31/$46k/$529, 101/31/$10k/$125, 101/33/$18k/$139.
+- quick.sh (4 towns × 5 years) main → ratio × rent (opening ratio from the day-0 prices) → ratio × rent (ratio from the
+  first sale) → rent capitalised at buyers' rates: homes built a year 4.0 → 6.0 → 4.85 → 5.6; empty homes 11.4 → 18.8 →
+  14.0 → 15.1; real GDP/person $9.9k → $8.7k → $9.4k → $7.3k; unemployment 2.61% → 3.84% → 2.61% → 3.48%; no collapses,
+  money adds up every day in all.
+- Also tried counting empty homes to let in the builders' line-up (`homesAhead`): with the rent forecast, seed 44123 had
+  84 homes / 11 empty at day 1200 but 98 / 28 at day 2700; quick.sh real GDP $10.2k, empty 14.1, one collapse. Alone,
+  seed 44123 ended at 95 / 22 with prices at $7k; quick.sh GDP $8.8k.
