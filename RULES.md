@@ -135,8 +135,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   unfilled, it prices at least where wanted units come down to what it makes; it still plans and hires to grow.
 - **Entry decides how high prices go** (Nathan: no fixed markup cap; firms with real barriers may charge what they like).
   The entry price is the cheapest price at which a newcomer would come (see Startups). A business whose own price decides
-  it compares limit pricing (0.99 × entry price) with its full price and a chance P of a newcomer after "Start a business
-  after" days; P = 0 if startups are off or no builder/manufacturer can fit out premises,
+  it compares limit pricing (0.99 × entry price) with its full price and a chance P of a newcomer once a newcomer's
+  premises could be up (`entryLag`: the builders' queue, `buildWait`); P = 0 if no builder/manufacturer can fit out premises,
   otherwise the chance of an opening over its horizon at the town's public record of openings in that trade on days its
   cheapest price was above its entry price (`entryThreat`, `entryRecordDay`, `S.abv`: started from the town's record,
   and that from the US rate of new businesses, ~13% of businesses a year, each as if a year of such days had shown it).
@@ -212,8 +212,9 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 ## Startups and entry
 - **Who and when** (Nathan, 2026-12-02): daily each person in the workforce compares what founding would pay them
   (`ownTake`: their own pay there at their own productivity plus the expected profit) with what they have now
-  (`ownPayNow`; out of work: their trade's pay × `askShare`) and with the best opening left (`bestOpening`). After "Start a
-  business after" days in a row they try trades where founding pays, best first (`tryG`); anyone may also open where a
+  (`ownPayNow`: their job's pay × (1 + their loyalty), what staying is worth to them, as when weighing another job; out of
+  work: their trade's pay × `askShare`) and with the best opening left (`bestOpening`). As soon as founding beats that
+  (Nathan: no fixed waiting period) they try trades where founding pays, best first (`tryG`); anyone may also open where a
   newcomer's profit over its horizon beats its cost. No limit on businesses per trade or openings a day.
 - **What sellers know** (Nathan, 2026-12-07: every agent decides with the information it would really have). No
   business, founder or bank sees a household's budget or wants, a rival's costs or tests, or anyone's savings. What is
@@ -457,13 +458,15 @@ money with a market maker", "market makers can compete for clients by charging l
 - **Builders build the most profitable design** (Nathan, 2026-12-03; `bestDesign`, `bestSite`): a house of 1-4 bedrooms or
   a building of 2-30 apartments (studio to 4 bedrooms), any of four qualities, on a lot it owns if one pays, else the
   best-located free lot. Profit = each home's expected price (today's comparables: no trend) discounted for its wait in
-  line (`buildK`: new homes ahead of it at the rate new homes sell), interest **compounded** over that wait (`carryK`),
+  line (`buildK`: every home listed for sale, whoever owns it, plus the homes the builders plan, `homesAhead`, at the rate
+  homes of any kind sell, `S.allSales`; Nathan: "builders should take into account other homes being built"), interest **compounded** over that wait (`carryK`),
   less building at its own crew cost and the lot. A builder that can't finance its best design builds the best its money
   plus the biggest bank's `lendCap` covers. Built stock is sunk.
 - **Crews** (Nathan: "hire while one more worker's homes are worth more than their pay"; `buildPlans`): over the next 180
   days it lists orders owed, orders expected at its quote (worth marginal revenue), and homes for sale it can fund, and
-  adds a worker while their work is worth more than what the crew's pay rises by. "Builder layoffs after" sets how long
-  it waits before letting a spare worker go.
+  adds a worker while their work is worth more than what the crew's pay rises by. At its weekly decision it lets go the
+  workers beyond that crew, least productive first, never the founder (`builderLayoffs`; Nathan: "each business should
+  decide in a profit maximizing way"): no waiting period.
 - **Construction prices** (Nathan, 2026-12-02: "construction prices fall when buyers can't pay"): each builder quotes a
   price a unit of building, priced like a shop but tested over months; never below its crew cost. The going (lowest)
   quote values business buildings. Construction output per worker was doubled (Nathan, 2026-12-06).
@@ -501,7 +504,7 @@ money with a market maker", "market makers can compete for clients by charging l
 - Single-line text fits at 1280 px; tables widen columns to their widest cell (`DataTable.fitCells`, `ui.js`).
 
 ## Settings (`PARAM_DEFS` in `ui.js`)
-Price change per week, Raise to switch at once, Skill gaps, Builder layoffs after, Start a business after,
+Price change per week, Raise to switch at once, Skill gaps,
 Startup costs, Research payoff, Payday every, How fast wants grow, Sickness, Retired year is worth, Birth rate,
 Disasters, Building permits, Starting mortgage rate, Starting savings rate, Down payment, Starting cash, Industry owners.
 Kept limits besides these: 10% reserve and 8% equity (law),  40-hour week, 30 apartments a
@@ -528,6 +531,17 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
 - **Market rent from a few leases** still drives `essDay` (and so `investable` and other cushions), landlords' yardstick
   and owners' keep/repair sums; "Price ÷ yearly rent" reads oddly.
 - **Home glut**: asks fall to `HZ_LO` and each sale pulls the level down; builders mostly put up Basic studios.
+  With the whole listed stock in line (`homesAhead`) builders stop near ~100 homes for ~73 households in seed 44123 (was
+  ~138), but the glut built in the first ~3 years never clears and prices still slide after year 4: the comparables
+  price goes stale when nothing sells while rents fall. Next: forecast a new home's price from rents (comparables ×
+  today's rent ÷ the rent when those sales happened).
+- **"Price change per week" cap** (Nathan: remove it): tried pricing with no cap, moving only to prices that still pay
+  on the touchiest / least touchy reading the business's own record allows (a band from its estimate's error), and
+  capping inelastic and sell-out prices by the households' demand curve. Prices still blew up in some towns (4 towns ×
+  5 years: average CPI 165,000, real GDP/person $8,591 vs $9,646). Kept for now.
+- **"Raise to switch at once"** (Nathan: switching should come from each person's own loyalty): tried switching as soon
+  as an offer beats pay × (1 + own loyalty), employers reading the town's loyalty spread. Unemployment 10.7% (vs 2.7%),
+  one collapse, real GDP/person $8,568: without the search friction the curve gave, crews and founders churn. Kept for now.
 - **Shares still trade at ~0.6 of their value** (traced 2026-12-08, seeds 1-2). Three causes, none fixed yet:
   - *Two risk scales*: values use a premium of risk aversion × `PREMIUM_PER_RA` (1.25%, i.e. a market variance of 1.25%
     a year at a full stake), while the funds size holdings by mean-variance on `RV0` (14.6% a year, per business and

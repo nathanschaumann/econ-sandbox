@@ -875,7 +875,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // price (the only farm that sells: any rival is priced 100× it with no stock; groceries are bought whatever they cost)
   // learns that, and raises its price a full step a week (on its own decision day), past 1.5× its marginal cost: no fixed
   // cap. Money adds up every day.
-  sec(["loneInelastic","loneRaisesWhenInelastic","barrierStartupsOffAbove15x","loneMoneyConserved","rivalUndercuts","rivalStopsRaise","rivalMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick(); params.startupDays = 0;
+  sec(["loneInelastic","loneRaisesWhenInelastic","barrierStartupsOffAbove15x","loneMoneyConserved","rivalUndercuts","rivalStopsRaise","rivalMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick(); S.noStartups = true;   // (fixture: no newcomers)
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const f = openFirms(0).sort((a, b) => S.cit.filter(c => c.job === b.id).length - S.cit.filter(c => c.job === a.id).length || a.id - b.id)[0], step = 1 + params.priceWeek / 100;
     const others = openFirms(0).filter(x => x !== f); staffUp(f, 3);
@@ -918,11 +918,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // (A2) Nobody may open a business ("Start a business after" off, a real barrier; until 2026-12-04 this was an industry
   // full at 5 businesses, a cap since removed). It sees no threat of entry, raises a full step a week and goes past 1.5×
   // its marginal cost. Money adds up.
-  sec(["barrierFull","barrierFullAbove15x","barrierFullMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
+  sec(["barrierFull","barrierFullAbove15x","barrierFullMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     const f = openFirms(0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
-    params.startupDays = 0;
+    S.noStartups = true;   // (fixture: no newcomers)
     // (Fixture: as many farms as the old 5-per-industry limit allowed: the smallest others let their workers go and close the next day.)
     for (const r of openFirms(0).filter(x => x !== f).sort((x, y) => crewOf(x).length - crewOf(y).length || x.id - y.id).slice(0, -4)) { for (const c of S.cit) if (c.job === r.id) { settleJob(c); c.job = -1; } r.lastWk = 0; r.toClose = true; }
     tick(); for (const r of S.firms) delete r.toClose;
@@ -933,7 +933,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       const L = f.pxLast; if (L && L.day === S.day) { if (L.threat > 0) threat++; if (L.mode === "limit") limited++; } }
     out.barrierFull = { firms: openFirms(0).length, chosenVsCost: +(f.px.pc * 100 / f.pxLast.mc0).toFixed(2), threat, limited };
     out.barrierFullAbove15x = full && threat === 0 && limited === 0 && f.px.pc * 100 > 1.5 * f.pxLast.mc0;
-    out.barrierFullMoneyConserved = ok && m0 === S.total; params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; });
+    out.barrierFullMoneyConserved = ok && m0 === S.total; });
   // (A3, A4: the farm keeps at most two rivals. Fixture: rival farms beyond that, the smallest first, lose
   // their workers to the farm and close the next day, so a town whose farms fill the industry doesn't test the full
   // industry (A2) again.)
@@ -953,7 +953,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // (A3) Nobody can pay for a rival: farms' record at the banks is so bad (fixture: a huge count of defaults) that no bank
   // will lend for a farm at any rate, and no would-be founder has half of what opening one costs. Past the entry price it sees only the partial threat the public record of openings shows (none in farming), so
   // it keeps the full price and goes past 1.5× its marginal cost; no newcomer opens. Money adds up.
-  sec(["barrierUnfunded","barrierUnfundedMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
+  sec(["barrierUnfunded","barrierUnfundedMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     const gR = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
@@ -998,7 +998,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // PX_LIMIT × the entry price (its test on top), unless the entry price fell more than a week's price step. (The farm
   // sees the threat in the public record of openings, which the fixture sets at one a month while the price was above the entry price; a newcomer may come,
   // which the check allows.) Money adds up.
-  sec(["easyEntry","easyEntryLimitPrices","easyEntryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
+  sec(["easyEntry","easyEntryLimitPrices","easyEntryMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick();
     const gR = 0;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id), cx0 = params.startCostX; params.startCostX = cx0 / 10;
@@ -1018,7 +1018,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // (D) Workers it doesn't need: a service business told its sales are a fifth of what it makes (two decisions in a row)
   // lets go of a quarter of its staff (at least one), least productive first, never its founder or last worker, and only
   // while what's left still makes what it expects to sell (plus its slack). Money adds up.
-  sec(["profitLayoffs","profitLaysOffQuarter","profitKeepsNeeded","profitLayoffMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick(); params.startupDays = 0;
+  sec(["profitLayoffs","profitLaysOffQuarter","profitKeepsNeeded","profitLayoffMoneyConserved"], () => { reset(7); for (let d = 0; d < WARM; d++) tick(); S.noStartups = true;   // (fixture: no newcomers)
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const crewOf = x => S.cit.filter(c => c.job === x.id);
     const f = openFirms().filter(x => IND[x.g].shop !== false && IND[x.g].spoil >= 1 && x.made > 0).sort((a, b) => crewOf(b).length - crewOf(a).length || a.id - b.id)[0];
@@ -1043,7 +1043,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // priced 10% under its entry price get no newcomer the next day; priced 50% over it (sales ten times what they make,
   // so it's the best return in town), it gets one, founded by someone who wasn't low-paid long enough to start one under
   // the low-pay rule. Money adds up.
-  sec(["noEntryBelowEntryPrice","profitEntry","highProfitDrawsEntry","entryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < 60 + 14; d++) tick();   // (the first day a founding business's industry may draw a newcomer, plus the two weeks setUp may tick)
+  sec(["noEntryBelowEntryPrice","profitEntry","highProfitDrawsEntry","entryMoneyConserved"], () => { reset(7); for (let d = 0; d < 60 + 14; d++) tick();   // (the first day a founding business's industry may draw a newcomer, plus the two weeks setUp may tick)
     const cx0 = params.startCostX; params.startCostX = cx0 / 10;
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const pick = () => openFirms().filter(x => IND[x.g].shop !== false && x.made > 0 && !openFirms(x.g).some(y => S.day - y.founded < 60 + 14)).sort((a, b) => b.made * b.price - a.made * a.price || a.id - b.id)[0];
@@ -1062,10 +1062,10 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     // share of all the town buys. Now each expects what its own capacity makes at the price, so several small ones may open
     // the same day; each looks after the last has opened, and none opens once the town's purchases at the price are taken.)
     const vE = entryView(g), pE = vE.entP(vE.pMin), newN = openFirms(g).length - n0;
-    out.highProfitDrawsEntry = v1.profitH > v1.need && !!nf && newN >= 1 && fo.lowDays < params.startupDays && (newN - 1) * vE.qE <= vE.D(pE);
+    out.highProfitDrawsEntry = v1.profitH > v1.need && !!nf && newN >= 1 && (newN - 1) * vE.qE <= vE.D(pE);
     out.entryMoneyConserved = money() === S.total && m0 === S.total; params.startCostX = cx0; });
   // Banks price each loan (see "Pricing each loan"). A fresh town on day 60 (its two founding banks).
-  sec(["loanRisk","loanPeak","refusesBeyondPeak","shortBank","shortBankRaisesRates","loanPricingMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < WARM; d++) tick();
+  sec(["loanRisk","loanPeak","refusesBeyondPeak","shortBank","shortBankRaisesRates","loanPricingMoneyConserved"], () => { params.disasters = 0; reset(7); for (let d = 0; d < WARM; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const ok = () => money() === S.total && depositsBacked();
     const b = bankList().sort((x, y) => x.id - y.id)[0], m0 = money(), keep0 = { rate: b.rate, lam: b.lam, price: b.price };
@@ -1120,7 +1120,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   //     of the startup cost; the founder first in line holds half the cost of their own (money moved to or from the people
   //     with the most pocket cash). That day's startup step (startupsDay) opens a newcomer there, the rest paid with a bank
   //     loan priced on what the business should earn. Money adds up then and over the next 30 days.
-  sec(["monopolyEntry","monopolyDrawsFundedEntrant","monopolyEntryMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 60; d++) tick();
+  sec(["monopolyEntry","monopolyDrawsFundedEntrant","monopolyEntryMoneyConserved"], () => { params.disasters = 0; reset(7); for (let d = 0; d < 60; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const g = STARTABLE.filter(x => IND[x].shop !== false && openFirms(x).length && openFirms(x).every(f => f.made > 0)).sort((a, b) => openFirms(a).length - openFirms(b).length || a - b)[0];
     const C0 = () => { const v0 = entryView(g), b = v0 ? v0.cost : 0, o = spaceOptions(g, b, 0, v0 ? v0.cb : 0)[0]; return o ? o.cost : b; };   // its cost with its premises (a lot, or a lease's first month)
@@ -1160,7 +1160,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // (4b) A lone seller at a huge markup draws a funded rival (2026-12-04, "Caps removed"): as (4), but the seller charges 50×
   //     its marginal cost and sells only 2% of the town's wants of the good. The newcomer's forecast of a deep cut is
   //     uncapped (more than 10× today's sales at 1.5× cost), it expects to price well under the seller, and it opens.
-  sec(["loneMarkup","deepCutUncapped","loneMarkupMoneyConserved"], () => { params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; params.disasters = 0; reset(7); for (let d = 0; d < 60; d++) tick();
+  sec(["loneMarkup","deepCutUncapped","loneMarkupMoneyConserved"], () => { params.disasters = 0; reset(7); for (let d = 0; d < 60; d++) tick();
     const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal();
     const g = STARTABLE.filter(x => IND[x].shop !== false && openFirms(x).length && openFirms(x).every(f => f.made > 0)).sort((a, b) => openFirms(a).length - openFirms(b).length || a - b)[0];
     const C0 = () => { const v0 = entryView(g), b = v0 ? v0.cost : 0, o = spaceOptions(g, b, 0, v0 ? v0.cb : 0)[0]; return o ? o.cost : b; };   // its cost with its premises (a lot, or a lease's first month)
@@ -1219,7 +1219,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   // (Eighteenth round) A trade where nobody is making anything still has a forecast from the households' own worths
   // (entryView), so a founder opens there when it pays. Fixture: day 60 of a town; one trade's businesses lose all their
   // machines, stock and crews (they stay open, making nothing), with startups on.
-  sec(["emptyTradeView","emptyTradeDrawsFounder"], () => { params.disasters = 0; params.startupDays = PARAM_DEFS.find(d => d.id === "startupDays").def; reset(7); for (let d = 0; d < WARM; d++) tick();
+  sec(["emptyTradeView","emptyTradeDrawsFounder"], () => { params.disasters = 0; reset(7); for (let d = 0; d < WARM; d++) tick();
     // The trade where opening would pay best once it is empty (each tried in turn and put back).
     const payOf = g => { const fs = openFirms(g), sv = fs.map(f => [f.km, f.mBud, f.stock, f.made]); for (const f of fs) { f.km = 0; f.mBud = 0; f.stock = 0; f.made = 0; }
       BP_CACHE = null; EV_CACHE = null; const v = entryView(g); fs.forEach((f, i) => { [f.km, f.mBud, f.stock, f.made] = sv[i]; }); EV_CACHE = null; return v ? v.profitH / v.need : 0; };
