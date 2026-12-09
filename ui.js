@@ -1878,17 +1878,15 @@ function advance(n, btn) {
   btn.innerHTML = `<span class="spin"></span>0%`; setTimeout(step, 0);
 }
 
-const seedInput = document.getElementById("seed");
+// Every start is a new town: a random seed unless one is given (the self-test passes its own).
 function reset(seed) {
-  seed = Math.max(1, Math.floor(+seed || 1)); seedInput.value = seed; lsSet("econ.seed", seed);
+  seed = seed == null ? 1 + Math.floor(Math.random() * 99999) : Math.max(1, Math.floor(+seed || 1));
   newSim(seed); closePop(); renderAll(true);
 }
 bPlay.onclick = () => setPlaying(!playing);
 document.getElementById("b100").onclick = e => advance(100, e.currentTarget);
 document.getElementById("b1000").onclick = e => advance(1000, e.currentTarget);
-document.getElementById("bReset").onclick = () => { if (advancing) return; setPlaying(false); reset(seedInput.value); };
-document.getElementById("bNewSeed").onclick = () => { setPlaying(false); reset(1 + Math.floor(Math.random() * 99999)); };
-seedInput.addEventListener("change", () => { setPlaying(false); reset(seedInput.value); });
+document.getElementById("bReset").onclick = () => { if (advancing) return; setPlaying(false); reset(); };
 document.addEventListener("keydown", e => {
   if (e.code === "Space" && !e.target.closest("input,select,textarea,button")) { e.preventDefault(); setPlaying(!playing); }
 });
@@ -1903,7 +1901,7 @@ new ResizeObserver(() => { dirty = true; }).observe(document.querySelector(".gri
 /* =============================================================================
    BOOT (+ optional headless self-test via #selftest, or #run=N to pre-advance)
    ========================================================================== */
-reset(lsGet("econ.seed") || 1);
+reset();
 setTab(tab);
 const tabH = /tab=(\w+)/.exec(location.hash); if (tabH) setTab(tabH[1]);   // #tab=map opens that tab (for screenshots)
 const runN = /run=(\d+)/.exec(location.hash); if (runN) advance(+runN[1]);
