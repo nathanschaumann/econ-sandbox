@@ -539,7 +539,13 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   (was ~99) and ends year 7 with 88 homes, 16 empty (was 98 / 24), price $49k (was $14k). Still open: new homes sell
   at 3-5× their crew cost at the comparables' price, so building pays even with a multi-year wait, and a burst of cheap
   sales speeds the sales record and sets off a few more buildings (seed 44123 years 6-7: 83 → 88 homes); the comparables
-  price still goes stale when nothing sells (it dipped to $27k at day 2100). Earlier, tried (not kept): builders forecasting a new home's price from
+  price still goes stale when nothing sells (it dipped to $27k at day 2100). Tried 2026-12-09 (not kept): unsold
+  listings as evidence in the comparables (each unsold day pulls the level down toward what the ask, adjusted for the
+  home's features, says). In seed 44123 the stale stretch has asks 10-50% ABOVE the level, so "worth at most the ask"
+  never binds then; a bound that tightens below the ask the longer a listing sits (ask × (typical days to sell ÷ days
+  listed)^(1/the record's ask sensitivity)) does track the asks down with no stale high, but a lower level means cheaper
+  homes, more sales, a faster sales record and more building: more empty homes, not fewer (see HISTORY.md). The glut's
+  driver is the sales pace builders read, not the price level. Earlier, tried (not kept): builders forecasting a new home's price from
   rents, as the price-to-rent ratio buyers paid (moving 15% toward each comparable sale, from the comparables' level
   before the first sale) × today's market rent, and as today's rent capitalised at the buyers' blended mortgage and
   savings rate. Both made builders build more, not less: rents jump in the first year or two (the start's spare money)
