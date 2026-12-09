@@ -1711,6 +1711,8 @@ function renderTiles() {
    ========================================================================== */
 const graphState = Object.assign({ hidden: [], deleted: [], log: [], collapsed: [], pinned: [] }, lsGet("econ.graphs") || {});
 for (const k of ["collapsed", "pinned"]) if (!Array.isArray(graphState[k])) graphState[k] = [];
+// Drag-reordered graphs (Nathan, 2026-12-09): graphState.order[section title] = graph ids in the saved order; Pinned uses graphState.pinned.
+if (!graphState.order || typeof graphState.order !== "object" || Array.isArray(graphState.order)) graphState.order = {};
 { // Price graphs were once named by their place in the industry list ("price4"); they are named by industry now, so a
   // saved pin, hide or log setting still finds its graph when industries are added or removed.
   const OLD = ["farm", "util", null, "health", "tex", "transit", "rest", "mfg", "edu", "ent", "repair"];
@@ -1757,6 +1759,8 @@ const GRAPH_SECTIONS = [
     + `</span></span>`;
   for (const g of GRAPHS) g.sec.insertAdjacentHTML("beforeend", acts);
   const sections = GRAPH_SECTIONS.map(([title, ids]) => ({ title, graphs: ids.map(id => { placed.add(id); return byId[id]; }) }));
+  // A graph listed in two sections belongs to the later one (the first list slices PANELS, which reaches into the housing graphs).
+  sections.forEach((s, i) => { s.graphs = s.graphs.filter(g => !sections.slice(i + 1).some(t => t.graphs.includes(g))); });
   for (const g of GRAPHS) if (!placed.has(g.id)) sections[sections.length - 1].graphs.push(g);   // a graph added later and not listed above
   // Pinned (Nathan, 2026-12-06): graphs pinned from their settings wheel move to this section at the top, in the order pinned.
   sections.unshift({ title: "Pinned", pinned: true, graphs: [] });
@@ -1811,7 +1815,7 @@ function applyGraphs() {
   const pins = graphState.pinned.filter(id => graphById[id]);
   const order = [];
   for (const s of graphSections) {
-    s.cur = s.pinned ? pins.map(id => graphById[id]) : s.graphs.filter(g => !pins.includes(g.id));
+    s.cur = s.pinned ? pins.map(id => graphById[id]) : orderedSection(s).filter(g => !pins.includes(g.id));
     order.push(s.head, ...s.cur.map(g => g.sec));
   }
   if (order.some((n, i) => n.previousElementSibling !== (i ? order[i - 1] : chartsBar))) chartsBar.after(...order);
@@ -1827,6 +1831,72 @@ function applyGraphs() {
     + (hid.length ? hid.map(g => `<div class="hg-row"><span>${esc(g.title)}</span><button class="btn sm" data-show="${g.id}">Show</button></div>`).join("")
       : `<div class="hg-none">None. Use a graph's settings wheel (top right) to hide it.</div>`);
   dirty = true;
+}
+/* Drag to reorder (Nathan, 2026-12-09): grab a graph by its title row and move it within its own section (Pinned included);
+   it can never leave that section. Saved: graphState.pinned for Pinned, graphState.order[title] for the others. */
+function orderedSection(s) {   // a section's graphs in saved order; ids not saved (new graphs) follow in code order, unknown saved ids are skipped
+  const own = new Set(s.graphs.map(g => g.id)), saved = [...new Set(graphState.order[s.title] || [])].filter(id => own.has(id));
+  const seen = new Set(saved);
+  return [...saved.map(id => graphById[id]), ...s.graphs.filter(g => !seen.has(g.id))];
+}
+function graphSectionOf(id) { return graphState.pinned.includes(id) ? graphSections[0] : graphSections.find(s => !s.pinned && s.graphs.some(g => g.id === id)); }
+// Move graph `id` to just before graph `beforeId` (null = end of its section). Refused (false) when the two are in different sections.
+function reorderGraph(id, beforeId) {
+  const s = graphSectionOf(id);
+  if (!s || id === beforeId || (beforeId && graphSectionOf(beforeId) !== s)) return false;
+  if (s.pinned) {
+    const ids = graphState.pinned.filter(x => x !== id), i = beforeId ? ids.indexOf(beforeId) : -1;
+    ids.splice(i < 0 ? ids.length : i, 0, id); graphState.pinned = ids;
+  } else {
+    const ids = orderedSection(s).map(g => g.id).filter(x => x !== id), i = beforeId ? ids.indexOf(beforeId) : -1;
+    ids.splice(i < 0 ? ids.length : i, 0, id); graphState.order[s.title] = ids;
+  }
+  applyGraphs(); return true;
+}
+{
+  const card = document.getElementById("mid-card");
+  let drag = null;
+  const shownSecs = (s, skip) => s.cur.filter(g => g.id !== skip && graphShown(g.id) && !g.sec.hidden).map(g => g.sec);
+  const endDrag = () => { document.body.classList.remove("g-dragging"); if (drag) drag.sec.classList.remove("g-drag-ph"); drag = null; };
+  card.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.pointerType === "touch" || drag) return;
+    const h = e.target.closest(".sec-h"), sec = h && h.closest("#mid-card > .sec");
+    if (!sec || e.target.closest("button, input, select, a, .g-acts") || sec.classList.contains("g-full")) return;
+    const s = graphSectionOf(sec.dataset.graph); if (!s) return;
+    const next = shownSecs(s, sec.dataset.graph).find(x => sec.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+    drag = { sec, id: sec.dataset.graph, s, x: e.clientX, y: e.clientY, on: false, origNext: next || null, before: next ? next.dataset.graph : null };
+  });
+  document.addEventListener("pointermove", e => {
+    if (!drag) return;
+    if (!drag.on) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      drag.on = true; drag.sec.classList.add("g-drag-ph"); document.body.classList.add("g-dragging"); closeGraphMenus(); tip.classList.remove("show"); hideChartTip();
+    }
+    const others = shownSecs(drag.s, drag.id), all = [...others, drag.sec], rs = all.map(x => x.getBoundingClientRect());
+    const inside = rs.some(r => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+    const x0 = Math.min(...rs.map(r => r.left)), x1 = Math.max(...rs.map(r => r.right)), y0 = Math.min(...rs.map(r => r.top)), y1 = Math.max(...rs.map(r => r.bottom));
+    if (e.clientX < x0 || e.clientX > x1 || e.clientY < y0 || e.clientY > y1) {   // outside its section: show it back where it started
+      drag.before = drag.origNext ? drag.origNext.dataset.graph : null; drag.out = true;
+      if (drag.sec.nextElementSibling !== drag.origNext && drag.origNext) drag.origNext.before(drag.sec);
+      else if (!drag.origNext) others.length ? others[others.length - 1].after(drag.sec) : 0;
+      return;
+    }
+    drag.out = false;
+    if (!inside || !others.length) return;   // in a gap between graphs: keep the current spot
+    const i = others.findIndex(x => { const r = x.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+    if (i < 0) return;   // over the placeholder itself
+    const r = others[i].getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+    const tgt = after ? others[i + 1] || null : others[i];
+    if (tgt) tgt.before(drag.sec); else others[others.length - 1].after(drag.sec);
+    drag.before = tgt ? tgt.dataset.graph : null;
+  });
+  const finish = commit => {
+    if (!drag) return; const d = drag, on = d.on; endDrag();
+    if (on && commit && !d.out && d.before !== (d.origNext ? d.origNext.dataset.graph : null)) reorderGraph(d.id, d.before); else if (on) applyGraphs();   // applyGraphs puts the DOM back in saved order
+  };
+  document.addEventListener("pointerup", () => finish(true));
+  document.addEventListener("pointercancel", () => finish(false));
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && drag && drag.on) finish(false); });
 }
 document.getElementById("hiddenGraphs").addEventListener("click", e => {
   const b = e.target.closest("[data-show]"); if (!b) return;
