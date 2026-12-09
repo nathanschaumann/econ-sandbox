@@ -11,7 +11,7 @@
 <meta property="og:description" content="A small town economy you can watch run: jobs, prices, homes, banks, businesses and inequality.">
 <meta property="og:url" content="https://nschaumann.com/econ-sandbox/">
 <meta property="og:image" content="https://nschaumann.com/econ-sandbox/og.png">
-<link rel="stylesheet" href="style.css?v=91e09e6884">
+<link rel="stylesheet" href="style.css?v=83316fa46e">
 </head>
 <body>
 <div class="page-wrap">
@@ -20,12 +20,10 @@
     <h1>Econ Sandbox</h1>
     <div class="tiles" id="tiles"></div>
     <div class="toolbar">
-      <button class="btn primary" id="bPlay" data-tip="Start or pause the clock (Space).">▶ Play</button>
-      <button class="btn" id="b100" data-tip="Jump ahead 100 days instantly.">+100 days</button>
-      <button class="btn" id="b1000" data-tip="Jump ahead 1,000 days instantly.">+1,000</button>
+      <button class="btn primary" id="bPlay" data-tip="Start or pause the clock (Space). It runs as fast as your computer allows.">▶ Play</button>
       <button class="btn" id="bReset" data-tip="Start over from day 0 with a new town and the current settings.">Reset</button>
       <span class="spacer"></span>
-      <button class="btn" id="bSettings" data-tip="Speed, prices, jobs, pay, ownership and other settings.">⚙ Settings</button>
+      <button class="btn" id="bSettings" data-tip="Prices, jobs, pay, ownership and other settings.">⚙ Settings</button>
     </div>
   </header>
   <div class="settings-pop" id="settingsPop" hidden>
@@ -191,8 +189,8 @@
 <script>
 if (location.hash.includes("selftest")) addEventListener("error", e => { document.getElementById("selftest").textContent += "ERROR " + e.message + " @" + e.lineno + "\n"; });
 </script>
-<script src="sim.js?v=4927dac2a0"></script>
-<script src="ui.js?v=6671fd52c7"></script>
+<script src="sim.js?v=1ba312b7a7"></script>
+<script src="ui.js?v=8cff976677"></script>
 <script>/* phones: this is a dense desktop dashboard, so say so first (once per visit) */(function(){if(innerWidth>=700||sessionStorage.getItem('econPhoneOk'))return;var d=document.createElement('div');d.id='phoneNote';d.innerHTML='<div><h2>Econ Sandbox</h2><p>This simulation is a big dashboard of tables and charts. It works best on a computer.</p><button type="button">Open it anyway</button><a href="https://nschaumann.com/economics/">← All Projects</a></div>';var w=document.querySelector('.page-wrap');if(w)w.style.display='none';d.querySelector('button').onclick=function(){sessionStorage.setItem('econPhoneOk','1');d.remove();if(w)w.style.display=''};document.body.appendChild(d)})();</script>
 <script>/* visitor counter: one anonymous ping per page, no cookies (stats at cities-game.up.railway.app/stats) */(function(){try{if(location.protocol==='file:'||/^(localhost|127\.|\[::1\])/.test(location.hostname))return;var k='ns_vid',v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}var s=location.host,p=location.pathname;if(s==='nschaumann.com'){var f=p.split('/')[1];if(f)s+='/'+f}navigator.sendBeacon('https://cities-game.up.railway.app/api/hit',new Blob([JSON.stringify({site:s,path:p,vid:v,ref:document.referrer})],{type:'text/plain'}))}catch(e){}})();</script>
 </body>

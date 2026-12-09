@@ -316,7 +316,7 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
   const snap = () => S.cit.map(c => c.cash + ":" + c.job).join(",");
   reset(42); for (let i = 0; i < 300; i++) tick(); const a = snap();
   reset(42); for (let i = 0; i < 300; i++) tick(); out.deterministic = a === snap();
-  advance(0);
+  renderAll(true);
   // Layout, both tabs + detail.
   out.fitsInd = (setTab("ind"), fits());
   setTab("cit"); out.fitsCit = fits();

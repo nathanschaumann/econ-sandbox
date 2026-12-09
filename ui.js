@@ -1846,36 +1846,19 @@ function renderAll(forceTables) {
   if (forceTables || now - lastTable > 250) { if (activeTable()) activeTable().renderBody(); else drawMap(); renderDetail(); lastTable = now; }
 }
 
-let playing = false, acc = 0, lastT = 0;
+let playing = false;
 const bPlay = document.getElementById("bPlay");
-function setPlaying(p) { playing = p; bPlay.textContent = p ? "❚❚ Pause" : "▶ Play"; acc = 0; }
-function frame(t) {
-  const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0; lastT = t;
+function setPlaying(p) { playing = p; bPlay.textContent = p ? "❚❚ Pause" : "▶ Play"; }
+// Playing runs days as fast as the computer allows: each frame ticks for ~FRAME_TICK_MS, then draws, so the page stays responsive.
+const FRAME_TICK_MS = 40;
+function frame() {
   if (playing) {
-    acc += dt * params.speed;
-    let n = Math.floor(acc); acc -= n; n = Math.min(n, 500);
-    for (let i = 0; i < n; i++) tick();
+    const t0 = performance.now(); let n = 0;
+    do { tick(); n++; } while (performance.now() - t0 < FRAME_TICK_MS);
     if (n) dirty = true;
   }
   requestAnimationFrame(frame);   // first, so a drawing error never stops the clock
   if (dirty) { dirty = false; try { renderAll(false); } catch (e) { console.error(e); } }
-}
-// Jump ahead n days. Ticks run in ~50 ms slices so the page keeps painting: the button shows a spinner and how far it has
-// got, and the jump buttons wait until it's done.
-let advancing = false;
-function advance(n, btn) {
-  if (advancing) return;
-  advancing = true; setPlaying(false); const label = btn.textContent, jumps = [...document.querySelectorAll("#b100, #b1000")];
-  jumps.forEach(b => b.disabled = true); btn.classList.add("busy");
-  let done = 0;
-  const step = () => {
-    const t0 = performance.now();
-    while (done < n && performance.now() - t0 < 50) { tick(); done++; }
-    btn.innerHTML = `<span class="spin"></span>${Math.round(100 * done / n)}%`;
-    if (done < n) { dirty = true; return setTimeout(step, 0); }
-    btn.textContent = label; btn.classList.remove("busy"); jumps.forEach(b => b.disabled = false); advancing = false; renderAll(true);
-  };
-  btn.innerHTML = `<span class="spin"></span>0%`; setTimeout(step, 0);
 }
 
 // Every start is a new town: a random seed unless one is given (the self-test passes its own).
@@ -1884,9 +1867,7 @@ function reset(seed) {
   newSim(seed); closePop(); renderAll(true);
 }
 bPlay.onclick = () => setPlaying(!playing);
-document.getElementById("b100").onclick = e => advance(100, e.currentTarget);
-document.getElementById("b1000").onclick = e => advance(1000, e.currentTarget);
-document.getElementById("bReset").onclick = () => { if (advancing) return; setPlaying(false); reset(); };
+document.getElementById("bReset").onclick = () => { setPlaying(false); reset(); };
 document.addEventListener("keydown", e => {
   if (e.code === "Space" && !e.target.closest("input,select,textarea,button")) { e.preventDefault(); setPlaying(!playing); }
 });
@@ -1904,7 +1885,7 @@ new ResizeObserver(() => { dirty = true; }).observe(document.querySelector(".gri
 reset();
 setTab(tab);
 const tabH = /tab=(\w+)/.exec(location.hash); if (tabH) setTab(tabH[1]);   // #tab=map opens that tab (for screenshots)
-const runN = /run=(\d+)/.exec(location.hash); if (runN) advance(+runN[1]);
+const runN = /run=(\d+)/.exec(location.hash); if (runN) { for (let i = 0; i < +runN[1]; i++) tick(); renderAll(true); }
 if (location.hash.includes("settings")) toggleSettings(true);
 requestAnimationFrame(frame);
 

@@ -36,7 +36,7 @@ spend on what they want most, and prices move with supply and demand.
   citizens spend first and payday comes on day 7); price spirals; one industry eating all the workers.
 
 ## Layout skeleton (desktop, no-scroll)
-- **Left:** play / pause / step / ×100 fast-forward / reset, seed, sliders (price-adjust speed,
+- **Left:** play / pause (runs as fast as the computer allows) / reset (a new random town), sliders (price-adjust speed,
   job-switch rate, buffer %, want growth, payday interval).
 - **Middle:** charts — prices over time, wealth spread (histogram + inequality score),
   workers and weekly wage per industry.

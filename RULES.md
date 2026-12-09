@@ -501,7 +501,7 @@ money with a market maker", "market makers can compete for clients by charging l
 - Single-line text fits at 1280 px; tables widen columns to their widest cell (`DataTable.fitCells`, `ui.js`).
 
 ## Settings (`PARAM_DEFS` in `ui.js`)
-Speed, Price change per week, Raise to switch at once, Skill gaps, Builder layoffs after, Start a business after,
+Price change per week, Raise to switch at once, Skill gaps, Builder layoffs after, Start a business after,
 Startup costs, Research payoff, Payday every, How fast wants grow, Sickness, Retired year is worth, Birth rate,
 Disasters, Building permits, Starting mortgage rate, Starting savings rate, Down payment, Starting cash, Industry owners.
 Kept limits besides these: 10% reserve and 8% equity (law),  40-hour week, 30 apartments a
