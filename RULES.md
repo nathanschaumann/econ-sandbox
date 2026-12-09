@@ -533,8 +533,17 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
 - **Home glut**: asks fall to `HZ_LO` and each sale pulls the level down; builders mostly put up Basic studios.
   With the whole listed stock in line (`homesAhead`) builders stop near ~100 homes for ~73 households in seed 44123 (was
   ~138), but the glut built in the first ~3 years never clears and prices still slide after year 4: the comparables
-  price goes stale when nothing sells while rents fall. Next: forecast a new home's price from rents (comparables ×
-  today's rent ÷ the rent when those sales happened).
+  price goes stale when nothing sells while rents fall. Tried (not kept): builders forecasting a new home's price from
+  rents, as the price-to-rent ratio buyers paid (moving 15% toward each comparable sale, from the comparables' level
+  before the first sale) × today's market rent, and as today's rent capitalised at the buyers' blended mortgage and
+  savings rate. Both made builders build more, not less: rents jump in the first year or two (the start's spare money)
+  well ahead of sale prices, so the forecast ran 1.5-2× the comparables during the boom when the glut is built
+  (4 towns × 5 years: 4.9 and 5.6 homes a year vs 4.0, empty homes 14.0 and 15.1 vs 11.4, real GDP/person $9.4k and
+  $7.3k vs $9.9k; seed 44123 ended with 33 empty vs 24). Falling rents did pull the forecast down later, but crew costs
+  fall too, so building still paid. What the line-up (`homesAhead`) misses is that a buyer who rents today leaves a
+  home empty: counting empty homes to let as ahead too cut seed 44123's early building (84 homes, 11 empty at day 1200
+  with the rent forecast) but builders built again in years 5-7 (98 homes, 28 empty), and on its own did nothing for
+  seed 44123; both were noisy on 4 towns (one collapse).
 - **"Price change per week" cap** (Nathan: remove it): tried pricing with no cap, moving only to prices that still pay
   on the touchiest / least touchy reading the business's own record allows (a band from its estimate's error), and
   capping inelastic and sell-out prices by the households' demand curve. Prices still blew up in some towns (4 towns ×
