@@ -457,10 +457,14 @@ money with a market maker", "market makers can compete for clients by charging l
 ### Building
 - **Builders build the most profitable design** (Nathan, 2026-12-03; `bestDesign`, `bestSite`): a house of 1-4 bedrooms or
   a building of 2-30 apartments (studio to 4 bedrooms), any of four qualities, on a lot it owns if one pays, else the
-  best-located free lot. Profit = each home's expected price (today's comparables: no trend) discounted for its wait in
-  line (`buildK`: every home listed for sale, whoever owns it, plus the homes the builders plan, `homesAhead`, at the rate
-  homes of any kind sell, `S.allSales`; Nathan: "builders should take into account other homes being built"), interest **compounded** over that wait (`carryK`),
-  less building at its own crew cost and the lot. A builder that can't finance its best design builds the best its money
+  best-located free lot. Profit = each home's expected price (today's comparables: no trend) discounted for how long it
+  would take to sell (Nathan, 2026-12-09; `buildK`): 180 days to build, then the homes competing for buyers ahead of it
+  (`homesAhead`: every home listed for sale, whoever owns it, every empty home to let, since a renter who buys leaves a rental
+  empty, and every other builder's planned homes; Nathan: "builders should take into account other homes being built")
+  divided by the pace of sales (`newSaleRate`: a running record of every home sale, fading over ~2 years, `S.saleRec`).
+  The carrying cost is the builder's own rate (`buildRate(f)`) **compounded** over the whole time (`carryK`), plus the
+  finished home's wear while it waits unsold (`newWear`). No supply cutoff: building stops where that cost eats the margin.
+  Less building at its own crew cost and the lot. A builder that can't finance its best design builds the best its money
   plus the biggest bank's `lendCap` covers. Built stock is sunk.
 - **Crews** (Nathan: "hire while one more worker's homes are worth more than their pay"; `buildPlans`): over the next 180
   days it lists orders owed, orders expected at its quote (worth marginal revenue), and homes for sale it can fund, and
@@ -530,10 +534,12 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   young builders are priced at the trade's low prior).
 - **Market rent from a few leases** still drives `essDay` (and so `investable` and other cushions), landlords' yardstick
   and owners' keep/repair sums; "Price ÷ yearly rent" reads oddly.
-- **Home glut**: asks fall to `HZ_LO` and each sale pulls the level down; builders mostly put up Basic studios.
-  With the whole listed stock in line (`homesAhead`) builders stop near ~100 homes for ~73 households in seed 44123 (was
-  ~138), but the glut built in the first ~3 years never clears and prices still slide after year 4: the comparables
-  price goes stale when nothing sells while rents fall. Tried (not kept): builders forecasting a new home's price from
+- **Home glut** (eased 2026-12-09, not gone): asks fall to `HZ_LO` and each sale pulls the level down; builders mostly
+  put up Basic studios. Builders now weigh time to sell (see Building): seed 44123 peaks at 86 homes for ~73 households
+  (was ~99) and ends year 7 with 88 homes, 16 empty (was 98 / 24), price $49k (was $14k). Still open: new homes sell
+  at 3-5× their crew cost at the comparables' price, so building pays even with a multi-year wait, and a burst of cheap
+  sales speeds the sales record and sets off a few more buildings (seed 44123 years 6-7: 83 → 88 homes); the comparables
+  price still goes stale when nothing sells (it dipped to $27k at day 2100). Earlier, tried (not kept): builders forecasting a new home's price from
   rents, as the price-to-rent ratio buyers paid (moving 15% toward each comparable sale, from the comparables' level
   before the first sale) × today's market rent, and as today's rent capitalised at the buyers' blended mortgage and
   savings rate. Both made builders build more, not less: rents jump in the first year or two (the start's spare money)

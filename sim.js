@@ -1484,23 +1484,33 @@ function compDay() {
 // for. Full cost: the building at the builder's own crew cost (cu a unit, margCost: no builder builds below what its crew
 // costs it), the lot if they bought it, interest on both while it's built and until it sells, a normal profit on them
 // (its owners' premium for risk, ownPrem, a year over the builders' loan rate, compounded) and price risk (S.mkt.risk: how far prices have lately fallen over a
-// building period). How long until it sells: BUILD_T days to build, plus the wait for a buyer: the homes ahead of it in
-// line (`ahead`, counting itself: every home listed for sale, whoever owns it, plus the homes the builders plan; homesAhead),
-// less the buyers who found nothing to buy yesterday (S.wantedB), at the rate homes have sold over the last NEW_SALE_DAYS
-// (any home, as if one more had sold): a glut of listed homes means a long wait, and the wait's carrying cost. It's built when the
-// price beats the full cost (buildMargin ≥ 0). Town-wide sums (lot bids and values) use the lowest crew cost (S.bcu):
-// the builder who can pay the most for a lot.
+// building period). How long until it sells (Nathan, 2026-12-09: builders decide by how long a new home would take to
+// sell): BUILD_T days to build, plus the wait for a buyer: the homes ahead of it in line (`ahead`, counting itself; homesAhead),
+// less the buyers who found nothing to buy yesterday (S.wantedB), at the pace homes have been selling (newSaleRate): a glut
+// means a long wait, and the wait's carrying cost at the builder's own rate (buildRate) plus, once the home stands finished
+// and unsold, its wear (newWear: it loses value as it ages, like any home; its seller counts the same, see homeSeller). It's
+// built when the price beats the full cost (buildMargin ≥ 0): no cutoff, the carrying cost of the wait sets where building stops. Town-wide sums (lot bids
+// and values) use the lowest crew cost (S.bcu): the builder who can pay the most for a lot.
+// The pace: a running record of every home sale in town (public), each fading with NEW_SALE_DAYS' memory (S.saleRec: n
+// faded sales, t faded days; before day 1 the town counts as having seen no sales), as if one more had sold. (It was a
+// count over a fixed NEW_SALE_DAYS window, which held a burst of sales at full weight for two years, then dropped it.)
 const NEW_SALE_DAYS = 730;
-const newSaleRate = () => { const a = S.allSales || (S.allSales = []); while (a.length && a[0] <= S.day - NEW_SALE_DAYS) a.shift(); return (a.length + 1) / NEW_SALE_DAYS; };   // homes sold a day (any home: the buyers every listed home competes for)
-// Homes ahead of a new one in line for a buyer (Nathan: "builders should take into account other homes being built"):
-// every home listed for sale, whoever owns it (builders' unsold new homes, owners' and banks' listings: public), to which
-// buildPlans adds the homes the builders plan.
-const homesAhead = () => { let n = 0; for (const h of S.houses) if (!h.gone && h.sale) n++; return n; };
+const saleRec = () => S.saleRec || (S.saleRec = { n: 0, t: 1 / (1 - Math.exp(-1 / NEW_SALE_DAYS)) });
+const saleRecDay = () => { const R = saleRec(), k = Math.exp(-1 / NEW_SALE_DAYS); R.n *= k; R.t = R.t * k + 1; };
+const newSaleRate = () => { const R = saleRec(); return (R.n + 1) / R.t; };   // homes sold a day (any home: the buyers every home in line competes for)
+// Homes ahead of a new one in line for a buyer (Nathan: "builders should take into account other homes being built"; 2026-12-09:
+// "and empty homes for rent, since a renter who buys leaves a rental empty"): every home listed for sale, whoever owns it
+// (builders' unsold new homes, owners' and banks' listings: public), every empty home to let, and the homes every other
+// builder plans (its latest plan, f.specN: building sites are public); buildPlans adds a builder's own plan as it goes.
+const homesAhead = (me = null) => { let n = 0; for (const h of S.houses) if (!h.gone && (h.sale || h.occ < 0)) n++;
+  for (const f of openFirms(B)) if (f !== me) n += f.specN || 0; return n; };
 const unsoldNew = () => { let n = 0; for (const h of S.houses) if (!h.gone && h.ownerF >= 0 && h.sale) n++; return n; };
 const newHomePrice = (i, u, a = 0) => S.mkt.price * homeFactor(u, S.lots[i].w, 0, a);
 const buildRate = (f = null) => (S.rate != null ? bizRate(B, "k") : params.mortRate) / 100 + (f ? ownPrem(f) : avgPrem());   // its owners' premium for risk (see ownReq)   // (what a builder pays to carry a home is its construction loan's rate)
 const carryK = (r, days) => Math.pow(1 + r, days / 365) - 1;          // what carrying 1 for `days` costs at r a year, compounded
-const buildK = (ahead = homesAhead() + 1) => carryK(buildRate(), BUILD_T + Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate());
+const newWear = () => Math.max(0, S.mkt.th[3]) * DECAY * 365 / 100;   // a year's wear on a new home's value (its comparables' condition effect), as it waits for a buyer
+const waitK = (r, wait) => (1 + carryK(r, BUILD_T)) * (1 + carryK(r + newWear(), wait)) - 1;
+const buildK = (ahead = homesAhead() + 1) => waitK(buildRate(), Math.max(0, ahead - (S.wantedB || 0)) / newSaleRate());
 const buildMargin = (i, u, lotCost, cu = S.bcu, K = buildK()) => newHomePrice(i, u) * (1 - S.mkt.risk) - (cu * u + lotCost) * (1 + K);
 // The lot price at which building just pays: for a house of u units, or (u null) for the most profitable building there.
 const lotBid = (i, u = null, cu = S.bcu, K = buildK()) => u != null ? newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u : lotDiscount(i, bestDesign(i, cu)?.p ?? -Infinity);
@@ -1520,9 +1530,9 @@ const lotDiscount = (i, p) => { if (!(p > 0)) return p; const w = S.lotWait ? S.
    buildK), less the building at the builder's own crew cost (cu a unit of output) and what it paid for the lot. It builds
    the design that earns the most. designSums: the discount factors summed over a building's homes, A[n] = Σ 1/(1+K_j). */
 const DESIGNS = []; for (let a = 0; a <= 1; a++) for (let bed = a ? 0 : 1; bed <= 4; bed++) for (let q = 0; q < 4; q++) DESIGNS.push({ apt: a, bed, q, s: BED_UNITS[bed] * QUAL_UNITS[q] });
-function designSums(ahead) {
-  const r = buildRate(), sr = newSaleRate(), wb = S.wantedB || 0, A = [0];
-  for (let j = 1; j <= APT_MAX; j++) A.push(A[j - 1] + 1 / (1 + carryK(r, BUILD_T + Math.max(0, ahead + j - wb) / sr)));
+function designSums(ahead, f = null) {
+  const r = buildRate(f), sr = newSaleRate(), wb = S.wantedB || 0, A = [0];
+  for (let j = 1; j <= APT_MAX; j++) A.push(A[j - 1] + 1 / (1 + waitK(r, Math.max(0, ahead + j - wb) / sr)));
   return A;
 }
 // The most profitable design on lot i: { apt, bed, q, n homes, U builder output, p profit (cents, today), V a home's price
@@ -1545,8 +1555,8 @@ function freeLots(skip = null) { const used = new Set(liveHouses().map(h => h.lo
 // for first, where building pays (so the money comes back), the most profitable of them; else the best of the rest. On lots
 // builders never paid for every design's profit rises with the location weight (comparables: location^γ), so only the
 // best-located one (the worst if γ < 0) needs weighing. null: nowhere pays.
-function bestSite(cu, ahead, skip = null, free = freeLots(skip), maxU = Infinity, floor = 0) {
-  const A = designSums(ahead), g = S.mkt.th[2]; let top = -1, best = null;
+function bestSite(cu, ahead, skip = null, free = freeLots(skip), maxU = Infinity, floor = 0, f = null) {
+  const A = designSums(ahead, f), g = S.mkt.th[2]; let top = -1, best = null;
   for (const i of free) {
     if (skip && skip.has(i)) continue;
     const L = S.lots[i];
@@ -1582,7 +1592,7 @@ function valueDay() {
   const m = S.mkt, bs = openFirms(B);
   for (const f of bs) if (f.bp == null) { const v = S.day > 0 ? entryView(B) : null; f.bpc = v ? v.entP(m.bld / 100) * 100 : m.bld; f.bp = Math.round(f.bpc); }   // a newcomer quotes its most-profit price (entryView)
   if (bs.length) { m.bld = Math.min(...bs.map(f => f.bp)); S.bcu = Math.min(...bs.map(f => margCost(f))); } else S.bcu = Infinity;
-  compDay();
+  compDay(); saleRecDay();
   lotValues();
 }
 // Bedrooms a household needs: one for the head, one for each other adult living with them, one per two children.
@@ -3611,7 +3621,7 @@ function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's of
   if (h.ownerC >= 0 && h.occ === h.ownerC) evict(h);                   // seller moves out
   if (!h.fore && !h.distress) compSale(h, price);                       // a comparable (distressed sales don't count)
   h.distress = false;
-  h.ownerC = buyerCi; h.ownerF = -1; h.sale = null; h.lastSale = price; h.lastSaleDay = S.day; h.fore = false; S.sales++; (S.allSales || (S.allSales = [])).push(S.day);
+  h.ownerC = buyerCi; h.ownerF = -1; h.sale = null; h.lastSale = price; h.lastSaleDay = S.day; h.fore = false; S.sales++; saleRec().n++;
   if (loanAmt > 0) {
     const l = { id: S.loans.length, h: h.id, ci: buyerCi, bk: lender.id, bal: loanAmt, amt: loanAmt, rate: o.r, pay: mortgagePay(loanAmt, o.r, o.n), n: o.n, pd: o.pd, lgd: o.lgd, m: o.m, x: lx(o), peak: !!o.peak, due: S.day + 30, missed: 0, closed: false, start: S.day };
     S.loans.push(l); h.loan = l.id; signLoan(lender, o, loanAmt, o.n);
@@ -3714,7 +3724,7 @@ function builderLayoffs(f) {
 }
 function buildPlans() {
   const bs = openFirms(B), taken = new Set(), free = freeLots();
-  let ahead = homesAhead(), permLeft = params.permits > 0 ? Math.max(0, params.permits - permitsUsed()) + params.permits * BUILD_T / PERMIT_DAYS : Infinity;
+  let permLeft = params.permits > 0 ? Math.max(0, params.permits - permitsUsed()) + params.permits * BUILD_T / PERMIT_DAYS : Infinity;
   for (const f of bs) {
     const staff = S.cit.filter(c => c.job === f.id), cu = margCost(f);
     const x = outPer(f) * (staff.length ? staff.reduce((a, c) => a + eff(c, B), 0) / staff.length : SEASONED_EFF) * BUILD_T;   // a worker's units over BUILD_T
@@ -3735,6 +3745,7 @@ function buildPlans() {
     // (The most a bank would lend: from a year's sales down by halves until one would.)
     let wRoom = 0;
     if (f.g !== BANK && S.day - f.founded >= 365 && f.revY > 0) for (let x = f.revY * 365, i = 0; i < 20 && x >= 100; x /= 2, i++) if (wouldLend(coQ(f, Math.round(x), WAGE_LOAN_MONTHS, 0, "w"))) { wRoom = x; break; }
+    const ahead = homesAhead(f);                                       // (the builders before it today count with today's plans)
     let fund = Math.max(0, fLiq(f) - f.pre - f.mBud - (f.fund || 0)) + wRoom + cu * Math.max(0, f.stock - owedU) + conUndrawn(f), k = 0, specV = 0, specU = 0, specN = 0;   // (+ what its banks promised and it hasn't drawn)
     f.plan = null;
     const lendMax = maxLendCap();
@@ -3750,19 +3761,19 @@ function buildPlans() {
         fund += need; return true;
       };
       // The best design it can't finance: the best one its own money covers instead, not none.
-      let d = bestSite(cu, ahead + specN, taken, free); if (!d) break;
+      let d = bestSite(cu, ahead + specN, taken, free, Infinity, 0, f); if (!d) break;
       // A builder short of money switches to a smaller project (Nathan, 2026-12-06).
       // First the best design its own money plus the most any bank has to lend covers, then its own money's.
       if (!fits(d)) {
-        const m2 = (fund + lendMax) / cu - specU, d2 = m2 > 0 && lendMax > 0 ? bestSite(cu, ahead + specN, taken, free, m2) : null;
+        const m2 = (fund + lendMax) / cu - specU, d2 = m2 > 0 && lendMax > 0 ? bestSite(cu, ahead + specN, taken, free, m2, 0, f) : null;
         if (d2 && fits(d2)) d = d2;
-        else { const m = fund / cu - specU; d = m > 0 ? bestSite(cu, ahead + specN, taken, free, m) : null; if (!d || !fits(d)) break; }
+        else { const m = fund / cu - specU; d = m > 0 ? bestSite(cu, ahead + specN, taken, free, m, 0, f) : null; if (!d || !fits(d)) break; }
       }
       const lot = d.lot, v = (d.p + cu * d.U) / d.U;                   // what a unit of its work earns in this building
       if (!f.plan) f.plan = d;
       taken.add(lot); work.push([d.U, v, v]); specV = v; specU += d.U; specN += d.n;
     }
-    ahead += specN; permLeft -= k;
+    f.specN = specN; permLeft -= k;
     // Promised more than this plan needs (its own money grew, or the plan shrank): the rest of the promise is let go.
     if (cu < Infinity) { let x = Math.floor(fund - cu * specU); for (const l of conLoans(f)) { if (!(x > 0)) break; if (l.h != null || l.seized) continue; const y = Math.min(x, l.lim - l.bal); if (y > 0) { l.lim -= y; x -= y; } } }
     work.sort((a, b) => b[1] - a[1]);
@@ -3807,13 +3818,13 @@ function specBuild(f) {
   if (d && f.stock < d.U) return false;
   if (!permitOk()) { S.permitWaits++; return false; }
   const free = freeLots();
-  if (d && !free.includes(d.lot)) { const a = designSums(homesAhead()); let best = -1, bp = -Infinity; const g = S.mkt.th[2];
+  if (d && !free.includes(d.lot)) { const a = designSums(homesAhead(f), f); let best = -1, bp = -Infinity; const g = S.mkt.th[2];
     for (const i of free) { const L = S.lots[i], p = (d.V * Math.pow(L.w, g) / Math.pow(S.lots[d.lot].w, g)) * a[d.n] - L.paid; if (p >= 0 && p > bp) { bp = p; best = i; } }
     if (best < 0) return false; d = Object.assign({}, d, { lot: best }); }
-  if (!d) { const cu = margCost(f); d = cu < Infinity ? bestSite(cu, homesAhead(), null, free, Infinity, -Infinity) : null;
+  if (!d) { const cu = margCost(f); d = cu < Infinity ? bestSite(cu, homesAhead(f), null, free, Infinity, -Infinity, f) : null;
     if (!d || f.stock < d.U || d.p + cu * d.U < 0) return false; }
   const lot = d.lot, L = S.lots[lot], bid = d.apt ? (S.nBldg = (S.nBldg || 0) + 1) : null, ids = [];
-  f.stock -= d.U; f.plan = null;
+  f.stock -= d.U; f.plan = null; f.specN = Math.max(0, (f.specN || 0) - d.n);   // (its homes are now listed: no longer in its plan)
   for (let j = 0; j < d.n; j++) {
     const h = newHouse(lot, 100, S.day, d.bed, d.q);
     if (d.apt) { h.apt = true; h.bldg = bid; h.nU = d.n; h.un = j + 1; h.lpA = Math.floor(L.paid / d.n) + (j === 0 ? L.paid % d.n : 0); }
