@@ -1729,6 +1729,38 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
         && rentalFor(rc, [good, worn], Infinity, trr) === good && rentalFor(pc, [good, worn], Infinity, tp) === worn;
       out.tasteGaps = { poorW: +pt.w.toFixed(2), richW: +rt.w.toFixed(2), poorPays$: Math.round(gp / 100), richPays$: Math.round(gr / 100) }; }
   });
+  // Dragging graphs to reorder them (ui.js "Drag to reorder"): within a section and within Pinned; never across sections; saved; robust to old ids.
+  sec(["graphDragReorder","graphDragSaved","graphDragNoCrossSection","graphDragPinned","graphDragUnpinHome","graphDragOldIds","graphDragWideKept"], () => {
+    setTab("ind");
+    const backup = JSON.stringify(graphState), reset = () => { graphState.pinned = []; graphState.order = {}; graphState.hidden = []; graphState.collapsed = []; applyGraphs(); };
+    const domIds = title => { const s = graphSections.find(x => x.title === title); return [...s.head.parentNode.children].filter(n => n.classList.contains("sec") && s.cur.some(g => g.sec === n) && !n.hidden).map(n => n.dataset.graph); };
+    const centre = id => { const r = graphById[id].sec.querySelector(".sec-h").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; };
+    const pe = (type, el, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerType: "mouse" }));
+    const drag = (id, toId, fx) => { const h = graphById[id].sec.querySelector(".sec-h"), [x, y] = centre(id), r = graphById[toId].sec.getBoundingClientRect();
+      pe("pointerdown", h, x, y); pe("pointermove", document, x + 10, y + 10); pe("pointermove", document, r.left + r.width * fx, r.top + 40); pe("pointerup", document, r.left + r.width * fx, r.top + 40); };
+    reset();
+    const home = ["homePrice", "bldPrice", "rent", "ratio", "m_homes", "m_own", "m_homeless"], base = domIds("Housing");
+    // Reorder inside Housing by a real (simulated) mouse drag: "ratio" onto the left half of the first graph.
+    drag("ratio", "homePrice", 0.2);
+    const after = domIds("Housing");
+    out.graphDragReorder = base.join() === home.join() && after[0] === "ratio" && after.slice(1).join() === home.filter(x => x !== "ratio").join();
+    out.graphDragSaved = (graphState.order.Housing || []).join() === after.join() && JSON.parse(localStorage.getItem("econ.graphs")).order.Housing.join() === after.join();
+    // A drop in another section is refused: by the function and by a pointer drag that ends over a Cost of living graph.
+    const before = JSON.stringify(graphState), ok1 = reorderGraph("rent", "cpi"); drag("rent", "cpi", 0.2);
+    out.graphDragNoCrossSection = ok1 === false && JSON.stringify(graphState) === before && domIds("Housing").join() === after.join() && domIds("Cost of living").join() === "cpi,m_infl,bigMac";
+    // Pinned: order follows graphState.pinned; dragging reorders it; unpinning sends the graph home at its saved place.
+    graphState.pinned = ["bigMac", "rent", "m_infl"]; applyGraphs();
+    drag("m_infl", "bigMac", 0.2);
+    out.graphDragPinned = graphState.pinned.join() === "m_infl,bigMac,rent" && domIds("Pinned").join() === "m_infl,bigMac,rent" && reorderGraph("rent", "cpi") === false;
+    graphState.pinned = graphState.pinned.filter(x => x !== "rent"); applyGraphs();
+    out.graphDragUnpinHome = domIds("Housing").join() === after.join();
+    // Old/unknown ids in the saved order are dropped, graphs missing from it still show, wide graphs keep their width.
+    graphState.pinned = []; graphState.order["Money & banking"] = ["gone", "rate", "money"]; applyGraphs();
+    const mb = domIds("Money & banking");
+    out.graphDragOldIds = mb.join() === "rate,money,save,vel,m_msupply";
+    out.graphDragWideKept = graphById.money.sec.classList.contains("g-wide") && !graphById.rate.sec.classList.contains("g-wide");
+    Object.assign(graphState, JSON.parse(backup)); applyGraphs();
+  });
   Object.assign(params, P0); params.disasters = dis0;
   tCit.clearFilters(); tInd.st.sort = null; tHome.st.sort = { id: "id", dir: "asc" }; tInd.save(); tCit.save(); tHome.save(); setTab("ind");
   out.errors = errors;

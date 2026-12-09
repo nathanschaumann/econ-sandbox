@@ -288,3 +288,8 @@ header { position: sticky; top: 0; z-index: 50; background: var(--bg); margin: -
 .g-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .g-sec-h.shut .g-chev { transform: rotate(-90deg); }
 .g-sec-n { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+
+/* Drag a graph by its title row to reorder it within its section (ui.js, "Drag to reorder"). */
+#mid-card > .sec:not(.g-full) > .sec-h { cursor: grab; }
+body.g-dragging, body.g-dragging * { cursor: grabbing !important; user-select: none; }
+#mid-card > .sec.g-drag-ph { opacity: .45; outline: 2px dashed #5b7cff; outline-offset: -2px; border-radius: 6px; }
