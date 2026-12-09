@@ -3168,3 +3168,23 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
 - Also tried counting empty homes to let in the builders' line-up (`homesAhead`): with the rent forecast, seed 44123 had
   84 homes / 11 empty at day 1200 but 98 / 28 at day 2700; quick.sh real GDP $10.2k, empty 14.1, one collapse. Alone,
   seed 44123 ended at 95 / 22 with prices at $7k; quick.sh GDP $8.8k.
+
+## 2026-12-09 — Builders decide by how long a new home would take to sell (kept)
+- Asked (Nathan approved): builders weigh the expected wait to sell (homes competing for buyers ÷ the recent pace of
+  sales) and discount the price by their own carrying cost over it, with no supply cutoff.
+- Changed (`buildK`, `designSums`, `homesAhead`, `newSaleRate`): competing homes = every home listed for sale + every
+  empty home to let + every other builder's planned homes (each builder's own plan added as it goes); pace = a running
+  record of all home sales fading over `NEW_SALE_DAYS` (730) days instead of a fixed 730-day count; carrying cost at the
+  builder's own rate (`buildRate(f)`, was the town average) compounded over building plus the wait, plus a finished
+  home's wear while it waits (`newWear`, from the comparables' condition effect, as sellers already count in `homeSeller`).
+- Builders already cut asks on unsold homes by their own carrying cost (`homeSeller`: their rate plus wear, `cutPlan`);
+  unchanged.
+- Seed 44123 (homes / empty / standard-home price / market rent at days 300, 900, 1500, 2100, 2700):
+  main 80/10/$116k/$1,215, 97/24/$166k/$1,074, 99/26/$104k/$581, 98/24/$51k/$266, 98/24/$14k/$144.
+  Now 76/5/$92k/$1,444, 86/14/$116k/$1,405, 85/9/$112k/$898, 83/7/$27k/$863, 88/16/$49k/$390.
+- quick.sh (4 towns × 5 years), main → now: real GDP/person $9.9k → $10.0k; unemployment 2.61% → 1.62%; homes built a
+  year 4.0 → 3.5; empty homes 11.4 → 11.5; no collapses; money adds up every day.
+- Pieces tried on the way: the fading record at a 1-year memory (sellers' `HZ_MEM`) built more (quick: 5.85 homes a year,
+  GDP $7.8k; 6.1 and $8.6k without the other changes): it ran ahead early and jumped on bursts of sales. Counting empty
+  homes to let and others' plans with the old 730-day count: quick 4.15 a year, GDP $9.2k, empty 12.9, but seed 44123
+  ran to 151 homes / 79 empty. Adding the finished home's wear and the 2-year fading record together is what held.
