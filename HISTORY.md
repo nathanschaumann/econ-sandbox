@@ -3188,3 +3188,36 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
   GDP $7.8k; 6.1 and $8.6k without the other changes): it ran ahead early and jumped on bursts of sales. Counting empty
   homes to let and others' plans with the old 730-day count: quick 4.15 a year, GDP $9.2k, empty 12.9, but seed 44123
   ran to 151 homes / 79 empty. Adding the finished home's wear and the 2-year fading record together is what held.
+
+## 2026-12-09 — Unsold listings as evidence in the comparables (tried, not kept)
+- Asked (Nathan approved): like appraisers, count homes listed but not selling. An unsold ask says the home is worth at
+  most that (adjusted for its features with the comparables model), weighed by how long it has gone unsold, only ever
+  pulling the level down; foreclosures and sellers in collection left out as in `compSale`. Code stayed as on main.
+- Variants (a `compListings` step in `compDay`: each day every listed home whose bound sits below the level pulls the
+  level toward it; T = average days to sell from the sale record `S.sold`; e and a = the sellers' record `S.hz.S`):
+  1. bound = the ask, pull COMP_GAIN ÷ T a day (an ask unsold T days counts as one sale at it);
+  2. bound = ask ÷ e^((a + ln days listed) ÷ e): the markup at which the record expects a sale within that time;
+  3. bound = ask × (T ÷ days listed)^(1/e): a home at its value sells in T days, a higher ask slows it as the record
+     says; pull COMP_GAIN ÷ T a day;
+  4. as 3 with T = all listing days ÷ sales in the record (not only homes that sold);
+  5. as 3, but a listing's total weight capped at one sale (each day adds COMP_GAIN × the chance a home at its value
+     would have sold that day, e^(−(t−1)/T)(1 − e^(−1/T))).
+- Findings: in seed 44123's stale stretch (days 900-1350, ~26 listings, no sales) asks sit 10-50% ABOVE the level, so
+  variant 1 never binds then; later it drags the level after builders' homes listed below it for 1000+ days ($4.9k at
+  day 2700). Variant 2 barely acts (listings moved the level −0.19 in log over 7.5 years, sales did the rest): the
+  record's own hazard is calibrated to the stale level, so a slow market looks normal to it. Variant 3 acts hard and
+  pulls the level below where homes then sell (sales pull it back up: days 0-600 sales +0.45, listings −0.33).
+  Variant 5 gives the smoothest price, but every variant that lowers the level makes homes cheaper, sales faster, the
+  builders' sales record quicker and so more building: the glut comes from the sales pace builders read.
+- Seed 44123 (homes / empty / standard-home price at days 300, 900, 1500, 2100, 2700; avg empty over 150-day samples):
+  main 76/5/$92k, 86/14/$116k, 85/9/$112k, 83/7/$27k, 88/16/$49k (avg 9.7);
+  v1 76/5/$92k, 84/11/$115k, 103/27/$79k, 107/30/$30k, 106/30/$5k (avg 20.8);
+  v2 76/5/$92k, 86/14/$116k, 86/10/$93k, 88/13/$59k, 88/14/$32k (avg 10.9);
+  v3 76/5/$90k, 84/12/$115k, 89/16/$24k, 88/18/$24k, 88/19/$15k (avg 14.0);
+  v4 76/5/$92k, 86/13/$113k, 90/15/$70k, 96/21/$23k, 98/25/$28k (avg 14.1);
+  v5 76/5/$92k, 86/14/$102k, 87/13/$59k, 93/19/$37k, 94/23/$22k (avg 14.5).
+  Price every 150 days, main: 92, 92, 95, 97, 113, 116, 116, 116, 112, 112, 103, 90, 56, 27, 33, 37, 49, 49 ($k);
+  v5: 92, 92, 102, 110, 105, 102, 93, 80, 68, 59, 45, 40, 38, 37, 35, 32, 25, 22.
+- quick.sh (4 towns × 5 years) main → v1 / v2 / v3 / v5: real GDP/person $10.0k → $11.2k / $9.3k / $9.5k / $9.5k;
+  unemployment 1.62% → 2.29% / 1.98% / 2.13% / 1.64%; homes built a year 3.5 → 3.3 / 3.65 / 3.0 / 4.2; empty homes
+  11.5 → – / 11.8 / 9.7 / 12.5. No collapses; money adds up every day in all.
