@@ -596,4 +596,10 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   base at cost the savings rate and lending rate chase each other (each set from the other) and through the overnight
   rate; rates swung 1-150% and credit to the funds exploded. A replacement needs the savings rate and the lending rate
   chosen together, and banks' market power (few banks) in the base rate.
+  Tried again 2026-12-09 (Nathan's plan: the surcharge set so a month's applicants' demand fits the bank's money, with
+  loyalty slowing savers' bank moves): same failure, surcharges jumping to 100-700 points (see HISTORY.md). Known
+  side faults it found, still on main: `savRateFor` counts every savings dollar as earning the overnight rate whenever a
+  rival is short (only the rival's shortfall can be lent overnight), so savings rates top lending rates; a bank with no
+  savers of its own sees no saver it could win at any rate (pays ~0%). Savings swing wholesale between banks because a
+  few rich savers hold most of them and even 200 hours of their time is worth less than a year's interest gap on it.
 - **New-bank equity floors** (`BANK_EQ0`: 2% of all money to found one, 1% as the raise floor) are still fixed.

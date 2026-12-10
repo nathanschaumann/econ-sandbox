@@ -3221,3 +3221,39 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
 - quick.sh (4 towns × 5 years) main → v1 / v2 / v3 / v5: real GDP/person $10.0k → $11.2k / $9.3k / $9.5k / $9.5k;
   unemployment 1.62% → 2.29% / 1.98% / 2.13% / 1.64%; homes built a year 3.5 → 3.3 / 3.65 / 3.0 / 4.2; empty homes
   11.5 → – / 11.8 / 9.7 / 12.5. No collapses; money adds up every day in all.
+
+## 2026-12-09 — Loyalty at the bank and a demand-priced scarcity surcharge (tried, not kept)
+- Plan (Nathan): "job loyalty" becomes "loyalty"; each person's own loyalty (`c.loy`) also sets their cost of moving
+  savings, 2 hours (least loyal) to 200 hours (most), 2 × 100^(loy ÷ 10%), in `banksDay` and `savRateFor`; and `b.lam`'s
+  fixed ±0.25/0.1 a day replaced by the bank's own choice: the lowest surcharge at which the last month's applicants
+  (amount, and the highest surcharge each would have taken: their own accept test, up to their next-best offer from a
+  bank with money and the bank's own peak) fit the money it had (what it lent that month + what its vault could lend).
+  Code kept on local branch `loyalty-bank-rates-trial` (97bbaa5); main unchanged. No "Job loyalty" label existed in the UI.
+- Fixes needed on the way: a borrower turned away re-applies daily, so each counts once (latest application); pricing
+  the equity limit too pushed surcharges to tens of points for years and deposits to $16M (fund loans), so only the
+  vault's limit is priced (as `b.ratDay` did); `savRateFor` valued savings at the surcharge they'd leave (`scarceAt`),
+  counted the overnight rate only on what rivals are short, and let money won beyond demand sit idle.
+- Why it failed: bids run to hundreds of points (buyers who are homeless or live with family accept any rate; capped only
+  at the bank's peak), so when a month's demand slightly beats a bank's money the surcharge jumps to the marginal bid
+  (max 735%). Loyalty didn't stop wholesale swings: deposits are concentrated (day 360: 34 people moved $1.34M; the
+  largest, $344k on $3.3k/month income at 1.8% loyalty, moves for 0.4 points; at 200 hours they'd still move for 1.2).
+- Why First Bank paid savers more than it lent at (main): `savRateFor`'s value of a savings dollar is max(own rate ×
+  share lent, overnight rate) whenever any rival is short, i.e. every dollar earns the overnight rate, though only the
+  rival's shortfall can be lent overnight, and that rate is the short rival's own rate with its surcharge (up to 64%);
+  `bankRescueSav` also lifts savings to the day's rate, which then falls as `b.lam` decays. Trial: sav > rate in 14 of
+  165 bank-months vs 35 of 155.
+- Seed 44123, 2,700 days. main / loyalty only (A) / full trial (B):
+  - bank failures 2 (days 1102, 2083) / 3 (153, 2190, 2215) / 5; share of savings changing bank a month: median
+    8.8% / 8.7% / 5.5%, mean 30.8% / 19.6% / 14.6%, months over 30%: 27 / 17 / 17 of 89;
+  - bank-days with loan rate under 10%: 50% / 39% / 65%; savings rate under 10%: 51% / 71% / 72%; highest loan rate
+    36% / 35% / 735%; highest overnight 65% / 59% / 735%.
+  - days 300, 900, 1500, 2100, 2700 — stock index: main 68, 19, 16, 21, 15; A 51, 8, 28, 85, 61; B 32, 26, 46, 78, 30.
+    Shares / deposits share of people's wealth: main 22/63, 2/87, 1/76, 0/66, 0/93%; A 29/27, 1/74, 20/77, 38/44, 7/75%;
+    B 27/46, 0/86, 0/82, 4/73, 5/93%. Homes / empty / standard-home price: main 76/5/$92k, 86/14/$116k, 85/9/$112k,
+    83/7/$27k, 88/16/$49k; A 78/9/$102k, 89/16/$91k, 107/32/$71k, 105/29/$40k, 103/33/$8k; B 73/4/$90k, 75/2/$186k,
+    83/12/$154k, 87/18/$79k, 95/27/$64k.
+- quick.sh (4 towns × 5 years) main / A / B: real GDP/person $9,968 / $11,009 / $8,804; unemployment 1.62% / 3.31% /
+  1.88%; CPI 323 / 374 / 946; bank failures a town 0.8 / 0.8 / 1.8; stock index 33 / 36 / 269; collapses 0 / 0 / 0;
+  money adds up every day in all.
+- Next, if tried again: the surcharge needs bids that mean something (borrowers with no limit on what they'd pay), and
+  the savings rate set knowing rivals answer (the monthly one-tick outbidding of a few big savers is the swing).
