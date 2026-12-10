@@ -3257,3 +3257,40 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
   money adds up every day in all.
 - Next, if tried again: the surcharge needs bids that mean something (borrowers with no limit on what they'd pay), and
   the savings rate set knowing rivals answer (the monthly one-tick outbidding of a few big savers is the swing).
+
+## 2026-12-10 — Savings-rate bug fixes, then loyalty at the bank (both kept on branch `sav-rate-bugs`, not merged)
+- Step 1, two bugs in banks' savings rates (`savRateFor`, `saverShares`, `banksDay`):
+  - A: whenever any rival was short or scarce, every savings dollar counted as earning the overnight rate, so savings
+    paid more than loans. Now only the rivals' actual overnight shortfall (`ibShort` + `ibOwe`) earns it; the rest earns
+    the bank's own lending rate × the share it lends. A rescue raise (`bankRescueSav`) left above a lending rate that
+    has since fallen is reviewed (`savRateFor`) the first day the vault pays savers again, not at month end; no cap.
+  - B: a bank judged who'd move from its own savers only, so one with none saw nobody to win. Each rival's savers are
+    now read from that rival's books (`saverShares`). Seed 3: a third bank founded around day 780 paid 9.4% against
+    rivals' 9.1% and took most savings.
+- Step 2 (Nathan's rule): a person's cost of moving savings is 2 × 100^(c.loy ÷ LOY_MAX) hours of their time
+  (`SAVER_HOURS_LO` 2, `SAVER_HOURS_HI` 200; base loyalty only), in the monthly moves and in banks' model of who moves.
+  Businesses unchanged (`firmSwitchCost`). The market-maker funds have no income, so their cost stays 0.
+- quick.sh seeds 1-4 (5 years), main / Step 1 / Step 1 + loyalty: real GDP/person $9,968 / $8,236 / $9,490;
+  unemployment 1.62% / 1.97% / 3.22%; CPI 323 / 463 / 436; mortgages 17.7% / 22.5% / 19.2%; bank failures a town
+  0.8 / 0.3 / 0.8; stock index 33 / 75 / 103. Seeds 5-8: $10,147 / $8,636 / $9,854; 2.62% / 3.49% / 3.27%;
+  CPI 377 / 600 / 419; mortgages 12.0% / 21.0% / 18.5%; failures 0.8 / 1.3 / 1.0; index 52 / 353 / 19.
+  No collapses; money adds up every day in all. (Seed 5 with loyalty: 169 days running over 20% unemployed.)
+- Seed 44123, 2,700 days, main / Step 1 / Step 1 + loyalty: bank failures 2 (days 1102, 2083) / 2 (691, 2250) /
+  3 (590, 1038 for cash, 2448); bank-days with loan rate under 10% 50% / 47% / 40%, savings under 10% 51% / 82% / 71%;
+  highest loan / savings / overnight rate 36/36/65 / 34/34/61 / 43/29/51; bank-months with savings above the loan
+  rate 35/155 / 0/128 / 0/227 (bank-days 4/3,869 and 51/6,809); share of savings changing bank a month, median / mean /
+  months over 30%: 8.8% / 30.8% / 27 of 89; 8.7% / 29.9% / 23; 15.0% / 29.6% / 32.
+  Days 300, 900, 1500, 2100, 2700 — stock index: main 68, 19, 16, 21, 15; Step 1 33, 17, 4, 9, 6; loyalty 42, 61, 36,
+  79, 63. Shares/deposits share of wealth: main 22/63, 2/87, 1/76, 0/66, 0/93%; Step 1 21/63, 12/53, 4/69, 1/81,
+  48/47%; loyalty 4/75, 20/67, 41/53, 29/63, 41/56%. Homes/empty/standard-home price: main 76/5/$92k, 86/14/$116k,
+  85/9/$112k, 83/7/$27k, 88/16/$49k; Step 1 76/6/$103k, 80/9/$123k, 90/15/$113k, 108/36/$66k, 109/36/$33k; loyalty
+  75/6/$109k, 86/13/$161k, 99/24/$112k, 100/27/$48k, 100/26/$11k.
+- Why Step 1 runs dearer money: main's bug had banks bid savings up to the overnight rate, which pulled pocket cash
+  into vaults; fixed, a scarce bank keeps savings well under its loan rate (seed 44123 years 5-8: loans 21-29%, savings
+  3-12%), so scarcity (`b.lam`) lasts longer and loan rates and prices run higher.
+- Why loyalty raises unemployment (seed 3, which ran 91 days over 20% unemployed): savers rarely move (3-8% of savings a
+  month vs 50-99% swings without loyalty), so each bank pays further under its loan rate (savings 20-29% vs loans
+  28-43%; without loyalty they ran nearly level); no third bank was founded; money drained from vaults into the
+  market-maker funds' idle cash ($614k of the town's $1M at day 1500 vs $129k), loans fell from $2.9M (day 600) to
+  $1.3M (day 1800), loan rates sat near 40% and businesses fell from 31 to 17. Why the funds hold that cash (their
+  `fundCashWant` says cash earns nothing, yet savings paid 20-29%) is not yet traced.

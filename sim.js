@@ -1756,11 +1756,14 @@ const mortgagePay = (amt, ratePct, n = 360) => annuity(amt, ratePct, n);
    All money = pocket cash + business cash + every bank's vault. Interbank loans (S.ibl: {from: lender, to: borrower, amt})
    move vault money between banks. S.rate is the lowest mortgage rate on offer (what the tooltips and charts call "the rate"). */
 const CAP_REQ = 0.08, CAP_DAY0 = 0.15, BANK_EQ0 = 0.02, LIQ_DAYS = 30,
-  SAV_TICK = 0.05, SAV_SPREAD = 1.5, SWITCH_HOURS = 2;
-// What moving one's savings to another bank costs: SWITCH_HOURS of the saver's time, at what an hour of it earns them
-// (their income over a 40-hour week's month); a business's, at its own hourly rate. Worth it when a year's extra interest
-// on the balance beats that.
-const saverCost = c => SWITCH_HOURS * Math.max(0, incMonth(c)) / (40 * 52 / 12);
+  SAV_TICK = 0.05, SAV_SPREAD = 1.5, SWITCH_HOURS = 2, SAVER_HOURS_LO = 2, SAVER_HOURS_HI = 200;
+// What moving one's savings to another bank costs: hours of the saver's time, at what an hour of it earns them (their
+// income over a 40-hour week's month); a business's, SWITCH_HOURS at its own hourly rate. Worth it when a year's extra
+// interest on the balance beats that. A person's hours come from their own base loyalty (c.loy, 0-LOY_MAX; not the
+// years in their job, which bind them to their employer; Nathan, 2026-12-10): SAVER_HOURS_LO for the least loyal, who
+// chase the best rate, up to SAVER_HOURS_HI for the most loyal, spread geometrically.
+const saverHours = c => SAVER_HOURS_LO * Math.pow(SAVER_HOURS_HI / SAVER_HOURS_LO, (c.loy || 0) / LOY_MAX);
+const saverCost = c => saverHours(c) * Math.max(0, incMonth(c)) / (40 * 52 / 12);
 const firmSwitchCost = f => SWITCH_HOURS * Math.max(0, f.hr || 0);
 const bankList = () => S.firms.filter(f => !f.closed && f.g === BANK);
 const bankOf = c => S.firms[c.bk];

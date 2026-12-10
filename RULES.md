@@ -268,12 +268,20 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   that it sells new shares to its biggest savers and the retirement pool (`bankRaise`), counting loans it turned away
   for want of money while equity earns more than owners require.
 - **Savings rate**: monthly, the rate from 0 to its lending rate that pays it best (`savRateFor`): savings it would win
-  from rivals or lose to them (savers who'd move at each gap, judged from its own savers and taken to be like its
-  rivals'), times what a lent dollar earns it, less the interest on all its savings, counting the pocket cash its savers
-  would bank. A bank whose vault turns savers away raises it the same day to what brings in enough (`bankRescueSav`).
+  from rivals or lose to them (savers who'd move at each gap: its own from its books, each rival's from that rival's
+  books, `saverShares`, so a bank with no savers yet still sees whom it could win), times what a dollar of savings earns
+  it, less the interest on all its savings, counting the pocket cash its savers would bank. A dollar earns its own
+  lending rate × the share of its lendable money lent out; only as much as its rivals are short overnight earns the
+  overnight rate instead, when that pays more (fixed 2026-12-10: every dollar used to count at the overnight rate
+  whenever a rival was short, so savings paid more than loans). A bank whose vault turns savers away raises it the same
+  day to what brings in enough (`bankRescueSav`); if its lending rate then falls below that, it reviews the rate the
+  first day its vault pays savers again.
 - **Moving banks** (savers and businesses, monthly when interest is paid): to the best-paying bank when a year's extra
-  interest on their balance beats their own cost of switching (`saverCost`, `firmSwitchCost`: two hours of their time
-  at what an hour of it earns them; a business at its hourly rate).
+  interest on their balance beats their own cost of switching (`saverCost`: hours of their own time at what an hour of
+  it earns them, from 2 hours for the least loyal, who chase the best rate, to 200 for the most loyal, spread
+  geometrically by their own base loyalty: 2 × 100^(loyalty ÷ 10%), `SAVER_HOURS_LO`/`_HI`; not the years in their
+  job, which bind them only to their employer. Nathan, 2026-12-10. A business: `firmSwitchCost`, two hours at its
+  hourly rate). Banks judge who'd move with the same costs.
 - **Scarcity price** (`b.lam`): +0.25 points on a day it turns away a borrower who'd have taken the offer and whom its
   equity allowed; −0.1 on a day it turns nobody away; no ceiling. The quarterly base-rate test moves the base rate.
   (Still fixed steps: see Open problems.)
@@ -598,8 +606,10 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   chosen together, and banks' market power (few banks) in the base rate.
   Tried again 2026-12-09 (Nathan's plan: the surcharge set so a month's applicants' demand fits the bank's money, with
   loyalty slowing savers' bank moves): same failure, surcharges jumping to 100-700 points (see HISTORY.md). Known
-  side faults it found, still on main: `savRateFor` counts every savings dollar as earning the overnight rate whenever a
-  rival is short (only the rival's shortfall can be lent overnight), so savings rates top lending rates; a bank with no
-  savers of its own sees no saver it could win at any rate (pays ~0%). Savings swing wholesale between banks because a
-  few rich savers hold most of them and even 200 hours of their time is worth less than a year's interest gap on it.
+  side faults it found (`savRateFor` counting every savings dollar at the overnight rate; banks with no savers paying
+  ~0%) were fixed 2026-12-10. Savings still swing wholesale between banks because a few rich savers hold most of them
+  and even 200 hours of their time is worth less than a year's interest gap on it.
+  With loyalty (2026-12-10) the rest stick, so banks pay further under their loan rates; in some towns money then drains
+  into the market-maker funds' idle cash, lending shrinks and unemployment rises (4 towns × 5 years: 1.97% → 3.22%; see
+  HISTORY.md). Why the funds hold that cash is not yet traced.
 - **New-bank equity floors** (`BANK_EQ0`: 2% of all money to found one, 1% as the raise floor) are still fixed.
