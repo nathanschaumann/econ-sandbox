@@ -2210,38 +2210,56 @@ function interbankDay(books) {
 // bank's savings rate and savers moving to a better one.
 //  - Savings rate (monthly), the one that pays it best (savRateFor): over every rate from 0 to its own lending rate, the
 //    savings it would win from rivals or lose to them (savers move when a year's extra interest beats their cost of
-//    switching, saverCost), times what a dollar of savings earns it, less the interest on all its savings. A dollar of
-//    savings earns its own rate on what it may lend (1 − RESERVE), times the share of its lendable money that is lent out
-//    (all of it while b.lam > 0 or it borrows overnight); or the overnight rate if a rival is short and that pays more.
+//    switching, saverCost; it reads each rival's savers from that rival's books), times what a dollar of savings earns
+//    it, less the interest on all its savings. A dollar of savings earns its own rate on what it may lend (1 − RESERVE),
+//    times the share of its lendable money that is lent out (all of it while b.lam > 0 or it borrows overnight); only as
+//    much as its rivals are short overnight earns the overnight rate instead, if that pays more. A rate left above its
+//    lending rate (a rescue raise, then its loan rate fell) is reviewed the same way the day its vault pays savers again.
 //  - Savers (monthly, when the month's interest is paid): each moves to the best-paying bank if a year's extra interest on
 //    their savings beats their cost of switching.
 //  - Liquidity: a bank that refused a withdrawal (empty vault) on LIQ_DAYS days in a row fails too.
 function savRateFor(b, books, cands, used0) {
   const rivals = bankList().filter(o => o !== b), D = books.get(b.id).D;
   const k = books.get(b.id), spare = Math.max(0, b.res - RESERVE * k.D), used = used0 != null ? used0 : b.lam > 0 || b.ibOwe > 0 || b.ibShort > 0 ? 1 : k.L / Math.max(1, k.L + spare);
-  const rivalShort = rivals.some(o => o.ibShort > 0 || o.ibOwe > 0 || o.lam > 0);
-  const Vd = (1 - RESERVE) * Math.max(b.rate * used, rivalShort && S.ib ? S.ib.rate : 0);
+  // What its savings earn it at Dn: each lendable dollar (1 − RESERVE) earns its own rate × the share it lends out; the
+  // first dollars of what its rivals are short overnight (borrowing now, or turned away) earn the overnight rate instead,
+  // if that pays more. Only that much: the rest has no overnight borrower.
+  const own = b.rate * used, ibR = S.ib ? S.ib.rate : 0, N = rivals.reduce((a, o) => a + (o.ibShort || 0) + (o.ibOwe || 0), 0);
+  const earn = Dn => { const lend = (1 - RESERVE) * Math.max(0, Dn); return (lend * own + Math.max(0, ibR - own) * Math.min(N, lend)) / 100; };
   // Its own savers keep less in pocket when savings pay more (cashKeep): the pocket cash each would bank (or take out)
   // at rate t, about 1.5 of a keep (the middle of the band they hold), as far as their pocket or savings go.
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
   const mine = S.live.filter(c => c.bk === b.id && !c.trust).map(c => [c, ownDay(c, essDay)]);
   const pocket = t => mine.reduce((a, [c, dc]) => a + Math.max(-c.dep, Math.min(c.cash, 1.5 * (cashKeep(b.sav) - cashKeep(t)) * dc)), 0);
-  // Who moves for a gap of g points: the savers whose year's gain on their balance beats their cost of switching. It knows
-  // its own savers (people and businesses); it takes its rivals' to be like them.
-  const sv = S.cit.filter(c => c.bk === b.id && c.dep > 0 && (!c.dead || c.trust)).map(c => [c.dep, saverCost(c)])
-    .concat(S.firms.filter(f => !f.closed && f.g !== BANK && f.bk === b.id && f.dep > 0).map(f => [f.dep, firmSwitchCost(f)]));
-  const Ds = sv.reduce((a, x) => a + x[0], 0), share = g => g <= 0 || !(Ds > 0) ? 0 : sv.reduce((a, [d, k]) => a + (d * g / 100 > k ? d : 0), 0) / Ds;
-  const top = rivals.length ? Math.max(...rivals.map(o => o.sav)) : -Infinity;
+  // Who moves for a gap of g points: the savers whose year's gain on their balance beats their cost of switching. It
+  // knows its own savers (people and businesses) and reads each rival's from that rival's books (so a bank with no
+  // savers of its own still sees whom it could win).
+  const share = saverShares(), top = rivals.length ? Math.max(...rivals.map(o => o.sav)) : -Infinity;
   if (!cands) { cands = [b.sav]; for (let t = 0; t <= b.rate + 1e-9; t += SAV_TICK) cands.push(t); }
   let best = b.sav, bestP = -Infinity;
   for (const t0 of cands) {
     const t = Math.round(Math.max(0, t0) * 100) / 100;
-    const inflow = t > top ? rivals.reduce((a, o) => a + books.get(o.id).D * share(t - o.sav), 0) : 0;
-    const outflow = top > t ? D * share(top - t) : 0, Dn = D + inflow - outflow + pocket(t);
-    const P = (Vd - t) * Dn;
+    const inflow = t > top ? rivals.reduce((a, o) => a + books.get(o.id).D * share(o.id, t - o.sav), 0) : 0;
+    const outflow = top > t ? D * share(b.id, top - t) : 0, Dn = D + inflow - outflow + pocket(t);
+    const P = earn(Dn) - t * Dn / 100;
     if (P > bestP + 1e-6) { bestP = P; best = t; }
   }
   return best;
+}
+// Each bank's savers (people and businesses) as the share of its savings that would move for a gap of g points: a saver
+// moves when a year's extra interest on their balance beats their cost of switching (saverCost, firmSwitchCost). Sorted
+// by the gap each needs, so share(bank id, g) is a binary search.
+function saverShares() {
+  const by = new Map();
+  const add = (bk, d, cost) => { if (!(d > 0)) return; let x = by.get(bk); if (!x) by.set(bk, x = []); x.push([100 * cost / d, d]); };
+  for (const c of S.cit) if (c.dep > 0 && (!c.dead || c.trust)) add(c.bk, c.dep, saverCost(c));
+  for (const f of S.firms) if (!f.closed && f.g !== BANK && f.dep > 0) add(f.bk, f.dep, firmSwitchCost(f));
+  for (const [bk, x] of by) { x.sort((p, q) => p[0] - q[0]); let a = 0; const cum = x.map(p => (a += p[1])); by.set(bk, { g: x.map(p => p[0]), cum, tot: a }); }
+  return (bk, g) => {
+    const x = by.get(bk); if (!x || g <= 0) return 0;
+    let lo = 0, hi = x.g.length; while (lo < hi) { const m = (lo + hi) >> 1; if (x.g[m] < g) lo = m + 1; else hi = m; }
+    return lo ? x.cum[lo - 1] / x.tot : 0;
+  };
 }
 // A new bank's savings rate: the same profit choice (savRateFor) over every rate from 0 up to its mortgage
 // rate. It has no loans yet, so it counts on lending out the share of lendable money the town's other
@@ -2279,7 +2297,14 @@ function banksDay() {
   let books = bookMap();
   interbankDay(books);
   for (const b of bankList()) { if (b.wdFail) b.dry++; else b.dry = 0; b.wdFail = false; if (b.dry >= LIQ_DAYS && bankList().length > 1) { S.failQ.add(b.id); b.why = "cash"; } }
-  for (const b of bankList()) { if (b.dry > 0 && !S.failQ.has(b.id)) bankRescueSav(b, books); b.wdShort = 0; }
+  for (const b of bankList()) {
+    if (b.dry > 0 && !S.failQ.has(b.id)) bankRescueSav(b, books);
+    // A savings rate above its own lending rate (a rescue raise whose loan rate has since fallen as scarce money got
+    // cheaper) loses on every lent dollar: once its vault pays savers again it reviews the rate now (savRateFor keeps it
+    // only if that still pays most, e.g. lending overnight), not at the month's end.
+    else if (b.sav > b.rate && !S.failQ.has(b.id)) b.sav = savRateFor(b, books);
+    b.wdShort = 0;
+  }
   for (const id of [...S.failQ]) bankFail(S.firms[id]);
   S.failQ.clear();
   if (S.day % 30 === 0) {
