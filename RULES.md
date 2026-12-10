@@ -391,14 +391,20 @@ money with a market maker", "market makers can compete for clients by charging l
   day on record, j = days × expected return ÷ (365 × d): little when clients rarely cash out or bids sit near value,
   more when big withdrawals meet thin bids.
 - **Borrowing** (`fundBorrow`, on the market maker's look days; Nathan, 2026-12-07: a fund borrows only when the
-  expected return beats the loan's interest): when what the plan's return and risk alone want at a loan's rate
-  (`kRaw`; never the floor of its own money, which doesn't fall as the rate rises) is more than its shares and cash
-  beyond what it keeps, it asks the banks for all, half or a quarter of the gap, priced like any loan (`fundQ`, `offerFrom`):
+  expected return beats the loan's interest; 2026-12-10: only for shares it can actually buy): a loan left waiting in
+  bids nobody fills, or in its savings, costs the loan's rate and earns only its savings rate, so it borrows only when
+  its last bids all filled (none of its own still waiting in the book), and at most (a) what its bids would need today,
+  placed as its quotes place them (best expected return first), to buy everything other sellers now offer at or below
+  its bid prices, beyond its own money for shares (`fundFillable`), and (b) what the plan's return and risk alone want at
+  a loan's rate (`kRaw`; never the floor of its own money, which doesn't fall as the rate rises) beyond its shares and
+  all its money, the cash it keeps included (it never borrows to hold cash: that comes from its own money). It asks the
+  banks for all, half or a quarter of that, priced like any loan (`fundQ`, `offerFrom`):
   default = the fund's equity running out within a year (`ruinP`) on its record's drift and swings (before a month of
   record, its holdings' price swings and the index's) after paying this loan's interest at the rate offered (`riskAt`,
   `q.ruin`: a dearer loan is likelier to go bad, as for any borrower), loss = what the shares fetch in a hurry. The term
-  is the one whose payments are worth least at the offered rate (the odds don't depend on it). Repaid from cash beyond what
-  it keeps once the plan's return and risk at the loan's rate no longer want the money. A payment due that its cash doesn't cover is raised by selling shares
+  is the one whose payments are worth least at the offered rate (the odds don't depend on it). It repays its dearest loan
+  (from cash or savings, beyond what it keeps and what it owes leaving clients and tomorrow's loan payments) with money
+  the plan at the loan's rate no longer wants, or money that waited in its unfilled bids and can't buy anything today. A payment due that its cash doesn't cover is raised by selling shares
   into every waiting bid, best first (`fundRaise`, `any`): missing payments would make the whole loan its market maker's
   own debt. Three missed payments, or a fund owing more than it has at its market maker's own values, makes the rest its
   market maker's own debt (`bizDefault`), collected or written off as any.
@@ -598,7 +604,7 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
     (`F.rV`, 200-1500% a year) and banks' fund-loan pricing (`fundQ`) all read those marks. Clients judging funds without
     the record (holdings' risk only) cut early withdrawals (day 10: $1.5M asked back per fund to none) but alone left
     GDP lower ($9,674).
-- **Fund loans** run ~33% a year: funds expect a share's gap to its value to close within a year (`fundPlan`'s er), so
+- **Fund loans** run ~33% a year (~45-55% since funds bank their money, 2026-12-10): funds expect a share's gap to its value to close within a year (`fundPlan`'s er), so
   borrowing at that rate still pays them, and banks lend since the shares cover most of a default. Mortgages ~11%,
   company loans ~19% in a 4-town, 5-year run. Funds' cash swings widely (from none to most of a fund's book): the
   largest payout day on record sets it, and an early wave of withdrawals is kept in mind for `MM_REC` days.
@@ -624,6 +630,7 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   into the market-maker funds' idle cash, lending shrinks and unemployment rises (4 towns × 5 years: 1.97% → 3.22%; see
   HISTORY.md). Traced: the funds' spare money sat as pocket cash outside the banks (backing no loans); since 2026-12-10 it
   is in their bank savings (see "Market makers and their funds"). Lending recovers and unemployment falls, but banks now
-  lend the funds' money back to the funds, which borrow at 50%+ for share bids that often don't fill and hold the
-  money meanwhile; prices (CPI) and the stock index run higher and real output lower (HISTORY.md, 2026-12-10).
+  lend the funds' money back to the funds. Funds then borrowed at 50%+ for share bids that often didn't fill; since
+  2026-12-10 they borrow only for shares sellers offer at their prices and repay idle money (see "Borrowing"), which
+  brought real output back near main's (HISTORY.md, 2026-12-10). Fund loans still run ~45-55% (see "Fund loans").
 - **New-bank equity floors** (`BANK_EQ0`: 2% of all money to found one, 1% as the raise floor) are still fixed.

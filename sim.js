@@ -5197,19 +5197,51 @@ function fundQ(F, amt, n) {
   const ruin = { E, d: rec ? 30 * (F.rR || 0) * E - int : -int, s: A1 * Math.sqrt(30 * vd) };
   return { kind: "mm", who: "c" + (F.id - 1), amt, n, flat: true, Y: 0, O: 0, buf: 0, hist: histOf(mgrOf(F)), base: 0, ruin, biz: true, lgd: (1 - FORCED_DISC) * bizLGD() };
 }
+// Its quote on f for the plan's size k: bid and ask prices around its reservation price (spread h) and the shares it
+// would buy at the bid (bq) and sell at the ask (aq).
+function fundQuote(F, f, fund, k, E, h) {
+  const hd = holdOf(F, f), held = hd ? hd.shares : 0, rp = fundResPx(F, f, fund, k, E, held);
+  const bid = Math.max(1, Math.round(rp * (1 - h))), ask = Math.max(bid + 1, Math.round(rp * (1 + h)));
+  return { bid, ask, held, bq: Math.floor((fundWant(F, f, fund, k, E, bid) - held * bid) / bid), aq: Math.min(held, held - Math.ceil(fundWant(F, f, fund, k, E, ask) / ask)) };
+}
+// What its own bids would spend today (cents), placed as its quotes place them (best expected return first, each
+// taking its whole size out of the budget): the budget at which every share sellers now offer at or below its bid
+// prices (the ask side of the book, others' asks) is bought. Money beyond that would wait in bids nobody fills.
+function fundFillable(F, fund, fs) {
+  const i = F.id - 1, m = mgrOf(F), h = sprNow(m), E = fundEq(F, fund); if (!(E > 0)) return 0;
+  const P = fundPlan(F, fund, fundRf(F), f => f.sp, fs), bids = [];
+  for (const f of fs) { const q = fundQuote(F, f, fund, P.k, E, h); if (q.bq > 0) bids.push({ f, bid: q.bid, bq: q.bq, er: (divYear(f) + valueOf(m, f, fund) - q.bid) / q.bid }); }
+  let cum = 0, need = 0;
+  for (const b of bids.sort((x, y) => y.er - x.er || x.f.id - y.f.id)) {
+    let n = 0; for (const a of obook(b.f.id).a) if (a.ci !== i && a.lim <= b.bid) n += a.qty;
+    const q = Math.min(b.bq, n); if (q > 0) need = cum + q * b.bid;
+    cum += b.bq * b.bid;
+  }
+  return need;
+}
+// Its bids still waiting from its last quotes (cents): money it put up that no seller took.
+const fundUnfilled = F => { let x = 0; for (const h of Object.values(S.book || {})) for (const b of h.b) if (b.ci === F.id - 1) x += b.lim * b.qty; return x; };
+// Borrowing and repaying, on its market maker's look days. A loan pays only for shares it can actually buy: money
+// borrowed and left waiting in bids nobody fills (or in its savings) costs the loan's rate and earns only its savings
+// rate. So it borrows only when its last bids all filled, at most what its bids would need today to buy what sellers
+// offer at or below its prices beyond its own money (fundFillable), and no more than the plan at the loan's rate wants
+// beyond its shares and all its money (the cash it keeps comes from its own money: it never borrows to hold cash).
 function fundBorrow(F, fund, fs) {
   const ls = fundLoans(F).sort((a, b) => b.rate - a.rate || a.id - b.id), { T, C } = fundTarget(F, fund, fs);
-  const M = fundMoney(F) + stocksOf(F) - outAsked(F) - C;   // (its money for shares: the cash it keeps isn't)
-  // Repay the dearest loan once the plan at its rate no longer needs the money, from cash beyond what it keeps.
+  const M = fundMoney(F) + stocksOf(F) - outAsked(F);                        // its shares and money, the cash it keeps included
+  const free = fundLiq(F) - outAsked(F) - nextLoanPay(F) - C;               // what its bids could spend of its own today
+  const idle = fundUnfilled(F), fill = idle >= MIN_ORDER ? 0 : fundFillable(F, fund, fs);
+  // Repay the dearest loan from money the plan at its rate no longer wants, or that waited in unfilled bids and can't
+  // buy anything today: it costs the loan's rate and earns only its savings rate. Never from the cash it keeps.
   if (ls.length) {
-    const l = ls[0], spare = M - T(l.rate / 100);
+    const l = ls[0], spare = Math.max(M - C - T(l.rate / 100), Math.min(idle, free - fill));
     if (spare > 0) {
       const x = Math.floor(Math.min(l.bal, spare, fundMoney(F) - outAsked(F) - nextLoanPay(F) - C));   // whole cents (what it owes clients leaving can be fractional)
       if (x > 0) { fundPayBank(F, S.firms[l.bk], x); l.bal -= x; if (l.bal <= 0) endBizLoan(l); }
       return;
     }
   }
-  const r0 = (S.rate || 5) / 100, gap = T(r0) - M;
+  const r0 = (S.rate || 5) / 100, gap = Math.min(T(r0) - M, fill - free);
   if (!(gap >= MIN_ORDER)) return;
   const rho = Math.max(fundRf(F), r0);
   for (const amt of [gap, gap / 2, gap / 4].map(Math.round)) {
@@ -5360,9 +5392,7 @@ function mmDay(open, fund, essDay) {
     if (!(E > 0)) continue;
     const P = fundPlan(F, fund, r, f => f.sp, fs), bids = [];
     for (const f of fs) {
-      const hd = holdOf(F, f), held = hd ? hd.shares : 0;
-      const rp = fundResPx(F, f, fund, P.k, E, held), bid = Math.max(1, Math.round(rp * (1 - h))), ask = Math.max(bid + 1, Math.round(rp * (1 + h)));
-      const bq = Math.floor((fundWant(F, f, fund, P.k, E, bid) - held * bid) / bid), aq = Math.min(held, held - Math.ceil(fundWant(F, f, fund, P.k, E, ask) / ask));
+      const { bid, ask, bq, aq } = fundQuote(F, f, fund, P.k, E, h);
       if (aq > 0 && !f.ipo) placeOrder(f, "a", { ci: i, k: "fund", lim: ask, qty: aq });
       if (bq > 0) bids.push({ f, bid, bq, er: (divYear(f) + valueOf(m, f, fund) - bid) / bid });
     }

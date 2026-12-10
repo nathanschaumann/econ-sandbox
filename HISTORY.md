@@ -3337,3 +3337,46 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
   any rate) for bids that didn't fill, holding the money in savings meanwhile; loans, prices (CPI) and the stock index
   run higher and real output per person ~20% lower. That borrowing rule (`fundBorrow`: it borrows the gap to its plan
   even while its bids sit unfilled, and to keep its cash buffer) is the next thing to look at.
+
+## 2026-12-10 — Funds borrow only for shares they can actually buy (kept on branch `sav-rate-bugs`, not merged)
+- Why: since funds bank their money, the banks lent it back to them; a fund borrowed the whole gap to its plan even while
+  its bids sat unfilled, and borrowed to keep its cash buffer. Seed 1 (tip): fund loans averaged $4.39M outstanding
+  against $3.10M of fund money, $4.19M of interest a year; 156 loans signed at 300%+.
+- Change (`fundBorrow`, new `fundQuote`, `fundFillable`, `fundUnfilled`): borrowed money waiting in bids nobody fills
+  costs the loan's rate and earns only the savings rate, so a fund borrows only when none of its last bids still wait in
+  the book, at most what its bids (placed as its quotes place them) would need to buy every share others now offer at or
+  below its bid prices beyond its own money, and at most the plan's gap at the loan's rate counting all its money (the
+  cash it keeps is no reason to borrow). It repays its dearest loan, from cash or savings, with money the plan at the
+  loan's rate no longer wants or money that waited in unfilled bids and can't buy anything today. Quotes unchanged.
+- quick.sh seeds 1-4 (5 years), main / tip / fix: real GDP/person $9,968 / $7,714 / $9,626; unemployment 1.62% / 1.93%
+  / 3.16%; CPI 323 / 539 / 559; mortgages 17.7% / 13.3% / 14.0%; bank failures a town 0.8 / 0.8 / 0.5; stock index 33 /
+  294 / 78; fund loans signed $7.5M / $38.8M / $22.1M a town over 5 years, at 47.0% / 82.6% / 54.5% (amount-weighted;
+  by count 33.7% / 56.8% / 46.3%). Seeds 5-8: $10,147 / $7,788 / $10,122; 2.62% / 2.80% / 2.60%; CPI 377 / 578 / 367;
+  mortgages 12.0% / 11.5% / 11.3%; failures 0.8 / 1.0 / 0.8; index 52 / 133 / 60; fund loans $11.0M / $40.2M / $15.3M
+  at 58.5% / 63.8% / 68.2% (by count 36.6% / 50.8% / 50.7%). No collapses; money adds up every day in all. Fix seed 3:
+  168 days over 20% unemployed (GDP $7,487 against the tip's $9,880; its funds' loans averaged $1.44M outstanding vs the
+  tip's $0.57M, though each borrowing decision is now at most the tip's: the towns' paths diverge); seed 7: 107 days.
+- Seed 1, fix vs tip: fund loans outstanding $1.39M vs $4.39M on average, interest $0.55M vs $4.19M a year, loans signed
+  at 300%+ 5 vs 156. Most remaining fund money is the cash each keeps (`fundCashWant`), weighed against the plan's
+  expected return, which runs above the loan rate.
+- Seed 44123, 2,700 days, main / tip / fix: bank failures 2 / 0 / 1 (day 1988, losses); bank-days loan rate under 10%
+  50% / 68% / 56%, savings under 10% 51% / 90% / 70%; highest loan / savings / overnight rate 36/36/65 / 29/22/33 /
+  44/43/81; bank-months savings above loan rate 35/155 / 2/207 / 0/156; savings changing bank a month, median / mean /
+  months over 30%: 8.8% / 30.8% / 27; 7.5% / 24.4% / 26; 6.5% / 14.6% / 12 of 89. Fund loans outstanding (average)
+  tip $751k at 22.9%, fix $860k at 30.9%. Days 300, 900, 1500, 2100, 2700 — stock index: main 68, 19, 16, 21, 15; tip
+  43, 47, 69, 12, 30; fix 59, 110, 82, 148, 33. Shares/deposits share of people's wealth: main 22/63, 2/87, 1/76, 0/66,
+  0/93%; tip 35/44, 4/81, 0/75, 5/65, 3/45%; fix 7/58, 1/84, 4/72, 15/47, 0/78%. Homes/empty/standard-home price: main
+  76/5/$92k, 86/14/$116k, 85/9/$112k, 83/7/$27k, 88/16/$49k; tip 78/8/$122k, 94/22/$222k, 98/23/$148k, 99/25/$101k,
+  102/29/$60k; fix 74/5/$90k, 85/12/$251k, 99/26/$277k, 98/22/$34k, 103/27/$37k. This town had a scarce-money spell in
+  years 4-6 (scarcity surcharge `b.lam` to 38 points, mortgages 41% at day 1500) that the tip didn't; not traced.
+- Banks' side (seeds 1 and 3, fund loans signed by rate band): loans above 100% carry estimated default odds of 0.77-0.94
+  (`fundQ`'s ruin within a year, from the fund's record swings, which tiny trades inflate) with the scarcity surcharge at
+  13-28 points and the base rate 5-6%; the rate is what makes (1 − default odds) × rate cover the cost and the expected
+  loss, so it follows the bank's own sums, not a bug. Funds accept because their managers value shares far above price
+  (`valueOf`; price/value 0.6), so the plan's expected return beats almost any rate (open problem, not changed here).
+- Self-test: the whole `scripts/selftest-node.js` timed out at 15 minutes; sections run alone, tip / fix: `bankRaise` pass /
+  pass; `loanRisk` section fails `shortBankRaisesRates` on both; the money section (`moneyConserved` etc.) fails
+  `valuesValid`, `newLoansPricedPerBorrower`, `sharesConsistent`, `marketWorthGap` / only `newLoansPricedPerBorrower`,
+  `marketWorthGap` (money conserved in both); the banks section fails `saversMoveToBetterRate` on both (plus a Node-only
+  `disUI is not defined` error) and, with the fix only, `bankFounded` (its fixture's richest adult on seed 7, day 60, no
+  longer gets founding terms; not traced).
