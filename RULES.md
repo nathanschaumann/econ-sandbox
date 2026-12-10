@@ -500,7 +500,7 @@ money with a market maker", "market makers can compete for clients by charging l
   price a unit of building, priced like a shop but tested over months; never below its crew cost. The going (lowest)
   quote values business buildings. Construction output per worker was doubled (Nathan, 2026-12-06).
 - **Apartments** (Nathan, 2026-12-03): each is its own home record sharing a lot; building cost × (0.9 + 0.02 × (n − 1));
-  at most 30 per building. One fire, storm or quake fate per building.
+  at most 30 per building. A fire burns the whole building.
 - **Building permits** (setting, default 5 a year): caps buildings put up for sale in any 365 days, a house or a whole
   apartment building each (Nathan: no zoning). Owners rebuild their own destroyed home without one.
 - **Repairs and wear**: condition drops ~12 a year; at 0 the home is torn down (the owner keeps the lot). Owners buy a
@@ -519,9 +519,11 @@ money with a market maker", "market makers can compete for clients by charging l
 ## Research and disasters
 - **Research** (Nathan: "add research spending"): each business sends the share of its workers that maximises its output
   after the gain; breakthroughs multiply tech 1.05-1.15; rivals close 10% of the gap a year.
-- **Disasters** (Nathan: "random (unlikely) events that destroy capital"): Off / Rare / Normal / Frequent. Fire ~0.3% of
-  buildings a year, a storm about every 20 years, a quake about every 100. No insurance: a destroyed home's mortgage
-  becomes the owner's debt; owners rebuild (on credit if it pays) or sell the lot to a builder.
+- **Disasters** (Nathan: "random (unlikely) events that destroy capital"): Off / Rare / Normal / Frequent. Fires only
+  (Nathan, 2026-12-10: "take out earthquakes and floods"): each building, a home, an apartment building or a business
+  building, burns down with chance ~0.3% a year. No insurance: a destroyed home's mortgage becomes the owner's debt;
+  owners rebuild (on credit if it pays) or sell the lot to a builder. A business whose building burns loses its stock and
+  closes 14 days; a tenant looks for new space.
 
 ## Measures and charts
 - **CPI**: fixed basket from days 0-60, then frozen. **GDP**: expenditure side (household purchases, rent and imputed

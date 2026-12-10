@@ -167,8 +167,8 @@ const PARAM_DEFS = [
   { id: "sick",       label: "Sickness",                tip: "How often people fall sick enough to need a doctor, by age, as a multiple of US rates. At 1×: about 1 sick visit a year at 5-14, 1.1 at 15-24, 1.4 at 25-44, 3.1 at 45-64, 5.7 at 65-74, 6 at 75-84 and 8.3 at 85+, plus about 1 checkup a year (CDC/NCHS National Ambulatory Medical Care Survey 2019, visits not for preventive care; 85+ split from 75+ by HCUP 2008 hospital stays). Off = checkups only.", stops: [0,0.5,1,2,5], def: 1, badge: v => v ? `${v}× US rates` : "off", tick: v => v ? `${v}` : "off" },
   { id: "retireWorth", label: "Retired year is worth", tip: "How much people value a year of free time, as a share of a year of their full pay (what they earned before age began to slow them, from 50 on: 1.5% less output, and pay, a year). Each working adult plans to retire at the first age where a year of free time beats that year's pay plus the pension it adds, and saves toward that date; at that age they retire if their savings and pension cover their essentials and housing for their expected remaining life (from the town's death rates), and otherwise put it off a year. 80%: about 63 without a pension, later with one.", stops: [40,60,80,100,150], def: 80, badge: v => `${v}% of pay`, tick: v => `${v}%` },
   { id: "birthRate",  label: "Birth rate",              tip: "Children per woman in a real country with two-parent families (2.1 keeps the population steady). Here every adult is a single parent, so each adult aged 20-40 with a home of their own has this ÷ 2.1 children over those years: at 2.5, about 1.2 each, and the town grows ~0.5%/yr.", stops: [1.5,2.1,2.5,3,4], def: 2.5, badge: v => `${v} per woman`, tick: v => `${v}` },
-  { id: "disasters",  label: "Disasters",               tip: "Random events that destroy homes and hurt businesses, with no insurance. Normal: a house fire hits about 0.3% of homes a year, a storm or flood wrecks a neighborhood about every 20 years, and an earthquake damages the whole town about once a century. Destroyed homes are torn down (their mortgages stay owed), but the land is still the owner's: they rebuild or sell the lot; damaged ones need repairs; hit businesses lose their stock and close for days or weeks. Rare is a third as often, Frequent three times.", stops: [0,0.3,1,3], def: 1, badge: v => ({ 0: "Off", 0.3: "Rare", 1: "Normal", 3: "Frequent" })[v], tick: v => ({ 0: "Off", 0.3: "Rare", 1: "Norm", 3: "Often" })[v] },
-  { id: "permits",    label: "Building permits",        tip: "How many new homes builders may put up for sale each year. Land is limited and the best spots go first, so strict rules mean fewer homes for a growing town and higher prices and rents; loose rules mean more building and cheaper homes. An owner rebuilding their own home after a fire or storm doesn't need one.", stops: [1,2,3,5,8,12,0], def: 5, badge: v => v ? `${v} homes/yr` : "No limit", tick: v => v ? `${v}` : "∞" },
+  { id: "disasters",  label: "Disasters",               tip: "Fires, with no insurance. Normal: each building, a home or a business building, has about a 0.3% chance of burning down each year. A burned home is torn down (its mortgage stays owed), but the land is still the owner's: they rebuild or sell the lot. A business whose building burns loses its stock and closes for at least two weeks; a tenant looks for new space. Rare is a third as often, Frequent three times.", stops: [0,0.3,1,3], def: 1, badge: v => ({ 0: "Off", 0.3: "Rare", 1: "Normal", 3: "Frequent" })[v], tick: v => ({ 0: "Off", 0.3: "Rare", 1: "Norm", 3: "Often" })[v] },
+  { id: "permits",    label: "Building permits",        tip: "How many new homes builders may put up for sale each year. Land is limited and the best spots go first, so strict rules mean fewer homes for a growing town and higher prices and rents; loose rules mean more building and cheaper homes. An owner rebuilding their own home after a fire doesn't need one.", stops: [1,2,3,5,8,12,0], def: 5, badge: v => v ? `${v} homes/yr` : "No limit", tick: v => v ? `${v}` : "∞" },
   { id: "mortRate",   label: "Starting mortgage rate",  tip: "Both day-0 banks' rate on new 30-year home loans. After that each bank sets its own rate, for the most profit. Takes effect when you press Reset.", stops: [3,4,5,6.5,8,10], def: 5, badge: v => `${v}%/yr on reset`, tick: v => `${v}` },
   { id: "saveRate",   label: "Starting savings rate",   tip: "Yearly interest both day-0 banks pay on savings at first. After that each bank sets its own: more when it is short of money to lend, less when it has more than it can lend. Takes effect when you press Reset.", stops: [0,0.5,2,4], def: 2, badge: v => `${v}%/yr on reset`, tick: v => `${v}` },
   { id: "downPct",    label: "Down payment",            tip: "Share of a home's price a buyer must pay up front; a bank lends the rest. Buyers also need monthly payments under 35% of their income.", stops: [3.5,5,10,20], def: 10, badge: v => `${v}%`, tick: v => `${v}` },
@@ -1680,7 +1680,7 @@ function freeLot(u, cu = S.bcu, K = buildK(), skip = null) {
   S.lots.forEach((L, i) => { if (used.has(i) || L.biz || L.own >= 0 || L.ord || L.held || (skip && skip.has(i))) return; const mg = buildMargin(i, u, L.paid, cu, K); if (mg < 0) return; const k = (L.paid > 0 ? 1e15 : 0) + mg; if (k > bk) { bk = k; best = i; } });
   return best;
 }
-// A home is gone (worn out, fire, storm, quake): the lot stays with its owner. A citizen owner gets to decide (lotDecide);
+// A home is gone (worn out or burned): the lot stays with its owner. A citizen owner gets to decide (lotDecide);
 // a builder's unsold home leaves the lot as builders' land.
 function lotHandover(h) {
   const L = S.lots[h.lot]; L.ord = false;
@@ -3463,7 +3463,7 @@ function closeProps(f, heir) {
   }
   f.kb = 0; f.bLot = null;
 }
-// A business building is gone (fire or storm): the land stays its owner's. A leased one: the lease ends and the tenant looks
+// A business building is gone (burned): the land stays its owner's. A leased one: the lease ends and the tenant looks
 // for space elsewhere; the owner sells the bare lot (see bizPropDay). Its occupant loses the machines inside too.
 function bizRaze(i) {
   const P = S.lots[i].biz, f = P.occ >= 0 ? S.firms[P.occ] : null, D = disState();
@@ -6176,21 +6176,18 @@ function makeTrust() {
   Object.assign(S, { ru: 0, penOutM: 0, penDay: 0, raDay: 0, penStarts: 0, penStops: 0, raIn: 0 });
   for (const f of S.firms) penDecide(f);
 }
-/* ---- Natural disasters: random, unlikely events that destroy capital (see DECISIONS, "Natural disasters") ----
-   Three kinds, each rate scaled by the "Disasters" setting (params.disasters: 0 off, 0.3 rare, 1 normal, 3 frequent):
-   - Fire: one random building (a home or a business building) burns down; about DIS_FIRE of buildings a year.
-   - Storm/flood: about every DIS_STORM_YRS years; a cluster of neighboring lots on the map (radius DIS_R_LO-DIS_R_HI lots):
-     each home in it is destroyed (10-30% of the cluster, drawn per storm) or loses 25-60% of its condition; the
-     businesses with buildings in it lose capital (buildings destroyed or 10-30% lost, machines too) and close for 7-30 days.
-   - Earthquake: about every DIS_QUAKE_YRS years; every home loses 8-25% of its condition and DIS_QUAKE_RAZE of them are destroyed;
-     every business loses its stock, closes for 14-60 days and may lose up to 5% of its technology.
-   A destroyed home goes through the same teardown as one that decayed to 0 (the occupant moves out, the mortgage closes
-   and its balance becomes the borrower's debt: no insurance). Its lot is free for the builders. Damaged homes' owners
-   keep wanting repairs until the home is back to its old condition. Nothing here creates or destroys money: homes,
-   stock, machines and technology are what is lost. Its own random stream (S.dis.rng), so Off is exactly the same run as before. */
-const DIS_FIRE = 0.003, DIS_STORM_YRS = 20, DIS_QUAKE_YRS = 100, DIS_R_LO = 3, DIS_R_HI = 5, DIS_QUAKE_RAZE = 0.03, DIS_STORM_BIZ = 0.25;
+/* ---- Disasters: fires, random and unlikely, destroying capital (see RULES.md, "Disasters") ----
+   Each day, with chance (buildings × DIS_FIRE ÷ 365 × params.disasters; 0 off, 0.3 rare, 1 normal, 3 frequent), one
+   random building burns down: a house, a whole apartment building, or a business building. (Storms, floods and
+   earthquakes were taken out, Nathan, 2026-12-10.)
+   A burned home goes through the same teardown as one that decayed to 0 (the occupant moves out, the mortgage closes
+   and its balance becomes the borrower's debt: no insurance). Its lot stays its owner's. A burned business building:
+   its business loses its stock and closes for 14 days; a tenant looks for new space. Nothing here creates or destroys
+   money: buildings, stock and machines are what is lost. Its own random stream (S.dis.rng), so Off is exactly the same
+   run as before. */
+const DIS_FIRE = 0.003;
 function disState() {
-  return S.dis || (S.dis = { rng: mulberry32((S.seed * 40503) ^ 0xd15a57e2), log: [], rubble: {}, fires: 0, storms: 0, quakes: 0, razed: 0, hurt: 0 });
+  return S.dis || (S.dis = { rng: mulberry32((S.seed * 40503) ^ 0xd15a57e2), log: [], rubble: {}, fires: 0, razed: 0, hurt: 0 });
 }
 function clearHouse(h) {                                               // the building is gone (worn out or destroyed); the lot stays its owner's
   if (h.conL != null) { const l = S.cl[h.conL]; h.conL = null; conSold(l, 0); h.ownerF = -1; }   // a home a bank took: its loan is lost (the lot goes back to the builders' land)
@@ -6210,12 +6207,7 @@ function hurtHouse(h, share) {                                         // lose a
   if (h.dmgTo == null) h.dmgTo = h.cond;
   h.cond = Math.max(1, h.cond * (1 - share)); disState().hurt++;
 }
-function hurtFirm(f, days, techLoss, capLoss = 0) {         // capLoss: share of its buildings and machines destroyed (no insurance)
-  if (capLoss > 0) { const v = (f.kb * kPrices().b + capValM(f)) * capLoss; for (const L of S.lots) if (L.biz && L.biz.occ === f.id) L.biz.u *= 1 - capLoss; f.km *= 1 - capLoss; syncKb(f); S.kLostDis += v; disState().capLost = (disState().capLost || 0) + v; }   // buildings it uses (a leased one is its landlord's loss)
-  f.stock = 0; f.darkUntil = Math.max(f.darkUntil || 0, S.day + days);
-  if (techLoss > 0) f.tech = Math.max(1, f.tech * (1 - techLoss));
-}
-// The three events. Each returns its log entry { day, kind, x, y, destroyed, damaged, firms, loss } (loss: home value lost, cents).
+// The event. It returns its log entry { day, kind, x, y, destroyed, damaged, firms, loss } (loss: home value lost, cents).
 function disasterHit(kind, homes, x, y, fate) {   // fate(h) -> share of its condition to lose, or -1 to destroy
   const D = disState(), val = () => liveHouses().reduce((a, h) => a + houseValue(h), 0), v0 = val();
   let destroyed = 0, damaged = 0;
@@ -6239,28 +6231,6 @@ function bizFire(i) {
   const e = { day: S.day, kind: "fire", x: i % MAP_W, y: Math.floor(i / MAP_W), destroyed: 0, damaged: 0, firms: f ? 1 : 0, loss: v - propVal(i), biz: f ? f.name : "empty business building" };
   D.log.push(e); D.fires++; return e;
 }
-function disStorm(cx, cy, R, q) {
-  const D = disState(), r = D.rng, homes = liveHouses().filter(h => (h.x - cx) ** 2 + (1.5 * (h.y - cy)) ** 2 <= R * R);
-  const e = disasterHit("storm", homes, Math.round(cx), Math.round(cy), () => r() < q ? -1 : 0.25 + 0.35 * r());
-  // Business buildings in the cluster: q of them destroyed (as homes), the rest lose 10-30% (worse with longer closures),
-  // their business's machines too; each business hit closes for 7-30 days.
-  const hit = new Map();
-  for (const i of bizLotIdx()) {
-    const P = S.lots[i].biz; if ((i % MAP_W - cx) ** 2 + (1.5 * (Math.floor(i / MAP_W) - cy)) ** 2 > R * R) continue;
-    const d = 7 + Math.floor(r() * 24), s = 0.1 + 0.2 * (d - 7) / 23;
-    if (P.u > 0 && r() < q) { const f = P.occ >= 0 ? S.firms[P.occ] : null; bizRaze(i); if (f && !hit.has(f.id)) { hit.set(f.id, 0); e.firms++; } continue; }
-    if (P.occ < 0) { S.kLostDis += P.u * S.mkt.bld * s; P.u *= 1 - s; continue; }
-    if (!hit.has(P.occ)) { hit.set(P.occ, 1); hurtFirm(S.firms[P.occ], d, 0, s); e.firms++; }
-  }
-  D.storms++; return e;
-}
-function disQuake() {
-  const D = disState(), r = D.rng;
-  const e = disasterHit("quake", liveHouses(), null, null, () => r() < DIS_QUAKE_RAZE ? -1 : 0.08 + 0.17 * r());
-  for (const f of S.firms) if (!f.closed && f.g !== BANK) { const d = 14 + Math.floor(r() * 47), t = 0.05 * r(); hurtFirm(f, d, t, 0.05 + 3 * t); e.firms++; }   // 5-20% of its capital
-  for (const i of bizLotIdx()) { const P = S.lots[i].biz; if (P.occ < 0) { const s = 0.05 + 0.15 * r(); S.kLostDis += P.u * S.mkt.bld * s; P.u *= 1 - s; } }   // empty business buildings too
-  D.quakes++; return e;
-}
 function disasterDay() {
   const m = params.disasters;
   for (const h of S.dis ? S.houses : []) {                              // repair rush: owners keep buying repairs until the home is back where it was
@@ -6270,11 +6240,9 @@ function disasterDay() {
   }
   if (!(m > 0)) return;
   const D = disState(), r = D.rng, seen = new Set(), live = liveHouses().filter(h => !h.apt || (!seen.has(h.bldg) && seen.add(h.bldg)));   // buildings: a house, or one apartment building
-  const a = r(), b = r(), c = r(), p = r(), q = r(), u = r(), w = r();          // the same draws every day, used or not
+  const a = r(), p = r(); for (let k = 0; k < 5; k++) r();               // the same seven draws every day as when storms and quakes used five of them, so fires fall on the same days
   const bl = bizLotIdx().filter(i => S.lots[i].biz.u >= BIZ_EMPTY_U), nb = live.length + bl.length;   // any building can burn: homes and business buildings
   if (nb && a < nb * DIS_FIRE / 365 * m) { const k = Math.floor(p * nb); if (k < live.length) disFire(live[k]); else bizFire(bl[k - live.length]); }
-  if (b < m / (DIS_STORM_YRS * 365)) disStorm(p * MAP_W, q * MAP_H, DIS_R_LO + (DIS_R_HI - DIS_R_LO) * u, 0.1 + 0.2 * w);
-  if (c < m / (DIS_QUAKE_YRS * 365)) disQuake();
 }
 // 7. Startups, for the day (see tick): the industry that draws a newcomer and the first would-be founder who can pay.
 // Founders refused a loan, counted once per person a year (S.blRejected counts every day's repeat ask).
@@ -7105,7 +7073,12 @@ function recordHistory() {
   // Money in market makers' funds (dollars, unit holders' money at market prices) and what the funds owe banks.
   { let a = 0, l = 0; for (const F of fundRows()) { a += fundAssets(F); l += bizLoanOf(F); }
     for (const k of ["mmFund", "mmBor"]) if (!h[k]) h[k] = Array(h.rsAvg.length).fill(null);
-    h.mmFund.push(a / 100); h.mmBor.push(l / 100); }
+    h.mmFund.push(a / 100); h.mmBor.push(l / 100);
+    // The funds' balance sheet, all funds together (dollars): money on hand not yet banked, savings at their banks,
+    // shares at today's prices; and what they owe banks.
+    let fc = 0, fd = 0, fs = 0; for (const F of fundRows()) { fc += F.cash; fd += F.dep || 0; fs += stocksOf(F); }
+    for (const k of ["fbCash", "fbDep", "fbStk"]) if (!h[k]) h[k] = Array(h.mmFund.length - 1).fill(null);
+    h.fbCash.push(fc / 100); h.fbDep.push(fd / 100); h.fbStk.push(fs / 100); }
   if (!h.homesN) h.homesN = Array(h.rsAvg.length).fill(null);
   h.homesN.push(liveHouses().length);   // homes standing (each apartment counts as one)
   h.btCum.push(S.breakthroughs); h.rsAvg.push(rsAvg());

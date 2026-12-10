@@ -453,19 +453,9 @@ function drawBizTr() { bizChart(cvBizTr, "tr", "bizTrGeom", "hoverBizTr", { x0: 
 bizHover(cvBizMv, "mv", "bizMvGeom", "hoverBizMv", drawBizMv, v => fmtUSD(v), "market value (share price × shares)");
 bizHover(cvBizTr, "tr", "bizTrGeom", "hoverBizTr", drawBizTr, v => v.toFixed(1), "total return, 100 on its first trading day");
 
-// Natural disasters (storms and earthquakes) as dotted vertical lines on a time chart (fires are too small to mark; see the Map tab's log).
-function disMarks(ctx, area, px, i0, i1) {
-  ctx.save(); ctx.strokeStyle = "#c2410c"; ctx.globalAlpha = 0.6; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
-  for (const e of S.dis ? S.dis.log : []) if (e.kind !== "fire" && e.day >= i0 && e.day <= i1) { const x = Math.round(px(e.day)) + .5; ctx.beginPath(); ctx.moveTo(x, area.y0); ctx.lineTo(x, area.y1); ctx.stroke(); }
-  ctx.restore();
-}
-const disN = (n, w) => `${n} ${n === 1 ? w : w === "business" ? "businesses" : w + "s"}`;
-function disText(e) {
+function disText(e) {                                                  // a fire's line in the Map tab's log
   const st = e.y == null ? "" : STREETS[e.y % STREETS.length] + " St";
-  const homes = `${disN(e.destroyed, "home")} destroyed${e.damaged ? `, ${e.damaged} damaged` : ""}`;
-  if (e.kind === "fire") return e.biz ? `fire at ${(e.x + 1) * 10 + 100} ${st}: ${e.biz}'s building destroyed` : `house fire at ${(e.x + 1) * 10 + 100} ${st}, home destroyed`;
-  if (e.kind === "storm") return `storm hit ${st}: ${homes}${e.firms ? `, ${disN(e.firms, "business")} closed for repairs` : ""}`;
-  return `earthquake: ${homes}, ${disN(e.firms, "business")} closed for repairs`;
+  return e.biz ? `fire at ${(e.x + 1) * 10 + 100} ${st}: ${e.biz}'s building destroyed` : `house fire at ${(e.x + 1) * 10 + 100} ${st}, home destroyed`;
 }
 const bankText = e => `${e.name} failed (${e.why === "cash" ? "it ran out of cash to pay savers" : e.why === "losses" ? "loan losses wiped out its owners' money" : e.why}); ${e.to} took over its savers and loans`
   + (e.lost > 0 ? `; its savers lost ${fmtUSD(e.lost / 100, 0)} (${Math.max(1, Math.round(e.lost / Math.max(1, e.D) * 100))}% of their savings)` : ", no saver lost money")
@@ -506,7 +496,6 @@ function drawWorth() {
   for (let k = 0; k < 5; k++) { const lo = below, hi = i => lo(i) + P[k][i]; band(lo, hi, WORTH_PARTS[k][1]); below = hi; }
   band(i => P[5][i], () => 0, WORTH_PARTS[5][1]);
   { const y = Math.round(py(0)) + .5; ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); }
-  disMarks(ctx, area, px, i0, i1);
   line(ctx, nv, i0, i1, px, py, COL.text, 2);
   ctx.textAlign = "left";
   items.forEach(([n, c], k) => { const [x, y] = place[k]; ctx.fillStyle = c; ctx.fillRect(x, y - 3, sw, k === items.length - 1 ? 2 : 8); ctx.fillStyle = COL.muted; ctx.fillText(n, x + sw + 4, y + 1); });
@@ -618,7 +607,6 @@ function drawGdpChart(cv, key) {
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  disMarks(ctx, area, px, i0, i1);
   line(ctx, real, i0, i1, px, py, COL.s1);
   gdpGeom[key] = { legendEnd: area.x0 };   // one line (real), so no legend; nominal is in the tooltip
   const labs = [[real[i1], real[i1] == null ? 0 : py(real[i1])]].filter(l => l[0] != null).sort((a, b) => a[1] - b[1]);
@@ -801,6 +789,8 @@ const MINIS = [
     series: [{ d: () => S.hist.m1 || [], name: "M1" }, { d: () => S.hist.m2 || [], name: "M2" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true },
   { id: "mm", title: "Market makers", tip: "How many townspeople work as market makers each day. A market maker runs a fund for a living. Townspeople invest in shares only through a fund; each market maker decides what its fund holds, offers to buy shares a little under what it thinks they're worth to it and sell a little over, and charges its clients a yearly fee. People join when they expect the fees and their trading to pay more than their job, and quit when they don't.",
     series: [{ d: () => S.hist.mmN || [] }], fmt: v => fmtNum(v), int: true, lo: 0 },
+  { id: "fundBS", title: "Funds' balance sheet", tip: "What all the market makers' funds hold together: money on hand (what came in today and isn't banked yet; banked each evening, so usually near zero), savings at their banks, and shares at today's share prices. Borrowed: what they owe banks, on the other side of the books. What the funds are worth to their clients is the first three less what they owe.",
+    series: [{ d: () => S.hist.fbStk || [], name: "In shares" }, { d: () => S.hist.fbDep || [], name: "In the bank" }, { d: () => S.hist.fbCash || [], name: "On hand" }, { d: () => S.hist.mmBor || [], name: "Borrowed" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true },
   { id: "mmFund", title: "Money in market maker funds", tip: "What the funds are worth to the people in them (their money, kept in bank savings, and shares at today's share prices, less what they owe), and what the funds have borrowed from banks to buy more shares.",
     series: [{ d: () => S.hist.mmFund || [], name: "In funds" }, { d: () => S.hist.mmBor || [], name: "Borrowed" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true },
   { id: "firms", title: "Businesses", tip: "Open businesses today. Each industry starts with one; low earners open competitors, and empty ones close.",
@@ -882,7 +872,6 @@ function drawMini(m) {
   if (m.ref != null) { const y = Math.round(py(m.logPct ? lp(m.ref) : m.ref)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  if (m.id === "own" || m.id === "homeless") disMarks(ctx, area, px, i0, i1);
   for (let k = ds.length - 1; k >= 0; k--) line(ctx, ds[k], i0, i1, px, py, MINI_COLS[k]);
   const raw = m.series.map(x => x.d());
   const labs = ds.map((dd, k) => dd[i1] == null ? null : [m.fmt(raw[k][i1]), py(dd[i1])]).filter(Boolean).sort((a, b) => a[1] - b[1]);
@@ -1743,7 +1732,7 @@ const GRAPH_SECTIONS = [
   ["Housing", ["homePrice", "bldPrice", "rent", "ratio", "m_homes", "m_own", "m_homeless"]],
   ["Cost of living", ["cpi", "m_infl", "bigMac"]],
   ["Money & banking", ["money", "save", "vel", "rate", "m_msupply"]],
-  ["Stock market", ["index", "bizMv", "bizTr", "m_mm", "m_mmFund"]],
+  ["Stock market", ["index", "bizMv", "bizTr", "m_mm", "m_mmFund", "m_fundBS"]],
   ["Output & growth", ["gdp", "gdpPc", "m_techAll", "tech", "m_capital"]],
   ["Businesses & jobs", ["m_firms", "m_unemp", "m_tenure", "workers", "wages", "m_bk"]],
   ["Wealth & inequality", ["rich", "worth", "m_top10", "m_gini"]],

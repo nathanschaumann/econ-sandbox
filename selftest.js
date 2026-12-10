@@ -483,8 +483,8 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.startupAtAvgTech = Math.abs(techStart(g).tech - openFirms(g).reduce((t, x) => t + x.tech, 0) / openFirms(g).length) < 1e-12; }
     S.rrng = rr; params.research = X0; });
   // Disasters. Off: none ever. A fire destroys exactly one home, its occupant moves out and the owner still owes the mortgage
-  // (as debt); a storm hurts only homes inside its cluster; an earthquake hits every home and business; money is conserved through each.
-  sec(["disastersOffIsOff","fireDestroysOne","fireOccupantMoves","fireMortgageStillOwed","fireMoneyConserved","fireDebtPersists","stormOnlyInCluster","stormHitsBusinesses","closedBusinessMakesNothing","damagedHomesWantRepairs","stormMoneyConserved","townRebuilds","townRebuildsCounts","quakeHitsEverything","quakeMoneyConserved","disastersHappen"], () => { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
+  // (as debt); a business whose building burns makes nothing while closed; owners rebuild; money is conserved throughout.
+  sec(["disastersOffIsOff","fireDestroysOne","fireOccupantMoves","fireMortgageStillOwed","fireMoneyConserved","fireDebtPersists","closedBusinessMakesNothing","rebuildMoneyConserved","townRebuilds","townRebuildsCounts","disastersHappen"], () => { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total && depositsBacked();
     params.disasters = 0; reset(7); for (let d = 0; d < 3000; d++) tick();
     out.disastersOffIsOff = !S.dis && S.demolished >= 0;
     reset(7); for (let d = 0; d < WARM; d++) tick(); params.disasters = 1;
@@ -504,15 +504,11 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     let ok = true; for (let d = 0; d < 90; d++) { tick(); if (!money()) ok = false; }
     out.fireMoneyConserved = ok;
     out.fireDebtPersists = c.debt > 0 || c.bks > 0 || (c.debtPaid || 0) - paid0 >= bal;   // still owed, wiped in bankruptcy, or paid off: never forgiven
-    // Storm: only homes inside the cluster change; some destroyed, some damaged.
+    // Several fires: four homes and one business building burn down.
     reset(7); for (let d = 0; d < WARM; d++) tick(); params.disasters = 1;
-    const pre = new Map(S.houses.map(x => [x.id, x.cond])), n0 = liveHouses().length, built0 = S.built, reb0 = S.rebuilds, cx = 8, cy = 5, R = 4;
-    const st = disStorm(cx, cy, R, 0.4);
-    const inside = x => (x.x - cx) ** 2 + (1.5 * (x.y - cy)) ** 2 <= R * R;
-    out.stormOnlyInCluster = S.houses.every(x => inside(x) || (x.gone === false && x.cond === pre.get(x.id)))
-      && st.destroyed >= 1 && st.damaged >= 1 && n0 - liveHouses().length === st.destroyed && S.houses.filter(x => x.gone && !pre.has(x.id)).length === 0
-      && S.houses.filter(x => !x.gone && x.cond < pre.get(x.id)).length === st.damaged && st.loss > 0;
-    out.stormHitsBusinesses = st.firms > 0 && S.firms.some(f => f.darkUntil > S.day && f.stock === 0);
+    const built0 = S.built, reb0 = S.rebuilds;
+    for (const x of liveHouses().filter(x => !x.apt && x.ownerC >= 0).slice(0, 4)) disFire(x);
+    bizFire(bizLotIdx().find(i => S.lots[i].biz.occ >= 0 && S.lots[i].biz.u > 0.1));
     // (Fixture: rebuilding pays for the owners of the destroyed homes. Each living adult owner is given, from the richest
     // others (money only moves), what clears their debts (a destroyed home's mortgage becomes debt) plus 1.5 times the
     // cheapest builder's quote for the same home plus two months of essentials, so the case doesn't hang on whether the
@@ -525,22 +521,13 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
     const owners = S.lots.filter(L => L.own >= 0 && !L.ord).length;
     const bDel0 = S.bDel, dark = S.firms.find(f => f.darkUntil > S.day); tick(); let crewMax = Math.max(0, ...S.firms.filter(f => f.g === B).map(f => f.crew || 0));
     out.closedBusinessMakesNothing = !!dark && dark.made === 0 && dark.stock === 0;
-    const hurt = S.houses.find(x => !x.gone && x.dmgTo != null && x.ownerC >= 0);
-    out.damagedHomesWantRepairs = !!hurt && S.cit[hurt.ownerC].want[REP] >= 60;
     ok = true; for (let d = 0; d < 1000; d++) { tick(); if (!money()) ok = false; }
-    out.stormMoneyConserved = ok;
+    out.rebuildMoneyConserved = ok;
     // Builders now also build for businesses (their capital was hit too), so count both, in homes' worth of work.
     // At least 2 homes' worth of building in 1000 days, at least one of them a home (was 3 homes before capital: see DECISIONS).
     out.townRebuildsCounts = { owners, built: S.built - built0, rebuilds: S.rebuilds - reb0, bizUnits: +(S.bDel - bDel0).toFixed(2), crewMax };
     out.townRebuilds = S.built >= built0 + 1 && S.built - built0 + S.bDel - bDel0 >= 2 && crewMax > 0;
-    // Earthquake: every home loses condition (or is destroyed) and every business closes.
-    reset(7); for (let d = 0; d < WARM; d++) tick(); params.disasters = 1;
-    const pre2 = new Map(S.houses.map(x => [x.id, x.cond])), nq = liveHouses().length, qe = disQuake();
-    out.quakeHitsEverything = qe.destroyed + qe.damaged === nq && qe.destroyed >= 1 && S.houses.every(x => x.gone || x.cond < pre2.get(x.id))
-      && S.firms.filter(f => !f.closed && f.g !== BANK).every(f => f.darkUntil > S.day) && money();
-    ok = true; for (let d = 0; d < 400; d++) { tick(); if (!money()) ok = false; }
-    out.quakeMoneyConserved = ok;
-    // At Normal the three kinds do happen over a long run.
+    // At Frequent, fires do happen over a long run.
     params.disasters = 3; reset(5); for (let d = 0; d < 365 * 30; d++) tick();
     out.disastersHappen = S.dis.fires > 0 && S.dis.log.length >= 3 && S.dis.razed + (S.dis.bizRazed || 0) >= S.dis.fires && money();
     params.disasters = 0; });
@@ -1374,20 +1361,12 @@ if (location.hash.includes("selftest")) setTimeout(() => { try {
       out.capitalLongRun = bad === 0 && H.capB.every(Number.isFinite) && H.capM.every(Number.isFinite) && H.capB.at(-1) > 0 && H.capM.at(-1) > 0 && inv / sp > 0.02 && inv / sp < 0.4;
       out.capitalLongRunInvPct = +(inv / sp * 100).toFixed(1); }
     params.disasters = 0; });
-  // Disasters destroy capital: a storm takes 10-30% of a hit business's buildings and machines, an earthquake 5-20% of everyone's.
-  sec(["stormDestroysCapital","quakeDestroysCapital","stormRazesBizBuilding"], () => { params.disasters = 1; reset(7); for (let d = 0; d < WARM; d++) tick();
-    const k0 = new Map(S.firms.map(f => [f.id, [f.kb, f.km]])), lost0 = S.kLostDis;
-    disStorm(8, 5, 4, 0);                                              // (none destroyed outright: see stormRazesBizBuilding)
-    const hit = S.firms.filter(f => !f.closed && f.darkUntil > S.day);
-    out.stormDestroysCapital = hit.length > 0 && hit.every(f => { const [b, m] = k0.get(f.id), s = 1 - f.kb / b; return !(b > 0) || s >= 0.1 - 1e-9 && s <= 0.3 + 1e-9 && (!(m > 0) || Math.abs(1 - f.km / m - s) < 1e-9); })   // (a new business may have no machines yet)
-      && S.firms.filter(f => !f.closed && !(f.darkUntil > S.day)).every(f => f.kb === k0.get(f.id)[0]) && S.kLostDis > lost0;
-    const k1 = new Map(S.firms.map(f => [f.id, f.kb])); disQuake();
-    out.quakeDestroysCapital = S.firms.filter(f => !f.closed && f.g !== BANK).every(f => { if (!(k1.get(f.id) > 0)) return true; const s = 1 - f.kb / k1.get(f.id); return s >= 0.05 - 1e-9 && s <= 0.2 + 1e-9; });
-    // A storm can destroy a business building outright: the land stays its owner's; a tenant loses its lease and looks elsewhere.
-    { const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total;
-      const i = bizLotIdx().find(i => S.lots[i].biz.occ >= 0 && S.lots[i].biz.u > 0.1), P = S.lots[i].biz, f = S.firms[P.occ], own0 = P.of, oc0 = P.oc, leased0 = P.of !== P.occ, lost0 = S.kLostDis;
-      disStorm(i % MAP_W, Math.floor(i / MAP_W), 0.5, 1);
-      out.stormRazesBizBuilding = !!P && P.u === 0 && P.of === own0 && P.oc === oc0 && S.kLostDis > lost0 && f.darkUntil > S.day && (leased0 ? P.occ === -1 : P.occ === f.id) && money(); }
+  // A fire can burn a business building down: the land stays its owner's; a tenant loses its lease and looks elsewhere.
+  sec(["fireRazesBizBuilding"], () => { params.disasters = 1; reset(7); for (let d = 0; d < WARM; d++) tick();
+    const money = () => S.cit.reduce((a, c) => a + c.cash, 0) + S.firms.reduce((a, f) => a + f.cash, 0) + vaultTotal() === S.total;
+    const i = bizLotIdx().find(i => S.lots[i].biz.occ >= 0 && S.lots[i].biz.u > 0.1), P = S.lots[i].biz, f = S.firms[P.occ], own0 = P.of, oc0 = P.oc, leased0 = P.of !== P.occ, lost0 = S.kLostDis;
+    bizFire(i);
+    out.fireRazesBizBuilding = !!P && P.u === 0 && P.of === own0 && P.oc === oc0 && S.kLostDis > lost0 && f.darkUntil > S.day && f.stock === 0 && (leased0 ? P.occ === -1 : P.occ === f.id) && money();
     params.disasters = 0; });
   // Land and location.
   sec(["noLandEstimate","homeValueFromComps","centralHomesWorthMore","homeCentreVsEdge","saleMovesValues","distressedSaleIgnored","repairAddsCompGap","builderBuildsWhenItPays","lotBidBreaksEven","lotValueFromSalesAndBids","bizPropertyFromComps","lotSurvivesFire","poorOwnerSellsLot","richOwnerRebuilds","rebuildDays","kidsGetBedrooms","permitsCapRespected","permitsStrictBuilt","valuesLongRun","homeColumns","bizPropColumns","mapNoLandView","permitSetting"], () => { params.disasters = 0; const perm0 = params.permits, essOf = () => cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
