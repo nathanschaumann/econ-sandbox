@@ -276,11 +276,11 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   whenever a rival was short, so savings paid more than loans). A bank whose vault turns savers away raises it the same
   day to what brings in enough (`bankRescueSav`); if its lending rate then falls below that, it reviews the rate the
   first day its vault pays savers again.
-- **Moving banks** (savers and businesses, monthly when interest is paid): to the best-paying bank when a year's extra
+- **Moving banks** (savers, the market makers' funds and businesses, monthly when interest is paid): to the best-paying bank when a year's extra
   interest on their balance beats their own cost of switching (`saverCost`: hours of their own time at what an hour of
   it earns them, from 2 hours for the least loyal, who chase the best rate, to 200 for the most loyal, spread
   geometrically by their own base loyalty: 2 × 100^(loyalty ÷ 10%), `SAVER_HOURS_LO`/`_HI`; not the years in their
-  job, which bind them only to their employer. Nathan, 2026-12-10. A business: `firmSwitchCost`, two hours at its
+  job, which bind them only to their employer. Nathan, 2026-12-10. A fund: its market maker's cost. A business: `firmSwitchCost`, two hours at its
   hourly rate). Banks judge who'd move with the same costs.
 - **Scarcity price** (`b.lam`): +0.25 points on a day it turns away a borrower who'd have taken the offer and whom its
   equity allowed; −0.1 on a day it turns nobody away; no ceiling. The quarterly base-rate test moves the base rate.
@@ -353,15 +353,25 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 money with a market maker", "market makers can compete for clients by charging lower fees or posting larger returns",
 "market makers shouldn't divide their money evenly across all businesses, they should be profit seeking".)
 - **A fund** per market maker (`makeFund`): a non-person record in `S.cit` (`F.fund`, like the retirement pool) holding
-  cash (clients' money, counted with pocket cash in the money check), shares, and loans in its own name (and savings only
-  when a business it owns closes with savings its bank can't pay out, `closeDeposits`; these count in its unit value and
-  pass on with its cash when it closes). Clients own units
-  (`p.fu`); a unit is worth (cash + savings + shares at their last price − loans) ÷ units (`navOf`), so gains and losses are
-  shared pro rata. Money in buys units at that value; money asked back is paid from the fund's cash, the fund selling
+  money (clients'), shares, and loans in its own name.
+- **Its money is in a bank account** (Nathan, 2026-12-10: "each fund keeps its cash in a bank account, like any saver"):
+  savings `F.dep` at bank `F.bk` (its market maker's bank at first), earning that bank's savings rate monthly like anyone's
+  (the interest is its clients' income, as dividends are). What comes in during a day (`F.cash`: clients' money, share
+  sales, dividends, loans) is banked that evening (`fundBankDay`): a saver keeps pocket cash for days of its own living
+  costs (`cashKeep`) and a fund has none. What goes out (shares bought, clients paid back, loan payments, a bank's new
+  shares) is drawn from it, as far as its bank's vault can pay (`fundLiq`, `withdraw`); payments to a bank (loans, new bank
+  shares) go bank to bank (`ibPay`). It counts as a saver everywhere: its bank's books, the money check (in the vault),
+  a failed bank's losses (`cutDeposits`), its bank's model of who moves (`saverShares`), and the monthly moves to the
+  best-paying bank, at its market maker's cost of switching (`saverCost` of the market maker: their hours at their
+  loyalty × what an hour earns them; the person deciding is the market maker, so the people's rule fits better than a
+  business's two hours of wages). Before 2026-12-10 the money sat as pocket cash outside the banks, backing no loans.
+- Clients own units
+  (`p.fu`); a unit is worth (money + shares at their last price − loans) ÷ units (`navOf`), so gains and losses are
+  shared pro rata. Money in buys units at that value; money asked back is paid from the fund's money, the fund selling
   into waiting bids only at or above its own reservation price for that business; what can't be paid waits (`s.out`).
 - **Fee**: a yearly share of clients' money (not the market maker's own stake), taken daily as new units for the market
   maker. Learned for profit like the spread: `MM_FEE_WIN` days `MM_FEE_STEP` higher, then lower; keep what earned more.
-- **What it holds** (`fundPlan`, `fundWant`): each business that beats the savings rate gets er ÷ (risk aversion ×
+- **What it holds** (`fundPlan`, `fundWant`): each business that beats its savings rate (its own bank's, `fundRf`) gets er ÷ (risk aversion ×
   variance) of the fund's money, at most all of it (the market maker's own value and risk aversion; er = a year's
   dividends plus closing the gap to its value, over the price; variance = earnings risk `f.fv`, plus the common swing of all businesses' earnings values `S.vfv` on the whole book;
   never share-price swings: Nathan, 2026-12-07, "the funds shouldn't be influenced by price volatility").
@@ -370,11 +380,11 @@ money with a market maker", "market makers can compete for clients by charging l
   (its own spread plus the index's swings on every dollar). The fund's money is counted at the market maker's own values
   (`fundEq`), so its own sales don't mark it down and push its asks lower. **Quotes**: the reservation price (where it
   wants exactly what it holds; `fundResPx`, closed form) ± its learned spread, sized toward the target at those prices;
-  bids within spare cash (beyond money asked back, the next loan payment and the cash it keeps), best expected return
+  bids within the money it can draw today (beyond money asked back, the next loan payment and the cash it keeps), best expected return
   first.
 - **Cash it keeps** (`fundCashWant`; Nathan, 2026-12-07: funds keep cash for their own reasons, no fixed percentage):
-  up to where one more dollar of cash saves as much in expected forced-sale losses as it would earn a year in shares
-  (the plan's expected return; cash earns nothing). A day's payouts (clients paid back plus loan payments, from its own
+  up to where one more dollar of cash saves as much in expected forced-sale losses as it would earn a year more in shares
+  than in its savings (the plan's expected return over its savings rate; the cash is in its savings account). A day's payouts (clients paid back plus loan payments, from its own
   record of the last `MM_REC` days, `F.payRec`) beyond its cash are raised by selling into waiting bids, each dollar
   losing d: the discount below the market maker's own values it would take selling its holdings into today's bids,
   best first, for the largest day on record (what the bids can't raise waits for cash to come in: no sale, no loss). So it keeps the j-th largest
@@ -393,7 +403,8 @@ money with a market maker", "market makers can compete for clients by charging l
   own debt. Three missed payments, or a fund owing more than it has at its market maker's own values, makes the rest its
   market maker's own debt (`bizDefault`), collected or written off as any.
 - **Clients** (any adult, in funds other than their own) look at their own pace (`lookChance`): each fund's expected
-  return over their savings rate after its posted fee, forward-looking from what it holds at their own values (no
+  return over their savings rate after its posted fee, forward-looking from what it holds at their own values and its
+  money at its bank's savings rate, less its loans' interest (no
   momentum), plus how its record has beaten the funds' average (skill), and its variance (holdings' risk blended with its
   record's swings as the record grows, `MM_REC` days weighing as much; `fundOutlook`). They pick the fund with the best
   return for its risk, hold E ÷ (risk aversion × variance) of what they could put at risk (investable savings plus
@@ -611,5 +622,8 @@ output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the m
   and even 200 hours of their time is worth less than a year's interest gap on it.
   With loyalty (2026-12-10) the rest stick, so banks pay further under their loan rates; in some towns money then drains
   into the market-maker funds' idle cash, lending shrinks and unemployment rises (4 towns × 5 years: 1.97% → 3.22%; see
-  HISTORY.md). Why the funds hold that cash is not yet traced.
+  HISTORY.md). Traced: the funds' spare money sat as pocket cash outside the banks (backing no loans); since 2026-12-10 it
+  is in their bank savings (see "Market makers and their funds"). Lending recovers and unemployment falls, but banks now
+  lend the funds' money back to the funds, which borrow at 50%+ for share bids that often don't fill and hold the
+  money meanwhile; prices (CPI) and the stock index run higher and real output lower (HISTORY.md, 2026-12-10).
 - **New-bank equity floors** (`BANK_EQ0`: 2% of all money to found one, 1% as the raise floor) are still fixed.

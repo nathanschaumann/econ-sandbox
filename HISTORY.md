@@ -3294,3 +3294,46 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
   market-maker funds' idle cash ($614k of the town's $1M at day 1500 vs $129k), loans fell from $2.9M (day 600) to
   $1.3M (day 1800), loan rates sat near 40% and businesses fell from 31 to 17. Why the funds hold that cash (their
   `fundCashWant` says cash earns nothing, yet savings paid 20-29%) is not yet traced.
+
+## 2026-12-10 — The funds keep their money in a bank account (kept on branch `sav-rate-bugs`, not merged)
+- Why (traced on town 3 with loyalty): the market-maker funds held their spare money as pocket cash, outside the banks.
+  Of the town's $1M, funds held $430-500k most of the time, only $117-270k of it their payout buffer (`fundCashWant`); the
+  rest was money no share was worth buying with (shares had to beat the savings rate, up to 29%). Banks lend against
+  their vaults, so that money backed no loans: bank loans $2.86M when funds held $430k, $1.35M by day 1800, unemployment
+  37%. Clients (`fundOutlook`) meanwhile counted that cash as earning their own savings rate.
+- Change (Nathan approved): a fund is a saver. Its money is savings (`F.dep`, the field a closing business's savings
+  already used) at its own bank (`F.bk`, its market maker's at first), earning that bank's rate monthly; the day's
+  inflows (`F.cash`) are banked each evening (`fundBankDay`; a fund has no living costs, so no pocket cash); outflows
+  draw on it as far as the vault pays (`fundLiq`, `withdraw`), payments to a bank go bank to bank (`fundPayBank`). It is in
+  `saverShares` and the monthly moves at its market maker's `saverCost` (their loyalty hours × their hourly income), and
+  in `cutDeposits` and `bankFail` like anyone. `fundRf` is now its own bank's rate; `fundCashWant` weighs shares' return
+  over that rate; `fundOutlook` counts its money at its bank's rate (and no longer charges its loans the client's rate on
+  top of their interest).
+- Town 3 (days 300, 600, 900, 1200, 1500, 1800), fund pocket cash / fund savings / bank loans / unemployment:
+  main $387k/0/$1.20M/0%, $273k/0/$2.08M/0%, $249k/0/$2.06M/0%, $128k/0/$2.23M/6.4%, $413k/0/$1.55M/4.3%,
+  $319k/0/$1.20M/0%; tip (bug fixes + loyalty) $454k/$1k/$1.78M/0%, $430k/0/$2.86M/0%, $123k/0/$2.66M/6.0%,
+  $498k/0/$1.82M/2.1%, $474k/0/$1.69M/15.0%, $381k/0/$1.35M/37.0%; bank accounts 0/$250k/$0.94M/0%, 0/$92k/$1.67M/0%,
+  0/$220k/$0.56M/0%, 0/$89k/$0.48M/5.8%, 0/$265k/$1.10M/0%, 0/$747k/$3.11M/2.3%. (One bank failed between days 300 and 600;
+  the survivor lent at 5-7% but lent less until a second bank opened; no collapse.)
+- quick.sh seeds 1-4 (5 years), main / tip / bank accounts: real GDP/person $9,968 / $9,490 / $7,714; unemployment
+  1.62% / 3.22% / 1.93%; CPI 323 / 436 / 539; mortgages 17.7% / 19.2% / 13.3%; fund loans 38.5% (tip) / 56.8%; bank
+  failures a town 0.8 / 0.8 / 0.8; stock index 33 / 103 / 294. Seeds 5-8: $10,147 / $9,854 / $7,788; 2.62% / 3.27% /
+  2.80%; CPI 377 / 419 / 578; mortgages 12.0% / 18.5% / 11.5%; fund loans 39.7% (tip) / 50.8%; failures 0.8 / 1.0 /
+  1.0; index 52 / 19 / 133. No collapses; money adds up every day in all. (Seed 6: 146 days over 20% unemployed.)
+- Seed 44123, 2,700 days, main / tip / bank accounts: bank failures 2 / 3 / 0; bank-days with loan rate under 10%
+  50% / 40% / 68%, savings under 10% 51% / 71% / 90%; highest loan / savings / overnight rate 36/36/65 / 43/29/51 /
+  29/22/33; bank-months with savings above the loan rate 35/155 / 0/227 / 2/207; savings changing bank a month, median /
+  mean / months over 30%: 8.8% / 30.8% / 27; 15.0% / 29.6% / 32; 7.5% / 24.4% / 26 of 89.
+  Days 300, 900, 1500, 2100, 2700 — stock index: main 68, 19, 16, 21, 15; tip 42, 61, 36, 79, 63; accounts 43, 47, 69,
+  12, 30. Shares/deposits share of people's wealth: main 22/63, 2/87, 1/76, 0/66, 0/93%; tip 4/75, 20/67, 41/53, 29/63,
+  41/56%; accounts 35/44, 4/81, 0/75, 5/65, 3/45% (pocket cash 21-52%). Homes/empty/standard-home price: main 76/5/$92k,
+  86/14/$116k, 85/9/$112k, 83/7/$27k, 88/16/$49k; tip 75/6/$109k, 86/13/$161k, 99/24/$112k, 100/27/$48k, 100/26/$11k;
+  accounts 78/8/$122k, 94/22/$222k, 98/23/$148k, 99/25/$101k, 102/29/$60k. Fund pocket cash / savings / bank loans:
+  tip $191k/0/$0.78M, $102k/0/$2.69M, $658k/0/$3.19M, $836k/0/$3.49M, $449k/0/$1.16M; accounts 0/$238k/$0.87M,
+  0/$874k/$3.55M, 0/$1.27M/$2.88M, 0/$1.57M/$3.28M, 0/$1.61M/$2.60M.
+- Reading: the drain is gone (fund money backs loans again), so unemployment and mortgage rates fall back to about
+  main's levels, and bank failures don't rise (seed 44123: none). New side effect: banks lend the funds' own savings back to the funds. In seed 1 funds
+  borrowed millions at 30-900% (their market makers value shares far above price, so the plan's expected return beats
+  any rate) for bids that didn't fill, holding the money in savings meanwhile; loans, prices (CPI) and the stock index
+  run higher and real output per person ~20% lower. That borrowing rule (`fundBorrow`: it borrows the gap to its plan
+  even while its bids sit unfilled, and to keep its cash buffer) is the next thing to look at.

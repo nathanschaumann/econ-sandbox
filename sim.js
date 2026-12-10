@@ -1763,7 +1763,7 @@ const CAP_REQ = 0.08, CAP_DAY0 = 0.15, BANK_EQ0 = 0.02, LIQ_DAYS = 30,
 // years in their job, which bind them to their employer; Nathan, 2026-12-10): SAVER_HOURS_LO for the least loyal, who
 // chase the best rate, up to SAVER_HOURS_HI for the most loyal, spread geometrically.
 const saverHours = c => SAVER_HOURS_LO * Math.pow(SAVER_HOURS_HI / SAVER_HOURS_LO, (c.loy || 0) / LOY_MAX);
-const saverCost = c => saverHours(c) * Math.max(0, incMonth(c)) / (40 * 52 / 12);
+const saverCost = c => c.fund ? saverCost(S.cit[c.mgr]) : saverHours(c) * Math.max(0, incMonth(c)) / (40 * 52 / 12);   // (a fund: its market maker's time, at their loyalty)
 const firmSwitchCost = f => SWITCH_HOURS * Math.max(0, f.hr || 0);
 const bankList = () => S.firms.filter(f => !f.closed && f.g === BANK);
 const bankOf = c => S.firms[c.bk];
@@ -2255,7 +2255,7 @@ function savRateFor(b, books, cands, used0) {
 function saverShares() {
   const by = new Map();
   const add = (bk, d, cost) => { if (!(d > 0)) return; let x = by.get(bk); if (!x) by.set(bk, x = []); x.push([100 * cost / d, d]); };
-  for (const c of S.cit) if (c.dep > 0 && (!c.dead || c.trust)) add(c.bk, c.dep, saverCost(c));
+  for (const c of S.cit) if (c.dep > 0 && (!c.dead || c.trust || c.fund)) add(c.bk, c.dep, saverCost(c));
   for (const f of S.firms) if (!f.closed && f.g !== BANK && f.dep > 0) add(f.bk, f.dep, firmSwitchCost(f));
   for (const [bk, x] of by) { x.sort((p, q) => p[0] - q[0]); let a = 0; const cum = x.map(p => (a += p[1])); by.set(bk, { g: x.map(p => p[0]), cum, tot: a }); }
   return (bk, g) => {
@@ -2322,7 +2322,7 @@ function banksDay() {
     }
     const bs = bankList(), best = bs.slice().sort((x, y) => y.sav - x.sav || x.id - y.id)[0];
     if (bs.length > 1) for (const c of S.cit) {
-      if (c.dead && !c.trust) continue;
+      if (c.dead && !c.trust && !(c.fund && c.open)) continue;
       if (S.firms[c.bk].closed || c.dep * (best.sav - S.firms[c.bk].sav) / 100 > saverCost(c)) switchBank(c, best);
     }
   }
@@ -2352,14 +2352,14 @@ function bankRaise(b, books, essDay) {
   const fund = stockFund(), fs = openFirms().filter(f => fund[f.id] > 1), buyers = [];
   for (const F of fundRows()) {
     const P = fundPlan(F, fund, fundRf(F), f => f === b ? p : f.sp, fs.includes(b) ? fs : fs.concat([b])), hd = holdOf(F, b);
-    buyers.push([F, Math.min(F.cash - outAsked(F) - nextLoanPay(F) - P.C, fundWant(F, b, fund, P.k, fundEq(F), p) - (hd ? hd.shares * p : 0))]);
+    buyers.push([F, Math.min(fundMoney(F) - outAsked(F) - nextLoanPay(F) - P.C, fundWant(F, b, fund, P.k, fundEq(F), p) - (hd ? hd.shares * p : 0))]);
   }
   if (t && tSpare > 0) buyers.push([t, tSpare / 2]);
   for (const c of buyers.filter(x => x[1] > 0).sort((x, y) => y[1] - x[1] || x[0].id - y[0].id)) {
     if (need <= 0) break;
-    const c0 = c[0], n = Math.floor(Math.min(need, c[1], c0.fund ? c0.cash : c0.dep) / p); if (n <= 0) continue;
+    const c0 = c[0], n = Math.floor(Math.min(need, c[1], c0.fund ? fundMoney(c0) : c0.dep) / p); if (n <= 0) continue;
     const x = n * p;
-    if (c0.fund) { c0.cash -= x; b.res += x; } else { c0.dep -= x; ibPay(S.firms[c0.bk], b, x); }
+    if (c0.fund) fundPayBank(c0, b, x); else { c0.dep -= x; ibPay(S.firms[c0.bk], b, x); }
     b.eq += x; moveShares(b, -1, c0.id - 1, n);
     need -= x; raised += x;
   }
@@ -2703,7 +2703,7 @@ function bizLoanDay() {
     if (l.due !== S.day) continue;
     l.due += 30;
     const int = Math.round(l.bal * l.rate / 1200), pay = Math.min(l.pay, l.bal + int);
-    if (l.mm && S.cit[l.ci].fund && S.cit[l.ci].cash < pay) fundRaise(S.cit[l.ci], pay, fundToday(), true);   // a fund short of a payment sells shares to make it
+    if (l.mm && S.cit[l.ci].fund && fundLiq(S.cit[l.ci]) < pay) fundRaise(S.cit[l.ci], pay, fundToday(), true);   // a fund short of a payment sells shares to make it
     if (payOut(S.cit[l.ci], pay)) {
       if (l.mm) S.cit[l.ci].payDay = (S.cit[l.ci].payDay || 0) + pay;
       if (l.mm) S.fi -= Math.min(pay, int); else addOut(Math.min(pay, int));   // interest only (principal is saving); a fund's interest comes out of its clients' income
@@ -4190,7 +4190,7 @@ function housingDay(essDay) {
   // 5. Savings interest, monthly, at each saver's bank's rate, out of what that bank has earned.
   if (S.day % 30 === 0) for (const c of S.cit) {
     const bank = S.firms[c.bk], int = Math.min(Math.max(0, bank.cash), Math.floor(c.dep * bank.sav / 100 / 12));
-    if (int > 0) { bank.cash -= int; bank.res += int; c.dep += int; if (!c.trust) addInc(c, int); }
+    if (int > 0) { bank.cash -= int; bank.res += int; c.dep += int; if (c.fund) S.fi += int; else if (!c.trust) addInc(c, int); }   // (a fund's: its clients' income, as its dividends)
   }
   if (S.day % 30 === 0) for (const f of S.firms) {                    // businesses' savings earn the same
     if (f.closed || f.g === BANK || !(f.dep > 0)) continue;
@@ -4925,10 +4925,14 @@ function forceSell(c, f) {
 /* ---- Market makers and their funds (Nathan, 2026-12-06: townspeople whose whole job is trading shares for a profit;
    2026-12-07: people invest in shares only through them; they run other people's money and may borrow).
    - A fund: each market maker runs one (a non-person record in S.cit, F.fund, like the retirement pool; F.mgr = its
-     market maker's index). It holds cash (its clients' money, counted with everyone's pocket cash in the money check) and
-     shares, and may owe banks (S.bl loans in its own name, l.ci = its index). Clients own units (p.fu: [{m: fund index, u:
-     units, out: cents asked back}]); a unit is worth (cash + shares at their last price − loans) ÷ units (navOf), so gains
-     and losses are shared pro rata. Money put in buys units at that value; money asked back is paid from the fund's cash,
+     market maker's index). It holds money (its clients') and shares. Its money is in a savings account (F.dep at bank
+     F.bk, earning that bank's savings rate, monthly like anyone's): what comes in during a day (F.cash: clients' money,
+     share sales, dividends, loans) is banked that evening (fundBankDay), and what goes out (shares bought, clients paid
+     back, loan payments) is drawn from it, as far as its bank's vault can pay (fundLiq). It is a saver like any other:
+     counted in its bank's books and the money check, cut pro rata if its bank fails, and moved monthly to the best-paying
+     bank when a year's extra interest beats its cost of switching (its market maker's time, saverCost). It may owe banks (S.bl loans in its own name, l.ci = its index). Clients own units (p.fu: [{m: fund index, u:
+     units, out: cents asked back}]); a unit is worth (money + shares at their last price − loans) ÷ units (navOf), so gains
+     and losses are shared pro rata. Money put in buys units at that value; money asked back is paid from the fund's money,
      selling shares into waiting bids when it's short; what can't be paid today waits (s.out) and is paid as cash comes in.
    - The fee: a yearly share of the clients' money (not the market maker's own stake), taken daily as new units for the
      market maker. Learned for its own profit like the spread: each MM_FEE_WIN days it's posted MM_FEE_STEP higher, then
@@ -4971,11 +4975,19 @@ function forceSell(c, f) {
 const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60, MM_FEE0 = 0.01, MM_FEE_STEP = 0.0025, MM_FEE_WIN = 90, MM_REC = 180, MM_START = 2;
 const fundRows = () => (S.funds || []).map(i => S.cit[i]).filter(F => F.open);
 const fundLoans = F => S.bl.filter(l => !l.closed && l.ci === F.id - 1);
-const fundAssets = F => F.cash + (F.dep || 0) + stocksOf(F) - bizLoanOf(F);   // what it's worth to its unit holders (cents; dep: a closing business's savings its bank couldn't pay out, closeDeposits)
+const fundMoney = F => F.cash + (F.dep || 0);                         // its money: savings (F.dep) and what came in today, not yet banked (F.cash)
+const fundLiq = F => F.cash + Math.min(F.dep || 0, Math.max(0, S.firms[F.bk].res));   // what it can pay out today (as far as its bank's vault can pay)
+function fundDraw(F, amt) { if (F.cash < amt) withdraw(F, Math.ceil(amt - F.cash)); }   // bring its cash up to amt from its savings
+// Pay x cents into bank's vault (a loan repaid, the bank's new shares): cash first, then savings, bank to bank (ibPay).
+function fundPayBank(F, bank, x) { const c = Math.min(x, Math.max(0, F.cash)); F.cash -= c; bank.res += c; if (x > c) { F.dep -= x - c; ibPay(S.firms[F.bk], bank, x - c); } }
+// Evening (fundBankDay): what came in today goes into its savings. A saver keeps cashKeep days of its own living costs in
+// pocket; a fund has none, so it keeps nothing.
+function fundBankDay() { for (const F of fundRows()) if (F.cash > 0) deposit(F, F.cash); }
+const fundAssets = F => fundMoney(F) + stocksOf(F) - bizLoanOf(F);   // what it's worth to its unit holders (cents)
 const navOf = F => FRZ ? frozen(FRZ.nav, F, () => navOf0(F)) : navOf0(F);
 const navOf0 = F => F.U > 1e-9 ? fundAssets(F) / F.U : 1;              // a unit, at market prices
 const navBookOf = F => FRZ ? frozen(FRZ.navB, F, () => navBookOf0(F)) : navBookOf0(F);
-const navBookOf0 = F => F.U > 1e-9 ? (F.cash + (F.dep || 0) + shareBook(F) - bizLoanOf(F)) / F.U : 0;   // a unit, shares at book value (finWorth)
+const navBookOf0 = F => F.U > 1e-9 ? (fundMoney(F) + shareBook(F) - bizLoanOf(F)) / F.U : 0;   // a unit, shares at book value (finWorth)
 const stakesOf = p => p.fu || [];
 const stakeIn = (p, F) => stakesOf(p).find(s => s.m === F.id - 1) || null;
 const stakeOf = p => stakesOf(p).reduce((a, s) => a + s.u * navOf(S.cit[s.m]), 0);       // their money in funds (cents)
@@ -5032,12 +5044,12 @@ function fundRaise(F, amt, fund = fundToday(), any = false) {
   }
   for (const [fid, rp] of F.rp) {
     const f = S.firms[fid]; if (f.closed) continue;
-    const short = amt - F.cash; if (short <= 0) break;
+    if (fundLiq(F) >= amt) break;
     const B = obook(f.id); B.b.sort((x, y) => y.lim - x.lim || x.t - y.t);
-    for (let k = 0; k < B.b.length && F.cash < amt;) {
+    for (let k = 0; k < B.b.length && fundLiq(F) < amt;) {
       const h = holdOf(F, f), r = B.b[k]; if (!h || (!any && r.lim < rp)) break;
       if (r.ci === F.id - 1) { k++; continue; }
-      const q = shareTrade(f, r.ci, F.id - 1, Math.min(r.qty, h.shares, Math.ceil((amt - F.cash) / r.lim)), r.lim, "fund");
+      const q = shareTrade(f, r.ci, F.id - 1, Math.min(r.qty, h.shares, Math.ceil((amt - fundLiq(F)) / r.lim)), r.lim, "fund");
       if (q <= 0) { B.b.splice(k, 1); continue; }
       r.qty -= q; if (r.qty <= 0) B.b.splice(k, 1);
     }
@@ -5047,11 +5059,11 @@ function fundRaise(F, amt, fund = fundToday(), any = false) {
 function fundOut(p, s, amt) {
   const F = S.cit[s.m];
   if (!(amt > 0) || !(s.u > 0)) return 0;
-  if (F.cash < amt) fundRaise(F, Math.min(amt, Math.floor(s.u * Math.max(0, navOf(F)))));
+  if (fundLiq(F) < amt) fundRaise(F, Math.min(amt, Math.floor(s.u * Math.max(0, navOf(F)))));
   const nav = navOf(F); if (!(nav > 0)) return 0;
-  const all = Math.floor(s.u * nav), x = Math.max(0, Math.floor(Math.min(amt, all, F.cash)));
+  const all = Math.floor(s.u * nav), x = Math.max(0, Math.floor(Math.min(amt, all, fundLiq(F))));
   if (x <= 0) return 0;
-  F.cash -= x; p.cash += x; F.payDay = (F.payDay || 0) + x; S.mmTakeOut = (S.mmTakeOut || 0) + x;
+  fundDraw(F, x); F.cash -= x; p.cash += x; F.payDay = (F.payDay || 0) + x; S.mmTakeOut = (S.mmTakeOut || 0) + x;
   const du = x >= all ? s.u : Math.min(s.u, x / nav); s.u -= du; F.U -= du;
   if (s.u <= 1e-9) { F.U -= s.u; dropStake(p, s); }
   if (F.U < 1e-9) F.U = 0;
@@ -5098,12 +5110,13 @@ function fundPlan(F, fund, r, pxOf, fs) {
     if (x > 0) { w.set(f.id, x); S0 += x; eX += x * ret; vX += x * x * vr; }
   }
   if (!(S0 > 0)) return { k: 0, w, kAt: () => 0, kRaw: () => 0, C: 0 };
-  const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), E = Math.max(0, fundEq(F, fund)), C = Math.min(E, fundCashWant(F, e, fund));
+  const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), E = Math.max(0, fundEq(F, fund)), C = Math.min(E, fundCashWant(F, e - rf, fund));
   const own = E > 0 ? 1 - C / E : 0, kRaw = r => Math.max(0, (e - r) / (ra * Math.max(1e-6, v))) / S0, kAt = r => Math.max(own / S0, kRaw(r));
   return { k: kAt(r), w, kAt, kRaw, C };
 }
 // The cash F keeps (cents): up to where one more dollar of cash saves as much in expected forced-sale losses as it would
-// earn a year in shares (e: the plan's expected return; cash earns nothing). A day's payouts (clients' money paid back
+// earn a year more in shares than in its savings (e: the plan's expected return over its savings rate; the cash sits in
+// its savings account). A day's payouts (clients' money paid back
 // and loan payments, its own record of the last MM_REC days, F.payRec) beyond its cash must be raised by selling into
 // the waiting bids; each dollar raised that way loses d, the discount below its market maker's own values it would take
 // selling its holdings into today's bids, best first, for the largest day on record (what the bids can't raise waits
@@ -5140,11 +5153,11 @@ function fundResPx(F, f, fund, k, E, held) {
   return Math.max(1, held > 0 ? Math.min(px, E / held) : px);
 }
 const quotable = (open, fund) => open.filter(f => fund[f.id] > 1);
-const fundRf = F => (S.firms[mgrOf(F).bk]?.sav || 0) / 100;
+const fundRf = F => (S.firms[F.bk]?.sav || 0) / 100;   // what its money earns in its savings
 // Its money to invest, as its market maker sees it: cash, and shares at its own values (not the last sale's price: its own
 // sales would otherwise mark its money down and push its next asks lower), less loans and what clients asked back.
 function fundEq(F, fund = fundToday()) {
-  const m = mgrOf(F); let x = F.cash + (F.dep || 0) - bizLoanOf(F) - outAsked(F);
+  const m = mgrOf(F); let x = fundMoney(F) - bizLoanOf(F) - outAsked(F);
   for (const h of F.hold) { const f = S.firms[h.f]; if (!f.closed) x += h.shares * (fund[f.id] > 1 ? valueOf(m, f, fund) : f.sp); }
   return x;
 }
@@ -5169,14 +5182,14 @@ function fundOutlook(p, F, fund, rf, avgR) {
     const wt = h.shares * f.sp / A, px = Math.max(1, f.sp), v = fund[f.id] > 1 ? valueOf(p, f, fund) : px;
     e += wt * ((divYear(f) + v - px) / px); vI += wt * wt * 365 * assetVar(f);
   }
-  const loans = fundLoans(F), debt = loans.reduce((a, l) => a + l.bal, 0), intY = loans.reduce((a, l) => a + l.bal * l.rate / 100, 0);
+  const loans = fundLoans(F), intY = loans.reduce((a, l) => a + l.bal * l.rate / 100, 0);
   const n = F.rn || 0, a = n / (n + MM_REC);
-  const E = e - intY / A - rf * (1 - (F.cash - debt) / A) - fee + a * 365 * ((F.rR || 0) - avgR);   // (cash earns nothing: it lags savings by rf)
+  const E = e + fundRf(F) * fundMoney(F) / A - intY / A - rf - fee + a * 365 * ((F.rR || 0) - avgR);   // (its money earns its bank's savings rate; the client's own savings earn rf)
   return { E, V: Math.max(1e-6, a * 365 * (F.rV || 0) + (1 - a) * vI) };
 }
 // A loan of amt to fund F over n months, as a bank sees it.
 function fundQ(F, amt, n) {
-  const E = Math.max(1, fundAssets(F)), M = F.cash + stocksOf(F), A1 = M + amt, rec = (F.rn || 0) >= MM_WIN;
+  const E = Math.max(1, fundAssets(F)), M = fundMoney(F) + stocksOf(F), A1 = M + amt, rec = (F.rn || 0) >= MM_WIN;
   let vd;   // daily variance per dollar of the book
   if (rec) vd = (F.rV || 0) * (E / Math.max(1, M)) ** 2;
   else { let v = 0, x = 0; for (const h of F.hold) { const f = S.firms[h.f], wt = h.shares * f.sp / Math.max(1, M); v += wt * wt * (f.rv ?? RV0); x += wt; } vd = v + x * x * (S.idxV ?? RV0); }   // (the shares' price swings: what they'd fetch)
@@ -5186,13 +5199,13 @@ function fundQ(F, amt, n) {
 }
 function fundBorrow(F, fund, fs) {
   const ls = fundLoans(F).sort((a, b) => b.rate - a.rate || a.id - b.id), { T, C } = fundTarget(F, fund, fs);
-  const M = F.cash + stocksOf(F) - outAsked(F) - C;   // (its money for shares: the cash it keeps isn't)
+  const M = fundMoney(F) + stocksOf(F) - outAsked(F) - C;   // (its money for shares: the cash it keeps isn't)
   // Repay the dearest loan once the plan at its rate no longer needs the money, from cash beyond what it keeps.
   if (ls.length) {
     const l = ls[0], spare = M - T(l.rate / 100);
     if (spare > 0) {
-      const x = Math.floor(Math.min(l.bal, spare, F.cash - outAsked(F) - nextLoanPay(F) - C));   // whole cents (what it owes clients leaving can be fractional)
-      if (x > 0) { F.cash -= x; S.firms[l.bk].res += x; l.bal -= x; if (l.bal <= 0) endBizLoan(l); }
+      const x = Math.floor(Math.min(l.bal, spare, fundMoney(F) - outAsked(F) - nextLoanPay(F) - C));   // whole cents (what it owes clients leaving can be fractional)
+      if (x > 0) { fundPayBank(F, S.firms[l.bk], x); l.bal -= x; if (l.bal <= 0) endBizLoan(l); }
       return;
     }
   }
@@ -5212,7 +5225,7 @@ function fundBorrow(F, fund, fs) {
     return;
   }
 }
-// x cents of fund F's savings (a closing business's savings its bank couldn't pay out, closeDeposits) to p's savings.
+// x cents of fund F's savings to p's savings (through the banks if theirs differ).
 function depTo(F, p, x) { if (!(x > 0)) return; F.dep -= x; p.dep += x; ibPay(S.firms[F.bk], S.firms[p.bk], x); }
 // Close fund F (its market maker quits, retires or dies, or it's broke).
 function closeFund(F) {
@@ -5226,7 +5239,7 @@ function closeFund(F) {
     // Broke: the banks get its cash; the rest of each loan is its market maker's debt (collected as any), and its shares are theirs.
     const loans = fundLoans(F).length;
     for (const l of fundLoans(F)) {
-      const x = Math.min(l.bal, F.cash); if (x > 0) { F.cash -= x; S.firms[l.bk].res += x; l.bal -= x; }
+      const x = Math.min(l.bal, fundMoney(F)); if (x > 0) { fundPayBank(F, S.firms[l.bk], x); l.bal -= x; }
       if (l.bal > 0) bizDefault(l); else endBizLoan(l);
     }
     for (const p of holders) { const s = stakeIn(p, F); F.U -= s.u; dropStake(p, s); }
@@ -5285,7 +5298,7 @@ function fundDay(F, avgPay) {
   if (++ft.days >= MM_FEE_WIN) { ft.days = 0; if (++ft.k === 2) { if (ft.w[0] !== ft.w[1]) m.mmFee = Math.max(0, (m.mmFee ?? MM_FEE0) + Math.sign(ft.w[0] - ft.w[1]) * MM_FEE_STEP); ft.k = 0; ft.w = [0, 0]; } }
   if (m.dead || m.retired || (S.day - m.mmSince >= MM_TRY && m.mmPnl < avgPay)) { S.mmQuit = (S.mmQuit || 0) + 1; closeFund(F); return false; }
   // A loan payment due tomorrow: cash for it.
-  const due = nextLoanPay(F); if (due > F.cash) fundRaise(F, due);
+  const due = nextLoanPay(F); if (due > fundLiq(F)) fundRaise(F, due);
   return true;
 }
 function mmDay(open, fund, essDay) {
@@ -5327,7 +5340,7 @@ function mmDay(open, fund, essDay) {
   for (const F of funds) if (mmDraw(mgrOf(F), 2) < lookChance(mgrOf(F))) fundBorrow(F, fund, fs);
   // Joining: one a day (the next one sees this one's share).
   {
-    let feeY = 0, books = 0; for (const F of funds) { feeY += clientMoney(F) * feeNow(mgrOf(F)); books += F.cash + stocksOf(F); }
+    let feeY = 0, books = 0; for (const F of funds) { feeY += clientMoney(F) * feeNow(mgrOf(F)); books += fundMoney(F) + stocksOf(F); }
     for (const c of S.live) {
       if (c.mm || !inWorkforce(c) || owes(c) > 0 || mmDraw(c, 3) >= lookChance(c)) continue;
       const cap = Math.max(0, investable(c, essDay)); if (cap < MIN_ORDER) continue;   // (a fund needs a book to start trading)
@@ -5353,7 +5366,7 @@ function mmDay(open, fund, essDay) {
       if (aq > 0 && !f.ipo) placeOrder(f, "a", { ci: i, k: "fund", lim: ask, qty: aq });
       if (bq > 0) bids.push({ f, bid, bq, er: (divYear(f) + valueOf(m, f, fund) - bid) / bid });
     }
-    let budget = F.cash - outAsked(F) - nextLoanPay(F) - P.C;   // (the cash it keeps isn't for shares)
+    let budget = fundLiq(F) - outAsked(F) - nextLoanPay(F) - P.C;   // (the cash it keeps isn't for shares)
     for (const b of bids.sort((x, y) => y.er - x.er || x.f.id - y.f.id)) {
       const q = Math.min(b.bq, Math.floor(budget / b.bid)); if (q <= 0) continue;
       placeOrder(b.f, "b", { ci: i, lim: b.bid, qty: q }); budget -= q * b.bid;
@@ -6932,6 +6945,7 @@ function tick() {
   suRecordDay(); S.bizDays = (S.bizDays || 0) + openFirms().filter(f => f.g !== BANK).length;
   townSurveyDay(); entryRecordDay();                                                       // startups that closed or turned its horizon (entryYears): how they did
   firmBankDay();                                                       // businesses bank what's above their working cash
+  fundBankDay();                                                       // the funds bank what came in today
   for (const c of S.live) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
   recordHistory();
 }
