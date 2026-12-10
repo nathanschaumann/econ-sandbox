@@ -104,7 +104,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
 - **Hiring**: each next hire only while what they add (diminishing returns, after today's earlier hires) is worth more
   than their pay. Job seekers turned down go down their list of openings the same day.
 - **Job switching on a smooth curve** (Nathan): daily, each worker compares their last 28 days' pay with the best open
-  job, counted against pay × (1 + loyalty) (0-10% by id, +1 point a year); `HOP_PTS` 5% more → ~1% within 30 days,
+  job, counted against pay × (1 + loyalty) (each person's own 0-10% by id, +1 point a year in the job; the own part also
+  keeps them at their bank, see Banks); `HOP_PTS` 5% more → ~1% within 30 days,
   25% → 25%, 50% → 75%, 60%+ → at once ("Raise to switch at once" stretches it). The unemployed take the best job daily.
 - **Undercutting: each side weighs it** (Nathan: "no floor"; `undercutDay`). Someone out of work asks the share of a rate
   at which a job now beats looking on (lower the longer they look, no floor); a business values a worker by (worth − pay)
@@ -272,8 +273,12 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   rivals'), times what a lent dollar earns it, less the interest on all its savings, counting the pocket cash its savers
   would bank. A bank whose vault turns savers away raises it the same day to what brings in enough (`bankRescueSav`).
 - **Moving banks** (savers and businesses, monthly when interest is paid): to the best-paying bank when a year's extra
-  interest on their balance beats their own cost of switching (`saverCost`, `firmSwitchCost`: two hours of their time
-  at what an hour of it earns them; a business at its hourly rate).
+  interest on their balance beats their own cost of switching, hours of their time at what an hour of it earns them
+  (`saverCost`). The hours come from each person's own loyalty (Nathan, 2026-12-09; `c.loy`, not the years in their job,
+  which bind them to their employer): 2 hours for the least loyal, who chase the best rate, up to 200 for the most loyal,
+  spread geometrically (2 × 100^(loyalty ÷ 10%)), so there is a real spread of rate-chasers and stay-puts. A bank judges
+  who would move at each gap from its own savers and takes its rivals' to be like them (`savRateFor`). A business: 2 hours
+  at its hourly rate (`firmSwitchCost`).
 - **Scarcity price** (`b.lam`): +0.25 points on a day it turns away a borrower who'd have taken the offer and whom its
   equity allowed; −0.1 on a day it turns nobody away; no ceiling. The quarterly base-rate test moves the base rate.
   (Still fixed steps: see Open problems.)

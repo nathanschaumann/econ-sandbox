@@ -1756,11 +1756,15 @@ const mortgagePay = (amt, ratePct, n = 360) => annuity(amt, ratePct, n);
    All money = pocket cash + business cash + every bank's vault. Interbank loans (S.ibl: {from: lender, to: borrower, amt})
    move vault money between banks. S.rate is the lowest mortgage rate on offer (what the tooltips and charts call "the rate"). */
 const CAP_REQ = 0.08, CAP_DAY0 = 0.15, BANK_EQ0 = 0.02, LIQ_DAYS = 30,
-  SAV_TICK = 0.05, SAV_SPREAD = 1.5, SWITCH_HOURS = 2;
-// What moving one's savings to another bank costs: SWITCH_HOURS of the saver's time, at what an hour of it earns them
-// (their income over a 40-hour week's month); a business's, at its own hourly rate. Worth it when a year's extra interest
-// on the balance beats that.
-const saverCost = c => SWITCH_HOURS * Math.max(0, incMonth(c)) / (40 * 52 / 12);
+  SAV_TICK = 0.05, SAV_SPREAD = 1.5, SWITCH_HOURS = 2, SAVER_HOURS_LO = 2, SAVER_HOURS_HI = 200;
+// What moving one's savings to another bank costs: hours of the saver's time, at what an hour of it earns them (their
+// income over a 40-hour week's month); a business's, SWITCH_HOURS at its own hourly rate. Worth it when a year's extra
+// interest on the balance beats that. A person's hours come from their own loyalty (c.loy, 0-LOY_MAX, the same one that
+// holds them to a job; not the years in their job, which bind them to their employer): SAVER_HOURS_LO for the least loyal,
+// who chase the best rate, up to SAVER_HOURS_HI for the most loyal, spread geometrically (saverHours) so the town has
+// a real spread of rate-chasers and stay-puts (Nathan, 2026-12-09).
+const saverHours = c => SAVER_HOURS_LO * Math.pow(SAVER_HOURS_HI / SAVER_HOURS_LO, (c.loy || 0) / LOY_MAX);
+const saverCost = c => saverHours(c) * Math.max(0, incMonth(c)) / (40 * 52 / 12);
 const firmSwitchCost = f => SWITCH_HOURS * Math.max(0, f.hr || 0);
 const bankList = () => S.firms.filter(f => !f.closed && f.g === BANK);
 const bankOf = c => S.firms[c.bk];
@@ -1832,7 +1836,7 @@ const cheapestBank = () => bankList().sort((x, y) => x.rate - y.rate || x.id - y
    expected to do: exposure counts each loan-year weighted by its multiplier (mNow), so the base is the default rate of
    an average borrower. */
 const PD_DSR0 = 0.3, PD_BUF = 6, PD_PRIOR = [4, 1, Math.log(4), Math.log(2)], PD_PW = 5, FORE_REC = 0.9,
-  MR_PRIOR = 0.01, MR_PW = 50, LAM_UP = 0.25, LAM_DOWN = 0.1, HIST_DEF = 1, HIST_BK = 2;
+  MR_PRIOR = 0.01, MR_PW = 50, HIST_DEF = 1, HIST_BK = 2;
 // The shape of the odds, [payment burden, savings cushion, bankrupt lately, past default], learned from the loan record (pdFit).
 const pdTheta = () => S.pdm || (S.pdm = PD_PRIOR.slice());
 const histMult = h => h === HIST_BK ? Math.exp(pdTheta()[2]) : h === HIST_DEF ? Math.exp(pdTheta()[3]) : 1;
@@ -1932,7 +1936,7 @@ function offerFrom(b, q) {
   const pk = { r: r0, ...net(t.x0) };
   const floor = fundCost(b) + (b.lam || 0), T = b.rate;
   if (pk.s <= floor) return null;
-  if (pk.s <= T) return { b, ...pk, lgd: q.lgd, n: q.n, hc: q.hc || 0, peak: true };
+  if (pk.s <= T) return { b, ...pk, lgd: q.lgd, n: q.n, hc: q.hc || 0, peak: true, top: pk.s };
   a = 0; z = pk.r;
   if (Ls[0] - sc(Lpd[0]) >= T) { z = a; t = t.at0 || (t.at0 = {}); }   // (step 0 of the scan is rate 0)
   else {
@@ -1944,27 +1948,87 @@ function offerFrom(b, q) {
   }
   const r = Math.ceil(z * 100) / 100;
   if (!t.xr) t.xr = riskAt(q, r);
-  return { b, r, ...net(t.xr), lgd: q.lgd, n: q.n, hc: q.hc || 0 };
+  return { b, r, ...net(t.xr), lgd: q.lgd, n: q.n, hc: q.hc || 0, top: pk.s };   // (top: the most it nets from them, at the peak)
 }
 // The borrower takes the lowest offer they'd accept (accept(offer): e.g. a home buyer's payment against their rent) from a
-// bank that has the money (canLend). The bank whose acceptable offer was lowest but couldn't fund it counts it as turned
-// away (b.ratDay), which raises what its scarce money costs (b.lam, bankRateDay). Returns the offer, or null with q.why =
-// "risk" (no bank would lend at any rate), "price" (no offer they'd take) or "money" (no bank with the money).
+// bank that has the money (canLend). Each application tells the bank asked what the borrower would pay (noteAsk: the
+// demand behind what its scarce money costs, b.lam, see scarcePrice); the bank whose acceptable offer was lowest but
+// couldn't fund it also counts it as turned away (b.ratDay: the month's figure, b.ratM, tells it to raise equity, bankRaise).
+// Returns the offer, or null with q.why = "risk" (no bank would lend at any rate), "price" (no offer they'd take) or
+// "money" (no bank with the money).
 // Whether some bank would make loan q today (an offer and the money to lend it), without the side effects of asking.
 function wouldLend(q, books = null) { return bankList().some(b => { const o = offerFrom(b, q); return !!o && canLend(b, q.amt, books || (books = bookMap()), 0); }); }   // (books built only once some bank makes an offer)
 function bestOffer(q, books, c = null, out = 0, accept = null, banks = bankList()) {   // banks: the ones the borrower asks (default all)
   let offers = banks.map(b => offerFrom(b, q)).filter(Boolean);
   if (!offers.length) { q.why = "risk"; return null; }
-  if (accept) offers = offers.filter(accept);
-  if (!offers.length) { q.why = "price"; return null; }
   offers.sort((x, y) => x.r - y.r || x.b.id - y.b.id);
-  // Turned away for money counts toward a bank's scarcity price (b.ratDay -> b.lam) only if it could have made the loan with
-  // more money in its vault: its equity allows a loan that size. A loan bigger than that is no sign its money is too cheap.
+  const all = offers;
+  if (accept) offers = offers.filter(accept);
+  if (!offers.length) { notePrice(all[0], q, books, accept); q.why = "price"; return null; }
+  const can = o => canLend(o.b, q.amt, books, c && c.bk === o.b.id ? out : 0), got = offers.find(can) || null;
+  // What they'd pay each bank that matters to them: the cheapest (up to the next-best offer from a bank with the money),
+  // and the one that lends to them if that's another.
+  noteAsk(offers[0], q, books, accept, got === offers[0], got && got !== offers[0] ? got.r : (offers.slice(1).find(can) || { r: Infinity }).r);
+  if (got && got !== offers[0]) noteAsk(got, q, books, accept, true);
+  // Turned away for money counts (b.ratDay) only if it could have made the loan with more money in its vault: its equity
+  // allows a loan that size.
   const turnedAway = b => { if (q.amt <= Math.max(0, b.eq / CAP_REQ - books.get(b.id).L)) { b.ratDay += q.amt; if (S.ratSrc) S.ratSrc[q.kind] = (S.ratSrc[q.kind] || 0) + 1; } };
-  for (const o of offers) if (canLend(o.b, q.amt, books, c && c.bk === o.b.id ? out : 0)) { if (o !== offers[0]) turnedAway(offers[0].b); return o; }
+  if (got) { if (got !== offers[0]) turnedAway(offers[0].b); return got; }
   turnedAway(offers[0].b); q.why = "money";
   return null;
 }
+/* What scarce money costs a bank (b.lam), its own profit choice (Nathan, 2026-12-09). A bank short of money to lend
+   charges what the borrowers it can still serve will pay: it knows, from the applications of the last DEM_DAYS (a month:
+   its savers and its savings rate move monthly), how much each borrower who came to it asked for and the highest
+   surcharge on its rate at which they'd still have taken its offer (noteAsk: the highest rate their own test of the
+   offer passes, accept, up to their next-best offer from a bank with the money and the rate past which the bank itself
+   wouldn't lend to them; offers they turned down count too, notePrice). Its money over that month is what it lent then
+   plus what its vault could lend today. Its equity limit is not priced here: a loan its equity doesn't allow isn't
+   counted (it raises equity for those instead, bankRaise). Its surcharge is the lowest at which the demand it saw fits that money, so its
+   loans go to the borrowers who offer the most; when the demand at its base rate fits, the surcharge is gone. A
+   borrower asking for more than all that money is left out (no price would let it make that loan). */
+const DEM_DAYS = 30;
+// The highest rate in [lo, hi] at which a borrower would still take an offer like o (accept: their own test of it, the
+// payment recomputed at each rate), or null if not even lo.
+function maxRateOf(o, q, accept, lo, hi) {
+  if (!(hi > lo)) hi = lo;
+  const at = r => !accept || accept({ ...o, r, pay: annuity(q.amt, r, o.n || q.n) });
+  if (at(hi)) return hi; if (!at(lo)) return null;
+  for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (at(m)) lo = m; else hi = m; }
+  return lo;
+}
+// Each borrower counts once: their latest application not yet granted (a borrower turned away asks again day after day),
+// plus each loan granted. Records: [day, amount, surcharge, granted, who].
+function noteDemand(b, books, who, amt, x, served) {
+  const d = b.dem || (b.dem = []), i = d.findIndex(e => !e[3] && e[4] === who); if (i >= 0) d.splice(i, 1);
+  if (!served && amt > Math.max(0, b.eq / CAP_REQ - books.get(b.id).L)) return;   // a loan its equity doesn't allow is no sign its money is too cheap (bankRaise)
+  d.push([S.day, amt, Math.round(x * 100) / 100, served ? 1 : 0, who]);
+}
+// An application at offer o: the highest surcharge at which they'd still take it (up to alt, their next-best offer).
+function noteAsk(o, q, books, accept, served, alt = Infinity) {
+  const b = o.b, hi = Math.min(alt, o.r + Math.max(0, (o.top ?? o.s) - b.rate)), r = maxRateOf(o, q, accept, o.r, hi);
+  noteDemand(b, books, q.who, q.amt, (b.lam || 0) + (r == null ? 0 : r - o.r), served);
+}
+// An offer turned down on price: they'd have taken it only with less of the surcharge (counted if some of it would do).
+function notePrice(o, q, books, accept) {
+  const lam = o.b.lam || 0; if (!(lam > 0)) return;
+  const r = maxRateOf(o, q, accept, o.r - lam, o.r);
+  if (r != null) noteDemand(o.b, books, q.who, q.amt, lam + r - o.r, false);
+}
+// The month's money to lend (what it lent of it, plus what it could lend today), and the surcharge at which the demand
+// fits money M (scarceAt; savRateFor asks it how the surcharge would move with more savings).
+function scarceMoney(b, books) {
+  const d0 = S.day - DEM_DAYS, k = books.get(b.id); b.dem = (b.dem || []).filter(e => e[0] > d0);
+  const cash = k ? Math.max(0, Math.floor(Math.min(b.res, b.res + ibSpare(b, books) - RESERVE * k.D))) : 0;   // its vault's limits (equity is raised, not priced: bankRaise)
+  return cash + b.dem.reduce((a, e) => a + (e[3] ? e[1] : 0), 0);
+}
+function scarceAt(b, M) {
+  const xs = (b.dem || []).filter(e => e[2] >= 0 && e[1] <= M).sort((u, v) => v[2] - u[2] || u[0] - v[0] || u[1] - v[1]);
+  let cum = 0;
+  for (const e of xs) { cum += e[1]; if (cum > M) return Math.round(e[2] * 100 + 1) / 100; }   // a cent above the first borrower it can't fit
+  return 0;
+}
+const scarcePrice = (b, books) => scarceAt(b, scarceMoney(b, books));
 // Borrowers as the bank sees them.
 const otherPays = c => S.loans.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0) + bizPayOf(c) + Math.round(c.debt / 24);   // their loan payments a month
 // rentIn: a home bought to let, the rent the bank expects it to bring a month (letWorth: public letting
@@ -2017,7 +2081,7 @@ function repairLoan(c, h, p) {
   const value = houseValue(h) - (owed ? owed.bal : 0); if (value < amt) return false;
   const books = bookMap(), worth = repairWorth(h), pays = o => repairCostAt(p, o) <= worth, q = mortTerm(c, amt, value, 0, 0, pays).q;
   let o = null;
-  if (owed) { const b = S.firms[owed.bk], x = b.closed ? null : offerFrom(b, q); if (x && !pays(x)) S.repDeclined = (S.repDeclined || 0) + 1; o = x && pays(x) && canLend(b, amt, books) ? x : null; if (x && pays(x) && !o) b.ratDay += amt; }
+  if (owed) { const b = S.firms[owed.bk], x = b.closed ? null : offerFrom(b, q); if (x && !pays(x)) { S.repDeclined = (S.repDeclined || 0) + 1; notePrice(x, q, books, pays); } o = x && pays(x) && canLend(b, amt, books) ? x : null; if (x && pays(x)) noteAsk(x, q, books, pays, !!o); if (x && pays(x) && !o) b.ratDay += amt; }
   else { o = bestOffer(q, books, c, 0, pays); if (!o && q.why === "price") S.repDeclined = (S.repDeclined || 0) + 1; }
   if (!o) return false;
   const b = o.b; b.res -= amt; c.cash += amt; c.repFund = (c.repFund || 0) + amt; signLoan(b, o, amt, o.n); S.repLoans = (S.repLoans || 0) + 1; S.repLent = (S.repLent || 0) + amt;
@@ -2128,22 +2192,18 @@ function cutDeposits(bk, amt) {
 //    rivals, borrowers take the lowest offer, so a bank that charges more than its rivals signs little and comes back down.
 //    The test pauses while b.lam > 0: then it can't lend all it's asked for anyway, so a higher rate always looks better
 //    (the same loans at more interest) and it would charge for scarcity twice.
-//  - b.lam, what its scarce money costs: on a day it turned away a borrower whose lowest acceptable offer was its own
-//    (no money to lend above the legal reserve, or equity at its minimum), it rises LAM_UP; on a day with nobody turned
-//    away it falls LAM_DOWN. It rises even while the bank can lend nobody anything: the money that comes back (repayments,
-//    new savings) then goes to the borrowers who pay the most, not to whoever asks first, and its savers see the higher
-//    rate (savRateFor). So when it has little left to lend, its rates climb until its money goes to
-//    the borrowers who offer the most, instead of it turning people away at a rate that's too low; no rule looks at how
-//    full the vault is.
+//  - b.lam, what its scarce money costs (scarcePrice): the lowest surcharge at which the demand from the borrowers who
+//    applied to it in the last month (what each asked for, and the most each would have paid) fits the money it had to
+//    lend, so its money goes to the borrowers who offer the most instead of to whoever asks first; zero when the demand
+//    at its base rate fits. Its savers see the higher rate (savRateFor).
 const RATE_MIN = 1, RATE_STEP = 0.5, RATE_WIN = 91, BX_KEEP = 1 - 1 / 730, PRIOR_END = 0.1;
 const loanEnd = b => b.bx.bal > 0 ? Math.min(1, b.bx.ended / b.bx.bal * 365) : PRIOR_END;   // share of its mortgages ending early a year
-function bankRateDay(b, M) {
+function bankRateDay(b, M, books = bookMap()) {
   const x = b.bx;
   if (x.bal === 0 && M > 0) { x.bal = M * 730; x.ended = M * 2 * PRIOR_END; }   // before any record: loans end at PRIOR_END a year
   x.bal = x.bal * BX_KEEP + M; x.ended *= BX_KEEP; x.loss *= BX_KEEP;
   const q = b.rq;
-  const lam = b.lam || 0;
-  b.lam = Math.round((b.ratDay <= 0 ? Math.max(0, lam - LAM_DOWN) : lam + LAM_UP) * 100) / 100;
+  b.lam = scarcePrice(b, books);
   q.rat += b.ratDay / RATE_WIN; b.ratM += b.ratDay; b.ratDay = 0;
   if (b.lam <= 0 && ++q.days >= RATE_WIN) {                           // paused while money is scarce (b.lam prices that)
     q.w[q.k] = q.val; q.lent += q.made; q.made = 0; q.val = 0; q.days = 0;
@@ -2211,16 +2271,25 @@ function interbankDay(books) {
 //  - Savings rate (monthly), the one that pays it best (savRateFor): over every rate from 0 to its own lending rate, the
 //    savings it would win from rivals or lose to them (savers move when a year's extra interest beats their cost of
 //    switching, saverCost), times what a dollar of savings earns it, less the interest on all its savings. A dollar of
-//    savings earns its own rate on what it may lend (1 − RESERVE), times the share of its lendable money that is lent out
-//    (all of it while b.lam > 0 or it borrows overnight); or the overnight rate if a rival is short and that pays more.
+//    savings earns its own rate on what it may lend (1 − RESERVE), with what scarce money would cost at the money it would
+//    then have (scarceAt), times the share of its lendable money that would be lent out (all of it while its money is
+//    scarce or it borrows overnight; savings won beyond that sit idle until lent); the part its rivals are short overnight earns the overnight rate if that pays more.
 //  - Savers (monthly, when the month's interest is paid): each moves to the best-paying bank if a year's extra interest on
 //    their savings beats their cost of switching.
 //  - Liquidity: a bank that refused a withdrawal (empty vault) on LIQ_DAYS days in a row fails too.
 function savRateFor(b, books, cands, used0) {
   const rivals = bankList().filter(o => o !== b), D = books.get(b.id).D;
-  const k = books.get(b.id), spare = Math.max(0, b.res - RESERVE * k.D), used = used0 != null ? used0 : b.lam > 0 || b.ibOwe > 0 || b.ibShort > 0 ? 1 : k.L / Math.max(1, k.L + spare);
-  const rivalShort = rivals.some(o => o.ibShort > 0 || o.ibOwe > 0 || o.lam > 0);
-  const Vd = (1 - RESERVE) * Math.max(b.rate * used, rivalShort && S.ib ? S.ib.rate : 0);
+  const k = books.get(b.id), spare = Math.max(0, b.res - RESERVE * k.D);
+  // the share of its lendable money lent out if its savings came to Dn: the new money sits idle unless it's lent
+  const used1 = Dn => used0 != null ? used0 : (b.ibOwe > 0 || b.ibShort > 0) && Dn <= D ? 1 : k.L / Math.max(1, k.L + Math.max(0, spare + (1 - RESERVE) * (Dn - D)));
+  // What its savings earn it if they come to Dn: each lendable dollar (1 − RESERVE) earns its base rate plus what scarce
+  // money would cost at the money it would then have (scarceAt: more savings, less scarcity), times the share it lends
+  // (all of it while its money is scarce); the first dollars of what its rivals are short overnight earn the overnight
+  // rate instead, if that pays more (only as much as they're short: the rest has no overnight borrower).
+  const base = b.rate - (b.lam || 0), M0 = scarceMoney(b, books), ibR = S.ib ? S.ib.rate : 0;
+  const N = rivals.reduce((a, o) => a + (o.ibShort || 0) + (o.ibOwe || 0), 0);
+  const earn = Dn => { const lend = (1 - RESERVE) * Dn, lam = scarceAt(b, M0 + (1 - RESERVE) * (Dn - D)), own = (base + lam) * (lam > 0 ? 1 : used1(Dn));
+    return (lend * own + Math.max(0, ibR - own) * Math.min(N, lend)) / 100; };
   // Its own savers keep less in pocket when savings pay more (cashKeep): the pocket cash each would bank (or take out)
   // at rate t, about 1.5 of a keep (the middle of the band they hold), as far as their pocket or savings go.
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);
@@ -2238,7 +2307,7 @@ function savRateFor(b, books, cands, used0) {
     const t = Math.round(Math.max(0, t0) * 100) / 100;
     const inflow = t > top ? rivals.reduce((a, o) => a + books.get(o.id).D * share(t - o.sav), 0) : 0;
     const outflow = top > t ? D * share(top - t) : 0, Dn = D + inflow - outflow + pocket(t);
-    const P = (Vd - t) * Dn;
+    const P = earn(Dn) - t * Dn / 100;
     if (P > bestP + 1e-6) { bestP = P; best = t; }
   }
   return best;
