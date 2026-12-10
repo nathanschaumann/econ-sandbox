@@ -150,14 +150,15 @@
       <div class="map-host" id="hostMap" hidden>
         <div class="map-bar">
           <span class="seg" id="segMapLabel"><button data-v="value" class="on">Property value</button><button data-v="rent">Rent</button></span>
-          <span class="key"><i style="background:#d92d5b"></i>For sale</span>
-          <span class="key"><i style="background:#2a78d6"></i>Rented</span>
-          <span class="key"><i style="background:#3f4a5c"></i>Owner lives here</span>
-          <span class="key"><i style="background:#b9c0cc"></i>Empty</span>
-          <span class="key"><i style="background:#8a4b2a"></i>Destroyed lot</span>
-          <span class="key" data-tip="An apartment building: its number of apartments in the corner, their average value (or rent) on the tag. Each apartment is its own home, sold or let on its own. Hover to list them."><i class="sq" style="background:#0f7f7e"></i>Apartments</span>
-          <span class="key" data-tip="A business building: owned by the business or leased from a landlord. Its size follows the business's buildings. Hover for details."><i class="sq" style="background:#8b5cc4"></i>Business</span>
-          <span class="key" data-tip="An empty business building, for lease (and for sale after 60 days). Any business can move in; empty a year, it's sold to builders for homes."><i class="sq" style="background:#fff;border:1.5px solid #8b5cc4"></i>Business space empty</span>
+          <span class="key"><i class="sq" style="background:#f43f5e"></i>For sale</span>
+          <span class="key"><i class="sq" style="background:#3b82f6"></i>Rented</span>
+          <span class="key"><i class="sq" style="background:#475569"></i>Owner lives here</span>
+          <span class="key"><i class="sq" style="background:#fff;border:1.5px solid #94a3b8"></i>Empty</span>
+          <span class="key"><i class="sq" style="background:#fff;border:1.5px solid #b45309"></i>Destroyed lot</span>
+          <span class="key" data-tip="An apartment building: its number of apartments in the corner, and the cheapest asking price if any are for sale. Each apartment is its own home, sold or let on its own. Hover to list them."><i class="sq" style="background:#14b8a6"></i>Apartments</span>
+          <span class="key" data-tip="A business building: owned by the business or leased from a landlord. It grows with the business's buildings. Hover for details."><i class="sq" style="background:#8b5cf6"></i>Business</span>
+          <span class="key" data-tip="An empty business building, for lease (and for sale after 60 days). Any business can move in; empty a year, it's sold to builders for homes."><i class="sq" style="background:#fff;border:1.5px solid #c4b5fd"></i>Business space empty</span>
+          <span class="key" data-tip="Bigger house = worth more (or higher rent, in Rent view). Price tags show only on homes for sale (in Rent view, the asking rent on empty homes for rent). Hover any lot for its value, owner and rent.">Size = value</span>
           <span class="spacer"></span><span id="mapCount"></span>
         </div>
         <div class="map-wrap"><canvas id="cvMap"></canvas></div>
@@ -189,8 +190,8 @@
 <script>
 if (location.hash.includes("selftest")) addEventListener("error", e => { document.getElementById("selftest").textContent += "ERROR " + e.message + " @" + e.lineno + "\n"; });
 </script>
-<script src="sim.js?v=146ccae024"></script>
-<script src="ui.js?v=8f115bc9f4"></script>
+<script src="sim.js?v=ac7cbf9c1d"></script>
+<script src="ui.js?v=ab67c55aa4"></script>
 <script>/* phones: this is a dense desktop dashboard, so say so first (once per visit) */(function(){if(innerWidth>=700||sessionStorage.getItem('econPhoneOk'))return;var d=document.createElement('div');d.id='phoneNote';d.innerHTML='<div><h2>Econ Sandbox</h2><p>This simulation is a big dashboard of tables and charts. It works best on a computer.</p><button type="button">Open it anyway</button><a href="https://nschaumann.com/economics/">← All Projects</a></div>';var w=document.querySelector('.page-wrap');if(w)w.style.display='none';d.querySelector('button').onclick=function(){sessionStorage.setItem('econPhoneOk','1');d.remove();if(w)w.style.display=''};document.body.appendChild(d)})();</script>
 <script>/* visitor counter: one anonymous ping per page, no cookies (stats at cities-game.up.railway.app/stats) */(function(){try{if(location.protocol==='file:'||/^(localhost|127\.|\[::1\])/.test(location.hostname))return;var k='ns_vid',v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}var s=location.host,p=location.pathname;if(s==='nschaumann.com'){var f=p.split('/')[1];if(f)s+='/'+f}navigator.sendBeacon('https://cities-game.up.railway.app/api/hit',new Blob([JSON.stringify({site:s,path:p,vid:v,ref:document.referrer})],{type:'text/plain'}))}catch(e){}})();</script>
 </body>

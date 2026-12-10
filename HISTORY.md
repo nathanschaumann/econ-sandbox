@@ -3380,3 +3380,11 @@ CPI 845 → 1,084, real GDP a person $13.3k → $12.2k, money adds up every day.
   `marketWorthGap` (money conserved in both); the banks section fails `saversMoveToBetterRate` on both (plus a Node-only
   `disUI is not defined` error) and, with the fix only, `bankFounded` (its fixture's richest adult on seed 7, day 60, no
   longer gets founding terms; not traced).
+
+## 2026-12-10: shares valued on what a business can pay now
+Seed 7 trace: funds bid up a dying startup on its last year's dividends (25 workers to 1, value kept rising), owned 99%
+of it, lost half their wealth when it closed (index 111 → 24), and kept ~all their money in shares while savings paid
+<1%. Fixes: divYear capped at current earnings (flowM); no workers → closing value; the fund plan's floor only as far
+as return over savings is worth its risk. Seed 7, 2,500 days: no bubble or crash at day 1890; funds keep $1-3M in
+savings (was ~$0). quick.sh (4×5 yrs) old → new: unemployment 2.57% → 1.42%, mortgages 20.7% → 10.7%, real GDP/person
+$9,009 → $9,623, bank failures/seed 0.5 → 0.3, stock index 147 → 72, funds' loan rate 51.7% → 43.7%.

@@ -4608,7 +4608,10 @@ function reqYield() {
 function divYear(f) {
   let s = 0; for (const d of f.divLog) if (d.day > S.day - 365) s += d.ps;
   const age = S.day - f.founded;
-  if (age >= 365) return s;
+  // A year's payouts count only as far as it can keep paying them (Nathan, 2026-12-10: funds valued a dying business on
+  // last year's dividends): at most what it earns its owners a year now, its recent paydays' change in free cash (flowM,
+  // weighted to the last ~10 paydays), once it has a few paydays of record. (A bank's earnings aren't tracked this way.)
+  if (age >= 365) return f.g !== BANK && (f.flowN || 0) >= 3 ? Math.min(s, Math.max(0, f.flowM || 0) * 365 / params.payday / f.shares) : s;
   // A business started after day 0, under a year old: what it is expected to earn its owners a year (ownersEarnY: its
   // founder's forecast, with its own record taking over as it builds one), not its payouts or sales so far scaled to a year.
 // (Nathan 2026-12-06.) Its first sales are lumpy, so scaling them to a year would value its shares far too high.
@@ -4650,6 +4653,9 @@ const closeValPS = f => Math.max(0, cashPS(f) + (closeFetch(f) - (f.loan != null
 function fundPS(f) {
   const ry = ownReq(f), carry = cashPS(f) + divYear(f) / ry;
   if (f.closed || f.g === BANK) return carry;
+  // A business with no workers (looking for staff, f.vacant) earns nothing until it hires: valued as heading for closure
+  // (Nathan, 2026-12-10), at what closing would pay its owners.
+  if (f.vacant > 0) return closeValPS(f);
   return earnView(f) / ry <= closeFetch(f) ? closeValPS(f) : carry;
 }
 // No momentum (Nathan 2026-12-06): a rising share price tells a buyer nothing about what the business will pay them (growing
@@ -5097,7 +5103,9 @@ const assetVar = f => f.fv ?? RV0;
 // gets er ÷ (risk aversion × variance) of the fund's money, at most all of it (its market maker's own values and risk aversion; er = a year's
 // dividends plus closing the gap to its value, over the price, less the savings rate), as people weighed their own
 // shares. The whole plan is then sized: at least the fund's money less the cash it keeps (fundCashWant; its clients put
-// the rest in to hold shares and sized their stakes by their own risk aversion), more when the plan's expected return
+// the rest in to hold shares and sized their stakes by their own risk aversion), but that floor only as far as the plan's
+// return over its savings rate is worth its risk (kRaw(rf); Nathan, 2026-12-10: the rest stays in its savings when shares
+// don't clearly beat the bank), more when the plan's expected return
 // over r (the cost of the extra money: a loan's rate) is worth its risk (its own spread plus the common swing of all
 // businesses' earnings values, S.vfv) to its market maker. Returns { k: what each business's share is multiplied by,
 // w: Map(f.id -> share before k), kAt(r): k at the extra money's rate r, kRaw(r): k from return and risk alone (what
@@ -5111,7 +5119,7 @@ function fundPlan(F, fund, r, pxOf, fs) {
   }
   if (!(S0 > 0)) return { k: 0, w, kAt: () => 0, kRaw: () => 0, C: 0 };
   const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), E = Math.max(0, fundEq(F, fund)), C = Math.min(E, fundCashWant(F, e - rf, fund));
-  const own = E > 0 ? 1 - C / E : 0, kRaw = r => Math.max(0, (e - r) / (ra * Math.max(1e-6, v))) / S0, kAt = r => Math.max(own / S0, kRaw(r));
+  const own = E > 0 ? 1 - C / E : 0, kRaw = r => Math.max(0, (e - r) / (ra * Math.max(1e-6, v))) / S0, kAt = r => Math.max(Math.min(own / S0, kRaw(rf)), kRaw(r));
   return { k: kAt(r), w, kAt, kRaw, C };
 }
 // The cash F keeps (cents): up to where one more dollar of cash saves as much in expected forced-sale losses as it would

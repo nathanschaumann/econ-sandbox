@@ -339,6 +339,10 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   (`closeValPS`, with its capital at `closeFetch`). A business under a year old is valued on `ownersEarnY` (its founder's forecast, its
   record taking over), not early payouts scaled up. Each person's value = fundamentals × market mood × their own view
   (`valueOf`, `OPINION_SD`). No momentum.
+- **Valued on what it can pay now** (Nathan, 2026-12-10, after funds bid up a dying business on its last year's
+  dividends and lost half their wealth when it closed): a year's dividends count only up to what it earns its owners
+  now (`divYear`: at most its recent paydays' change in free cash, `flowM`, a year; not banks). A business with no
+  workers (looking for staff, `f.vacant`) is valued at what closing would pay (`fundPS`).
 - **Trading activity** (Nathan, 2026-12-06): each person has a fixed activity 0..1 (`investAct`): the most active look
   daily, the most passive every 90 days (`LOOK_MAX_DAYS`, `lookChance`), at funds and (holders) at their own shares.
 - **New businesses' shares** (`openingAsk`, Nathan, 2026-12-06): the founder asks high and lowers each day nobody buys;
@@ -376,7 +380,9 @@ money with a market maker", "market makers can compete for clients by charging l
   dividends plus closing the gap to its value, over the price; variance = earnings risk `f.fv`, plus the common swing of all businesses' earnings values `S.vfv` on the whole book;
   never share-price swings: Nathan, 2026-12-07, "the funds shouldn't be influenced by price volatility").
   The plan is sized to at least the fund's money less the cash it keeps (clients put the rest in to hold shares and
-  sized their stakes by their own risk aversion), more when its expected return over a loan's rate is worth its risk
+  sized their stakes by their own risk aversion), but that floor only as far as the plan's return over its savings rate
+  is worth its risk (`kRaw(rf)`; Nathan, 2026-12-10: the rest stays in its savings when shares don't clearly beat the
+  bank), more when its expected return over a loan's rate is worth its risk
   (its own spread plus the index's swings on every dollar). The fund's money is counted at the market maker's own values
   (`fundEq`), so its own sales don't mark it down and push its asks lower. **Quotes**: the reservation price (where it
   wants exactly what it holds; `fundResPx`, closed form) ± its learned spread, sized toward the target at those prices;

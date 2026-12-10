@@ -1453,11 +1453,29 @@ const tHome = new DataTable({
   onRender: () => updateToolbar(),
 });
 
-/* ---- Map: a top-down street map with a price tag on every home ---- */
+/* ---- Map: a top-down street map, a little house or shop on every lot (Nathan, 2026-12-10: mockup C) ----
+   Colour = status, size = value (or rent); a price tag only on homes for sale (or for rent, in Rent view); hover for the rest. */
 const cvMap = document.getElementById("cvMap");
 ui.mapLabel = ["value", "rent"].includes(lsGet("econ.mapLabel")) ? lsGet("econ.mapLabel") : "value";
 let mapGeom = [], mapRuins = 0;
-const MAP_COL = { sale: "#d92d5b", rent: "#2a78d6", own: "#3f4a5c", empty: "#b9c0cc", biz: "#8b5cc4", apt: "#0f7f7e" };
+const MAP_COL = { sale: "#f43f5e", rent: "#3b82f6", own: "#475569", empty: "#ffffff", biz: "#8b5cf6", apt: "#14b8a6" };
+const MAP_EDGE = { sale: "#be123c", rent: "#1d4ed8", own: "#1e293b", empty: "#94a3b8", biz: "#6d28d9", apt: "#0f766e" };
+// The icons, drawn in a 24×24 box centred on (cx, by), its bottom edge at by; s = the box's side in px.
+function mapIcon(ctx, kind, cx, by, s, fill, edge) {
+  const k = s / 24, X = x => cx + (x - 12) * k, Y = y => by + (y - 24) * k;
+  ctx.lineWidth = 1.5; ctx.lineJoin = "round"; ctx.fillStyle = fill; ctx.strokeStyle = edge; ctx.beginPath();
+  if (kind === "house") { ctx.moveTo(X(3), Y(12)); ctx.lineTo(X(12), Y(4)); ctx.lineTo(X(21), Y(12)); ctx.lineTo(X(21), Y(23)); ctx.lineTo(X(3), Y(23)); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (kind === "shop") { ctx.rect(X(3), Y(10), 18 * k, 13 * k); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(X(2), Y(10)); ctx.lineTo(X(4), Y(5)); ctx.lineTo(X(20), Y(5)); ctx.lineTo(X(22), Y(10)); ctx.stroke(); }
+  else if (kind === "apt") { ctx.rect(X(5), Y(1), 14 * k, 22 * k); ctx.fill(); ctx.stroke(); ctx.strokeStyle = "#ffffff"; ctx.beginPath();
+    for (let r = 0; r < 4; r++) for (const x of [9, 13]) { ctx.moveTo(X(x), Y(5 + 4 * r)); ctx.lineTo(X(x + 2), Y(5 + 4 * r)); } ctx.stroke(); }
+  else if (kind === "ruin") { ctx.moveTo(X(3), Y(22)); ctx.lineTo(X(21), Y(22)); ctx.moveTo(X(6), Y(22)); ctx.lineTo(X(9), Y(16)); ctx.lineTo(X(12), Y(19)); ctx.lineTo(X(14), Y(14)); ctx.lineTo(X(18), Y(22)); ctx.stroke(); }
+}
+// A small price tag under an icon.
+function mapTag(ctx, txt, cx, y, col) {
+  ctx.font = '700 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const tw = ctx.measureText(txt).width + 6; ctx.fillStyle = "rgba(255, 255, 255, 0.9)"; ctx.beginPath(); ctx.roundRect(cx - tw / 2, y - 6, tw, 12, 3); ctx.fill();
+  ctx.fillStyle = col; ctx.fillText(txt, cx, y + 0.5);
+}
 const lotAddr = lot => `${(lot % MAP_W + 1) * 10 + 100} ${STREETS[Math.floor(lot / MAP_W) % STREETS.length]} St`;
 function propStatus(P) {
   if (P.occ < 0) return P.sale ? "Empty, for lease or sale" : "Empty, for lease";
@@ -1471,95 +1489,69 @@ function drawMap() {
   const nAve = Math.floor((MAP_W - 1) / avenueEvery);
   const cw = (w - road - nAve * road) / MAP_W, rowH = (h - 4) / MAP_H;
   if (!(cw > 0 && rowH > 0)) return;   // the map isn't laid out yet (hidden or zero width): nothing to draw
-  // land, blocks, roads
-  ctx.fillStyle = "#e9efe3"; ctx.fillRect(0, 0, w, h);
+  // ground, avenues, streets (named on the street, under each row of lots)
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
   const xOf = x => road / 2 + x * cw + Math.floor(x / avenueEvery) * road;
-  for (let y = 0; y < MAP_H; y++) { const ry = y * rowH + rowH - 4; ctx.fillStyle = "#fbfbf8"; ctx.fillRect(0, ry, w, 7); }
-  for (let a = 1; a <= nAve; a++) { const ax = xOf(a * avenueEvery) - road; ctx.fillStyle = "#fbfbf8"; ctx.fillRect(ax, 0, road, h); }
-  ctx.strokeStyle = "#dfe3d6"; ctx.lineWidth = 1;
-  for (let y = 0; y < MAP_H; y++) { const ry = Math.round(y * rowH + rowH - 4) + .5; ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(w, ry); ctx.stroke(); }
-  // street names on the avenues' left
-  ctx.font = '9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = "#9aa3b2"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  for (let y = 0; y < MAP_H; y++) ctx.fillText(STREETS[y % STREETS.length] + " St", 3, y * rowH + rowH - 0.5);
-  // The town centre, where the businesses are.
+  for (let a = 1; a <= nAve; a++) { const ax = xOf(a * avenueEvery) - road; ctx.fillStyle = "#f1f5f9"; ctx.fillRect(ax + 2, 0, road - 4, h); }
+  ctx.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  for (let y = 0; y < MAP_H; y++) ctx.fillText(STREETS[y % STREETS.length] + " St", 4, y * rowH + rowH - 4.5);
+  // The town centre, where the businesses are: a soft patch.
   { const ccx = xOf(TOWN_CX) + cw / 2, ccy = TOWN_CY * rowH + rowH / 2 - 4;
-    ctx.strokeStyle = "rgba(146, 64, 14, 0.55)"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.ellipse(ccx, ccy, cw * 1.1, rowH * 0.75, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.fillStyle = "rgba(254, 243, 199, 0.6)"; ctx.beginPath(); ctx.roundRect(ccx - cw * 1.5, ccy - rowH * 1.3, cw * 3, rowH * 2.6, 40); ctx.fill(); }
+  const lotBottom = y => y * rowH + rowH - 11, iconMax = Math.max(10, Math.min(cw * 0.6, rowH - 14));
   mapGeom = [];
   { const used = new Set(liveHouses().map(x => x.lot)); let n = 0;   // lots where a building was destroyed and nothing has been built since: shown for 3 years
     for (const i of bizLotIdx()) if (S.lots[i].biz.u >= BIZ_EMPTY_U) used.add(i);
-    ctx.strokeStyle = "#8a4b2a"; ctx.lineWidth = 1.5;
     for (const [lot, day] of Object.entries(S.dis ? S.dis.rubble : {})) {
       if (used.has(+lot) || S.day - day > 1095) continue; n++;
-      const lx = +lot % MAP_W, ly = Math.floor(+lot / MAP_W), cx = xOf(lx) + cw / 2, cy = ly * rowH + rowH / 2 - 4;
-      ctx.fillStyle = "#c9b8a6"; ctx.fillRect(cx - cw * 0.32, cy - rowH * 0.32, cw * 0.64, rowH * 0.5);
-      ctx.beginPath(); ctx.moveTo(cx - 7, cy - 7); ctx.lineTo(cx + 7, cy + 7); ctx.moveTo(cx + 7, cy - 7); ctx.lineTo(cx - 7, cy + 7); ctx.stroke();
+      const lx = +lot % MAP_W, ly = Math.floor(+lot / MAP_W);
+      mapIcon(ctx, "ruin", xOf(lx) + cw / 2, lotBottom(ly), iconMax * 0.8, "none", "#b45309");
     }
     mapRuins = n; }
-  const font = '600 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
-  ctx.font = font; ctx.textAlign = "center";
+  // Each home's amount (value, or rent in Rent view); icons are sized against the town's largest.
+  const amtOf = hs => { const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
+    return ui.mapLabel === "rent" ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * rentF(hs)) : (hs.sale ? hs.sale.ask : houseValue(hs)); };
+  const homes = liveHouses(), aMax = Math.max(1, ...homes.map(amtOf)), sizeOf = a => iconMax * (0.55 + 0.45 * Math.sqrt(Math.max(0, a) / aMax));
   let shown = 0;
-  const aptB = new Map();                                                // apartment buildings, by lot
-  for (const hs of liveHouses()) {
+  const aptB = new Map(), tags = [];                                    // apartment buildings, by lot; price tags drawn last, over the icons
+  for (const hs of homes) {
     if (hs.apt) { if (!aptB.has(hs.lot)) aptB.set(hs.lot, []); aptB.get(hs.lot).push(hs); continue; }
-    const cx = xOf(hs.x) + cw / 2, cy = hs.y * rowH + rowH / 2 - 4;
-    const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
-    const amount = ui.mapLabel === "rent"
-      ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * rentF(hs))
-      : (hs.sale ? hs.sale.ask : houseValue(hs));
-    const txt = kUSD(amount);
-    const tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
-    const hov = ui.mapHover === hs.id;
-    // little house footprint under the tag
-    ctx.fillStyle = "#d8dccf"; ctx.fillRect(cx - cw * 0.32, cy - rowH * 0.32, cw * 0.64, rowH * 0.5);
-    ctx.fillStyle = hov ? "#111827" : MAP_COL[st];
-    ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 8); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(cx - 4, cy + th / 2 - 1); ctx.lineTo(cx + 4, cy + th / 2 - 1); ctx.lineTo(cx, cy + th / 2 + 4); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.fillText(fitText(ctx, txt, tw - 4), cx, cy + 0.5);
+    const cx = xOf(hs.x) + cw / 2, by = lotBottom(hs.y), cy = hs.y * rowH + rowH / 2 - 4;
+    const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent", a = amtOf(hs), hov = ui.mapHover === hs.id;
+    mapIcon(ctx, "house", cx, by, sizeOf(a), hov ? "#111827" : MAP_COL[st], hov ? "#111827" : MAP_EDGE[st]);
+    if (ui.mapLabel === "rent" ? st === "empty" && hs.ownerC >= 0 : st === "sale") tags.push([ui.mapLabel === "rent" ? fmtUSD(a / 100, 0) + "/mo" : kUSD(a), cx, by + 6, MAP_EDGE[st === "sale" ? "sale" : "empty"]]);
     mapGeom.push({ id: hs.id, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
     shown++;
   }
-  // Apartment buildings: a taller footprint (floors drawn as lines) and a teal tag with how many apartments and their
-  // average value (or rent); hover lists them.
+  // Apartment buildings: a tall teal building with how many apartments in the corner (and the cheapest ask, if any are
+  // for sale); hover lists them.
   let nApt = 0;
-  const unitAmt = hs => { const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent";
-    return ui.mapLabel === "rent" ? (st === "rent" ? hs.rent : st === "empty" ? hs.rentAsk : S.mkt.rent * rentF(hs)) : (hs.sale ? hs.sale.ask : houseValue(hs)); };
   for (const [lot, us] of aptB) {
-    const lx = lot % MAP_W, ly = Math.floor(lot / MAP_W), cx = xOf(lx) + cw / 2, cy = ly * rowH + rowH / 2 - 4, hov = ui.mapHover === "a" + lot;
-    const fw = cw * 0.7, fh = rowH * 0.62, fl = Math.min(6, Math.ceil(us.length / 2));
-    ctx.fillStyle = "#b7d7d6"; ctx.fillRect(cx - fw / 2, cy - fh * 0.62, fw, fh);
-    ctx.strokeStyle = "#8fbcbb"; ctx.lineWidth = 1; for (let k = 1; k < fl; k++) { const yy = Math.round(cy - fh * 0.62 + fh * k / fl) + .5; ctx.beginPath(); ctx.moveTo(cx - fw / 2, yy); ctx.lineTo(cx + fw / 2, yy); ctx.stroke(); }
-    const txt = kUSD(us.reduce((a, x) => a + unitAmt(x), 0) / us.length), tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16;
-    ctx.fillStyle = hov ? "#111827" : MAP_COL.apt;
-    ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 3); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(cx - 4, cy + th / 2 - 1); ctx.lineTo(cx + 4, cy + th / 2 - 1); ctx.lineTo(cx, cy + th / 2 + 4); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.fillText(fitText(ctx, txt, tw - 4), cx, cy + 0.5);
-    { const nt = String(us.length), bw = Math.max(13, ctx.measureText(nt).width + 6), bx = cx + tw / 2 - 2, by = cy - th / 2 - 2;   // the count badge
-      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(bx - bw / 2, by - 6.5, bw, 13, 6.5); ctx.fill();
-      ctx.strokeStyle = hov ? "#111827" : MAP_COL.apt; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = hov ? "#111827" : MAP_COL.apt; ctx.fillText(nt, bx, by + 0.5); }
+    const lx = lot % MAP_W, ly = Math.floor(lot / MAP_W), cx = xOf(lx) + cw / 2, by = lotBottom(ly), cy = ly * rowH + rowH / 2 - 4, hov = ui.mapHover === "a" + lot;
+    const s = iconMax * 1.05; mapIcon(ctx, "apt", cx, by, s, hov ? "#111827" : MAP_COL.apt, hov ? "#111827" : MAP_EDGE.apt);
+    { ctx.font = '700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";   // the count badge
+      const nt = String(us.length), bw = Math.max(13, ctx.measureText(nt).width + 6), bx = cx + s * 0.38, yb = by - s + 2;
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(bx - bw / 2, yb - 6.5, bw, 13, 6.5); ctx.fill();
+      ctx.strokeStyle = hov ? "#111827" : MAP_EDGE.apt; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = hov ? "#111827" : MAP_EDGE.apt; ctx.fillText(nt, bx, yb + 0.5); }
+    const forSale = us.filter(x => x.sale); if (ui.mapLabel !== "rent" && forSale.length) tags.push([kUSD(Math.min(...forSale.map(x => x.sale.ask))) + (forSale.length > 1 ? "+" : ""), cx, by + 6, MAP_EDGE.sale]);
     mapGeom.push({ id: "a" + lot, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
     nApt += us.length;
   }
-  // Business buildings: a square tag, purple when in use, outlined when empty; the footprint grows with the building.
+  // Business buildings: a shop, purple when in use, outlined when empty; it grows with the building.
   let nBiz = 0, nLeased = 0, nEmpty = 0;
   for (const i of bizLotIdx()) {
-    const P = S.lots[i].biz, lx = i % MAP_W, ly = Math.floor(i / MAP_W), cx = xOf(lx) + cw / 2, cy = ly * rowH + rowH / 2 - 4;
-    const fr = Math.min(1, Math.sqrt(P.u / LOT_U)), fw = cw * (0.3 + 0.55 * fr), fh = rowH * (0.25 + 0.4 * fr);
-    if (P.u >= BIZ_EMPTY_U) { ctx.fillStyle = P.u > LOT_U ? "#a993c9" : "#d6cce6"; ctx.fillRect(cx - fw / 2, cy - fh * 0.62, fw, fh); }
-    const amount = ui.mapLabel === "rent" ? (P.occ < 0 ? P.rentAsk : P.of === P.occ ? bizRentMkt(i) : P.rent) : (P.sale ? P.sale.ask : propVal(i));
-    const txt = kUSD(amount), tw = Math.min(cw + 6, ctx.measureText(txt).width + 8), th = 16, hov = ui.mapHover === "b" + i, empty = P.occ < 0;
-    ctx.fillStyle = hov ? "#111827" : empty ? "#fff" : MAP_COL.biz;
-    ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 2); ctx.fill();
-    if (empty && !hov) { ctx.strokeStyle = MAP_COL.biz; ctx.lineWidth = 1.5; ctx.stroke(); }
-    ctx.fillStyle = hov ? "#111827" : MAP_COL.biz; ctx.beginPath(); ctx.moveTo(cx - 4, cy + th / 2 - (empty ? 0 : 1)); ctx.lineTo(cx + 4, cy + th / 2 - (empty ? 0 : 1)); ctx.lineTo(cx, cy + th / 2 + 4); ctx.fill();
-    ctx.fillStyle = empty && !hov ? MAP_COL.biz : "#fff"; ctx.fillText(fitText(ctx, txt, tw - 4), cx, cy + 0.5);
+    const P = S.lots[i].biz, lx = i % MAP_W, ly = Math.floor(i / MAP_W), cx = xOf(lx) + cw / 2, by = lotBottom(ly), cy = ly * rowH + rowH / 2 - 4;
+    const fr = Math.min(1, Math.sqrt(P.u / LOT_U)), hov = ui.mapHover === "b" + i, empty = P.occ < 0;
+    mapIcon(ctx, "shop", cx, by, iconMax * (0.6 + 0.45 * fr), hov ? "#111827" : empty ? "#ffffff" : MAP_COL.biz, hov ? "#111827" : empty ? "#c4b5fd" : MAP_EDGE.biz);
     mapGeom.push({ id: "b" + i, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
     if (empty) nEmpty++; else { nBiz++; if (P.of !== P.occ) nLeased++; }
   }
+  for (const [t, x, y, c] of tags) mapTag(ctx, t, x, y, c);
   { const ccx = xOf(TOWN_CX) + cw / 2, ty = (TOWN_CY + 1) * rowH - 1, t = "Town centre";   // on the street below the centre, over everything
     ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; const tw = ctx.measureText(t).width + 8;
     ctx.fillStyle = "rgba(255, 255, 255, 0.92)"; ctx.beginPath(); ctx.roundRect(ccx - tw / 2, ty - 6, tw, 12, 4); ctx.fill();
-    ctx.fillStyle = "rgba(146, 64, 14, 0.95)"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, ccx, ty + 0.5); }
+    ctx.fillStyle = "#92400e"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, ccx, ty + 0.5); }
   ctx.textBaseline = "alphabetic";
   const forSale = liveHouses().filter(x => x.sale).length;
   const nFirms = openFirms().filter(f => f.g !== BANK && hasSpace(f)).length;
