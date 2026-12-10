@@ -7115,6 +7115,11 @@ function recordHistory() {
       const r = h.bkRate[b.id] || (h.bkRate[b.id] = new Array(n - 1).fill(null)), v = h.bkSav[b.id] || (h.bkSav[b.id] = new Array(n - 1).fill(null));
       r.push(b.closed ? null : b.rate); v.push(b.closed ? null : b.sav); }
     h.ibRate.push(S.ib ? S.ib.rate : null); }
+  // What borrowers actually pay on each kind of open loan (balance-weighted, %/yr; null while there are none):
+  // businesses' own loans (capital, wages, builders' construction), founders' and buyers' loans for a business, funds' loans.
+  { const avg = (L, ok) => { let b = 0, br = 0; for (const l of L) if (!l.closed && l.bal > 0 && ok(l)) { b += l.bal; br += l.bal * l.rate; } return b ? br / b : null; };
+    for (const k of ["rBizL", "rFound", "rFund"]) if (!h[k]) h[k] = Array(h.rate.length - 1).fill(null);
+    h.rBizL.push(avg(S.cl, () => true)); h.rFound.push(avg(S.bl, l => !l.mm)); h.rFund.push(avg(S.bl, l => l.mm)); }
   { let vb = 0, vm = 0; for (const f of S.firms) if (!f.closed) { vb += capValB(f); vm += f.km * (S.pmY || kPrices().m); }   // business capital, dollars (chart: machines at their 180-day average price, so it doesn't jump with the daily price)
     h.capB.push(vb / 100); h.capM.push(vm / 100); S.invCum += S.invDay; S.invDay = 0; h.invCum.push(S.invCum / 100); }                   // %/yr on new mortgages; average business-loan offer
   recordCpi(h);

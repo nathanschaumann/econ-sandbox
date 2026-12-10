@@ -702,8 +702,9 @@ cvTech.addEventListener("mousemove", e => {
 });
 cvTech.addEventListener("mouseleave", () => { ui.hoverTech = null; hideChartTip(); drawTech(); });
 
-/* ---- Mortgage rate: one line per bank, plus the interbank overnight rate (dashed), %/yr ---- */
+/* ---- Interest rates: each bank's mortgage rate, the interbank overnight rate, and what each kind of business loan pays, %/yr ---- */
 const cvRate = document.getElementById("cvRate");
+const LOAN_SER = [["rBizL", "Business loans", "#334155"], ["rFound", "Founder loans", "#c026d3"], ["rFund", "Fund loans", "#0891b2"]];
 const BANK_COLS = ["#2a78d6", "#eb6834", "#1a9e77", "#8b5cc4", "#d4a20b", "#d92d5b", "#3fa7c9", "#7a5c3a"];
 const bankCol = id => { const ids = Object.keys(S.hist.bkRate).map(Number).sort((a, b) => a - b); return BANK_COLS[Math.max(0, ids.indexOf(id)) % BANK_COLS.length]; };
 let rateGeom = null;
@@ -723,7 +724,8 @@ function drawRate() {
   const H = S.hist, ib = ibSmooth(), len = H.rate.length, [i0, i1] = rangeIdx(len);
   const ids = Object.keys(H.bkRate).map(Number).filter(id => H.bkRate[id].slice(i0, i1 + 1).some(v => v != null)).sort((a, b) => a - b);
   const open = ids.filter(id => H.bkRate[id][i1] != null), gone = ids.filter(id => H.bkRate[id][i1] == null);
-  const items = open.map(id => [S.firms[id].name, bankCol(id), false]).concat([["Interbank (30-day avg)", COL.muted, true]]).concat(gone.length ? [[gone.length === 1 ? "Failed bank" : "Failed banks", COL.grid, false]] : []);
+  const loans = LOAN_SER.map(([k, n, c]) => [H[k] || [], n, c]).filter(([a]) => a.slice(i0, i1 + 1).some(v => v != null));
+  const items = open.map(id => [S.firms[id].name + " mortgages", bankCol(id), false]).concat(loans.map(([, n, c]) => [n, c, false])).concat([["Interbank (30-day avg)", COL.muted, true]]).concat(gone.length ? [[gone.length === 1 ? "Failed bank" : "Failed banks", COL.grid, false]] : []);
   const gap = 14, sw = 14, place = []; { let x = 36, row = 0; ctx.font = FONT;   // legend rows along the top, wrapping when they don't fit
     for (const [n] of items) { const tw = ctx.measureText(n).width; if (x > 36 && x + sw + 4 + tw > w - 4) { row++; x = 36; } place.push([x, 6 + row * 13, tw]); x += sw + 4 + tw + gap; } }
   const rows = place.length ? place.at(-1)[1] / 13 + 0.5 | 0 : 0;
@@ -731,19 +733,21 @@ function drawRate() {
   let mx = 0;
   for (const id of ids) for (let i = i0; i <= i1; i++) mx = Math.max(mx, H.bkRate[id][i] || 0);
   for (let i = i0; i <= i1; i++) mx = Math.max(mx, ib[i] || 0);
+  for (const [a] of loans) for (let i = i0; i <= i1; i++) mx = Math.max(mx, a[i] || 0);
   const py = yAxis(ctx, area, 0, Math.max(1, mx * 1.08), t => `${+t.toFixed(1)}%`, 3);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
   for (const id of gone) line(ctx, H.bkRate[id], i0, i1, px, py, COL.grid, 1.5);
   line(ctx, ib, i0, i1, px, py, COL.muted, 1);
+  for (const [a, , c] of loans) line(ctx, a, i0, i1, px, py, c, 1.5);
   for (const id of open) line(ctx, H.bkRate[id], i0, i1, px, py, bankCol(id));
   ctx.textAlign = "left";
   items.forEach(([n, c, dash], k) => { const [x, y] = place[k];
     ctx.fillStyle = c; ctx.fillRect(x, y + (dash ? 0.5 : 0), sw, dash ? 1.5 : 3);
     ctx.fillStyle = COL.muted; ctx.fillText(n, x + sw + 4, y + 1); });
   const legendAll = rows <= 2 && place.every(([x, , tw]) => x + sw + 4 + tw <= w);
-  const labs = open.map(id => [H.bkRate[id][i1], bankCol(id)]).concat([[ib[i1], COL.muted]]).filter(l => l[0] != null).map(([v, c]) => [v, py(v), c]).sort((a, b) => a[1] - b[1]);
+  const labs = open.map(id => [H.bkRate[id][i1], bankCol(id)]).concat(loans.map(([a, , c]) => [a[i1], c])).concat([[ib[i1], COL.muted]]).filter(l => l[0] != null).map(([v, c]) => [v, py(v), c]).sort((a, b) => a[1] - b[1]);
   for (let k = 1; k < labs.length; k++) if (labs[k][1] - labs[k - 1][1] < 12) labs[k][1] = labs[k - 1][1] + 12;
   if (labs.length && labs.at(-1)[1] > area.y1 + 4) labs.at(-1)[1] = area.y1 + 4;   // a stack pushed below the axis moves up instead of overlapping
   for (let k = labs.length - 2; k >= 0; k--) if (labs[k + 1][1] - labs[k][1] < 12) labs[k][1] = labs[k + 1][1] - 12;
@@ -753,7 +757,7 @@ function drawRate() {
   if (d != null && d >= i0 && d <= i1) {
     const hx = Math.round(px(d)) + .5;
     ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
-    for (const [v, col] of ids.map(id => [H.bkRate[id][d], bankCol(id)]).concat([[ib[d], COL.muted]])) if (v != null) {
+    for (const [v, col] of ids.map(id => [H.bkRate[id][d], bankCol(id)]).concat(loans.map(([a, , c]) => [a[d], c])).concat([[ib[d], COL.muted]])) if (v != null) {
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(v), 5, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, py(v), 4, 0, 7); ctx.fill();
     }
   }
@@ -767,7 +771,8 @@ cvRate.addEventListener("mousemove", e => {
   const rows = rateGeom.ids.filter(id => H.bkRate[id][d] != null).sort((x, y) => H.bkRate[x][d] - H.bkRate[y][d])
     .map(id => `<span class="sw" style="background:${bankCol(id)}"></span>${esc(S.firms[id].name)}: <b>${H.bkRate[id][d].toFixed(2)}%</b> mortgages, ${H.bkSav[id][d].toFixed(2)}% savings`);
   const ibv = ibSmooth()[d], bv = H.bizRate[d];
-  showChartTip(`Day ${d}<br>${rows.join("<br>")}` + (ibv == null ? "" : `<br>Interbank overnight (30-day avg): ${ibv.toFixed(2)}%`) + (bv == null ? "" : `<br><span style="opacity:.7">Business loans: ${bv.toFixed(2)}% on average from the cheapest bank</span>`), e.clientX, e.clientY);
+  const lrows = LOAN_SER.map(([k, n, c]) => [(H[k] || [])[d], n, c]).filter(([v]) => v != null).map(([v, n, c]) => `<br><span class="sw" style="background:${c}"></span>${n}: <b>${v.toFixed(2)}%</b> on average, on what's owed`);
+  showChartTip(`Day ${d}<br>${rows.join("<br>")}` + lrows.join("") + (ibv == null ? "" : `<br>Interbank overnight (30-day avg): ${ibv.toFixed(2)}%`) + (bv == null ? "" : `<br><span style="opacity:.7">A new business loan today: ${bv.toFixed(2)}% on average from the cheapest bank</span>`), e.clientX, e.clientY);
   drawRate();
 });
 cvRate.addEventListener("mouseleave", () => { ui.hoverRate = null; hideChartTip(); drawRate(); });
