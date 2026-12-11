@@ -453,7 +453,8 @@ money with a market maker", "market makers can compete for clients by charging l
   value, but still feeds `essDay`, landlords' rent yardstick and an owner's own `keepWorth`/`repairWorth` (see Open).
 - **Empty lots by supply and demand** (`lotValues`): recent empty-lot sales weighed with the builders' bid (the best
   design's profit at the cheapest crew cost), discounted for when the lot would really be built on (`lotDiscount`,
-  `S.lotWait`).
+  `S.lotWait`: only committed work ahead, the builders' backlogs and homes on order, not every more profitable empty lot;
+  at today's crews or, with a long queue, the queue over `BUILD_T`, since crews grow to it; Nathan, 2026-12-11).
 - **Keeping a home costs** the cheaper of repairing it and running it down (`keepMonth`); a rent stream is worth the more
   of "kept up" and "run down" (`incomeValue`).
 
