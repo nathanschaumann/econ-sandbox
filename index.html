@@ -11,7 +11,7 @@
 <meta property="og:description" content="A small town economy you can watch run: jobs, prices, homes, banks, businesses and inequality.">
 <meta property="og:url" content="https://nschaumann.com/econ-sandbox/">
 <meta property="og:image" content="https://nschaumann.com/econ-sandbox/og.png">
-<link rel="stylesheet" href="style.css?v=bae4ad1874">
+<link rel="stylesheet" href="style.css?v=3e5ed6f324">
 </head>
 <body>
 <div class="page-wrap">
@@ -65,7 +65,7 @@
       </div>
       <div class="row2" style="flex: 1.2 1 0; margin-top: 10px">
         <div class="sec">
-          <div class="sec-h"><b data-tip="What $100 put into every business on day 0 (weighted by market value) would be worth now, with all dividends reinvested. New businesses and new shares don't move it; a business that closes counts for one last day, at what its owners got a share on closing. Hover for the day's trades.">Stock index</b></div>
+          <div class="sec-h"><b data-tip="What $100 put into every business on day 0 (weighted by market value) would be worth now, with all dividends reinvested. New businesses and new shares don't move it; a business that closes counts for one last day, at what its owners got a share on closing. Hover for the day's trades. Best savings: what $100 put in a savings account on day 0 would be worth, moved each day to whichever bank pays savers the most, its interest added as it is earned.">Stock index</b><span class="spacer"></span><span class="legend"><span><i style="background:var(--s1)"></i>Stocks</span><span><i style="background:var(--s3)"></i>Best savings</span></span></div>
           <div class="cv-wrap"><canvas id="cvIndex"></canvas></div>
         </div>
         <div class="sec">
@@ -190,8 +190,8 @@
 <script>
 if (location.hash.includes("selftest")) addEventListener("error", e => { document.getElementById("selftest").textContent += "ERROR " + e.message + " @" + e.lineno + "\n"; });
 </script>
-<script src="sim.js?v=ac7cbf9c1d"></script>
-<script src="ui.js?v=ab67c55aa4"></script>
+<script src="sim.js?v=c05af18fca"></script>
+<script src="ui.js?v=81fa9c6b62"></script>
 <script>/* phones: this is a dense desktop dashboard, so say so first (once per visit) */(function(){if(innerWidth>=700||sessionStorage.getItem('econPhoneOk'))return;var d=document.createElement('div');d.id='phoneNote';d.innerHTML='<div><h2>Econ Sandbox</h2><p>This simulation is a big dashboard of tables and charts. It works best on a computer.</p><button type="button">Open it anyway</button><a href="https://nschaumann.com/economics/">← All Projects</a></div>';var w=document.querySelector('.page-wrap');if(w)w.style.display='none';d.querySelector('button').onclick=function(){sessionStorage.setItem('econPhoneOk','1');d.remove();if(w)w.style.display=''};document.body.appendChild(d)})();</script>
 <script>/* visitor counter: one anonymous ping per page, no cookies (stats at cities-game.up.railway.app/stats) */(function(){try{if(location.protocol==='file:'||/^(localhost|127\.|\[::1\])/.test(location.hostname))return;var k='ns_vid',v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}var s=location.host,p=location.pathname;if(s==='nschaumann.com'){var f=p.split('/')[1];if(f)s+='/'+f}navigator.sendBeacon('https://cities-game.up.railway.app/api/hit',new Blob([JSON.stringify({site:s,path:p,vid:v,ref:document.referrer})],{type:'text/plain'}))}catch(e){}})();</script>
 </body>

@@ -5300,7 +5300,10 @@ function closeFund(F) {
     return;
   }
   // The last fund: shared out in kind by claim (each holder's stake; its market maker also the loans, which become theirs).
-  const debt = bizLoanOf(F), claims = holders.map(p => [p, stakeIn(p, F).u * navOf(F)]);
+  // (A claim is never below zero: a fund worth less than its loans at market prices leaves its clients nothing, and its
+  // market maker, who takes on the loans, everything. A negative claim once shrank the total, so the shares paid out
+  // were more than the fund had and its account went below zero for good.)
+  const debt = bizLoanOf(F), claims = holders.map(p => [p, Math.max(0, stakeIn(p, F).u * navOf(F))]);
   for (const l of fundLoans(F)) l.ci = m.id - 1;
   if (debt > 0) claims.push([m, debt]);
   const tot = claims.reduce((a, c) => a + c[1], 0) || 1;
@@ -7069,13 +7072,11 @@ function recordHistory() {
     h.techAll.push(sw > 0 ? st / sw : null); }
   // Money supply (Nathan, 2026-12-06). M1: the money people and businesses can spend on demand, their cash
   // plus their bank savings (withdrawable any day), banks' own cash left out. It starts at the town's base money (S.total,
-  // ~M0) and grows as banks lend savings back out. M2: M1 plus the retirement funds' cash and savings, which belong to
-  // savers but are locked until they retire; the game has no time deposits or money-market funds, so that is the only
-  // less-liquid money. A save from before these existed starts them blank.
+  // ~M0) and grows as banks lend savings back out. (M2, adding the retirement funds' locked money, was taken out: Nathan,
+  // 2026-12-11; that money has its own charts.) A save from before this existed starts it blank.
   { let m1 = 0; for (const c of S.cit) if (!c.trust) m1 += c.cash + c.dep; for (const f of S.firms) if (f.g !== BANK) m1 += f.cash + (f.dep || 0);
-    const t = S.trust != null ? S.cit[S.trust] : null, m2 = m1 + (t ? t.cash + t.dep : 0);
-    for (const k of ["m1", "m2"]) if (!h[k]) h[k] = Array(h.rsAvg.length).fill(null);
-    h.m1.push(m1 / 100); h.m2.push(m2 / 100); }
+    if (!h.m1) h.m1 = Array(h.rsAvg.length).fill(null);
+    h.m1.push(m1 / 100); }
   if (!h.mmN) h.mmN = Array(h.rsAvg.length).fill(null);
   h.mmN.push(S.cit.filter(c => c.mm && !c.dead).length);   // market makers at work
   // Money in market makers' funds (dollars, unit holders' money at market prices) and what the funds owe banks.

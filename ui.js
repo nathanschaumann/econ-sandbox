@@ -238,12 +238,14 @@ function drawMoney() {
   const { ctx, w, h } = prep(cvMoney);
   const len = S.hist.citCash.length, [i0, i1] = rangeIdx(len);
   const area = { x0: 44, x1: w - 62, y0: 6, y1: h - 16 };
-  const py = yAxis(ctx, area, 0, S.total / 100, shortUSD, 4);
+  const cc = smooth(S.hist.citCash, params.payday).map(v => v / 100), fc = smooth(S.hist.firmCash, params.payday).map(v => v / 100);
+  const vc = smooth(S.hist.vault, params.payday).map(v => v / 100);
+  let lo = 0, hi = S.total / 100;                                       // the town's base money, stretched to fit every line in view
+  for (const a of [cc, fc, vc]) for (let i = i0; i <= i1; i++) { lo = Math.min(lo, a[i]); hi = Math.max(hi, a[i]); }
+  const py = yAxis(ctx, area, lo < 0 ? lo * 1.05 : 0, hi * 1.02, shortUSD, 4);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  const cc = smooth(S.hist.citCash, params.payday).map(v => v / 100), fc = smooth(S.hist.firmCash, params.payday).map(v => v / 100);
-  const vc = smooth(S.hist.vault, params.payday).map(v => v / 100);
   line(ctx, vc, i0, i1, px, py, COL.s3); line(ctx, fc, i0, i1, px, py, COL.s2); line(ctx, cc, i0, i1, px, py, COL.s1);
   // direct labels at line ends, nudged apart so they never overlap
   const labs = [[cc[i1], py(cc[i1])], [fc[i1], py(fc[i1])], [vc[i1], py(vc[i1])]].sort((a, b) => a[1] - b[1]);
@@ -277,7 +279,11 @@ function drawSave() {
   const area = { x0: 44, x1: w - 40, y0: 6, y1: h - 16 };
   let mn = 0, mx = 5;
   for (let i = i0; i <= i1; i++) if (data[i] != null) { mn = Math.min(mn, data[i]); mx = Math.max(mx, data[i]); }
-  const py = yAxis(ctx, area, mn, mx, t => Math.round(t) + "%", 3);
+  // The axis stops at -100% and +100%: when the month's income is tiny (funds' loan interest, taken out of their clients'
+  // income, can nearly cancel it) the rate runs to thousands of percent for a day or two and would flatten everything else.
+  // Days past the edge are drawn at the edge; hovering shows the true number.
+  mn = Math.max(mn, -100); mx = Math.min(mx, 100);
+  const py0 = yAxis(ctx, area, mn, mx, t => Math.round(t) + "%", 3), py = v => py0(Math.min(mx, Math.max(mn, v)));
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   if (mn < 0) { const y = Math.round(py(0)) + .5; ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
@@ -337,30 +343,40 @@ cvVel.addEventListener("mousemove", e => {
 });
 cvVel.addEventListener("mouseleave", () => { ui.hoverVel = null; hideChartTip(); drawVel(); });
 
-/* ---- Stock index: total return (dividends reinvested), market-cap weighted, 100 at the start ---- */
+/* ---- Stock index: total return (dividends reinvested), market-cap weighted, 100 at the start; and $100 in savings at the
+   best rate any bank pays savers each day (Nathan, 2026-12-11), interest added daily ---- */
+function bestSavings() {
+  const H = S.hist, n = H.index.length, ids = Object.keys(H.bkSav).map(Number), out = new Array(n);
+  let v = 100; for (let d = 0; d < n; d++) {
+    if (d > 0) { let best = 0; for (const id of ids) { const r = H.bkSav[id][d - 1]; if (r != null && r > best) best = r; } v *= 1 + best / 100 / 365; }
+    out[d] = v; }
+  return out;
+}
 const cvIndex = document.getElementById("cvIndex");
 let indexGeom = null;
 function drawIndex() {
   const { ctx, w, h } = prep(cvIndex);
-  const data = S.hist.index, len = data.length, [i0, i1] = rangeIdx(len);
+  const data = S.hist.index, len = data.length, [i0, i1] = rangeIdx(len), sav = bestSavings();
   const area = { x0: 36, x1: w - 34, y0: 6, y1: h - 16 };
   let mn = Infinity, mx = -Infinity;
-  for (let i = i0; i <= i1; i++) { mn = Math.min(mn, data[i]); mx = Math.max(mx, data[i]); }
+  for (let i = i0; i <= i1; i++) { mn = Math.min(mn, data[i], sav[i]); mx = Math.max(mx, data[i], sav[i]); }
   mn = Math.min(mn, 100); mx = Math.max(mx, 100);
   const py = yAxis(ctx, area, Math.max(0, mn * 0.95), mx * 1.02, t => String(Math.round(t)), 3);
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   { const y = Math.round(py(100)) + .5; ctx.strokeStyle = COL.axis; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); ctx.setLineDash([]); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
   ctx.textAlign = "right"; ctx.fillText(`${i1}`, area.x1, area.y1 + 9);
-  line(ctx, data, i0, i1, px, py, COL.s1);
-  ctx.textAlign = "left"; ctx.fillStyle = COL.text; ctx.fillText(String(Math.round(data[i1])), area.x1 + 6, py(data[i1]));
+  line(ctx, sav, i0, i1, px, py, COL.s3); line(ctx, data, i0, i1, px, py, COL.s1);
+  { const labs = [[data[i1], py(data[i1])], [sav[i1], py(sav[i1])]].sort((a, b) => a[1] - b[1]);   // end labels, nudged apart
+    if (labs[1][1] - labs[0][1] < 12) labs[1][1] = labs[0][1] + 12;
+    ctx.textAlign = "left"; ctx.fillStyle = COL.text; for (const [v, y] of labs) ctx.fillText(String(Math.round(v)), area.x1 + 6, y); }
   const d = ui.hoverIndex;
   if (d != null && d >= i0 && d <= i1) {
     const hx = Math.round(px(d)) + .5;
     ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, area.y0); ctx.lineTo(hx, area.y1); ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(data[d]), 5, 0, 7); ctx.fill(); ctx.fillStyle = COL.s1; ctx.beginPath(); ctx.arc(hx, py(data[d]), 4, 0, 7); ctx.fill();
+    for (const [v, c] of [[sav[d], COL.s3], [data[d], COL.s1]]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, py(v), 5, 0, 7); ctx.fill(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, py(v), 4, 0, 7); ctx.fill(); }
   }
-  indexGeom = { area, i0, i1 };
+  indexGeom = { area, i0, i1, sav };
 }
 cvIndex.addEventListener("mousemove", e => {
   if (!indexGeom) return;
@@ -368,7 +384,8 @@ cvIndex.addEventListener("mousemove", e => {
   const f = Math.min(1, Math.max(0, (e.clientX - r.left - a.x0) / (a.x1 - a.x0)));
   const d = Math.round(indexGeom.i0 + f * (indexGeom.i1 - indexGeom.i0)), H = S.hist; ui.hoverIndex = d;
   let t30 = 0, v30 = 0; for (let i = Math.max(0, d - 29); i <= d; i++) { t30 += H.trades[i]; v30 += H.vol[i]; }
-  showChartTip(`Day ${d}: <b>${H.index[d].toFixed(1)}</b> <span style="opacity:.7">(${fmtPct(H.index[d] - 100)} vs start)</span><br>That day: ${fmtNum(H.trades[d])} trades, ${fmtC(H.vol[d])}<br>Last 30 days: ${fmtNum(t30)} trades, ${fmtC(v30)}`, e.clientX, e.clientY);
+  const sv = indexGeom.sav[d];
+  showChartTip(`Day ${d}: stocks <b>${H.index[d].toFixed(1)}</b> <span style="opacity:.7">(${fmtPct(H.index[d] - 100)} vs start)</span><br>Best savings <b>${sv.toFixed(1)}</b> <span style="opacity:.7">(${fmtPct(sv - 100)})</span><br>That day: ${fmtNum(H.trades[d])} trades, ${fmtC(H.vol[d])}<br>Last 30 days: ${fmtNum(t30)} trades, ${fmtC(v30)}`, e.clientX, e.clientY);
   drawIndex();
 });
 cvIndex.addEventListener("mouseleave", () => { ui.hoverIndex = null; hideChartTip(); drawIndex(); });
@@ -777,16 +794,16 @@ const MINIS = [
     extra: d => `<br><span style="opacity:.7">${fmtNum(S.hist.birthCum[d])} born, ${fmtNum(S.hist.deathCum[d])} died since day 0</span>` },
   { id: "births", title: "Births and deaths per year", tip: "Babies born and people who died in the past 365 days (since day 0 during the first year).",
     series: [{ d: () => perYear(S.hist.birthCum), name: "Births" }, { d: () => perYear(S.hist.deathCum), name: "Deaths" }], fmt: v => fmtNum(v), int: true, lo: 0, legend: true },
-  { id: "ages", title: "Population by age", full: true, custom: true, tip: "Everyone alive today in 10-year age bands, youngest at the bottom. Each bar is centred and split into children, people working, adults out of work and retirees. Hover a band for its numbers.",
-    series: [{ name: "Children" }, { name: "Working" }, { name: "Out of work" }, { name: "Retired" }], legend: true },
+  { id: "ages", title: "Population by age", full: true, custom: true, tip: "Everyone alive today in 10-year age bands, youngest at the bottom. Each bar is centred and split into children, people working for a business, market makers (running funds, no employer), adults out of work and retirees. Hover a band for its numbers.",
+    series: [{ name: "Children" }, { name: "Working" }, { name: "Market makers", col: "#d9a514" }, { name: "Out of work", col: "var(--s3)" }, { name: "Retired", col: "var(--s4)" }], legend: true },
   { id: "capital", title: "Business capital", full: true, tip: "What all businesses' buildings and machines would cost to replace today, after wear and tear. Buildings come from the builders and last decades (about 3% wears out a year); machines come from manufacturers and wear out about 10% a year. Businesses buy more when the extra output is worth more than the interest and wear; storms and earthquakes destroy some.",
     series: [{ d: () => S.hist.capB, name: "Buildings" }, { d: () => S.hist.capM, name: "Machines" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
     extra: () => `<br><span style="opacity:.7">Today: ${fmtC(coLoanTotal(), 0)} owed on business loans for capital; ${fmtC(S.kScrap, 0)} scrapped and ${fmtC(S.kLostDis, 0)} destroyed by disasters since day 0</span>` },
   { id: "techAll", title: "Technology (overall)", tip: "How much the town's workers produce per hour with today's methods, against day 0 (1.00× = day 0): each industry's technology, weighted by how many people work in it today. Banks aren't counted. Technology by industry shows each one.",
     series: [{ d: () => S.hist.techAll || [] }], fmt: v => v.toFixed(2) + "×", axis: v => v.toFixed(v < 2 ? 2 : 1) + "×", ref: 1 },
-  { id: "msupply", title: "Money supply (M1, M2)", full: true, get ref() { return typeof S !== "undefined" && S ? S.total / 100 : null; },
-    tip: "M1: money people and businesses can spend any day, their cash plus their bank savings. M2: M1 plus the retirement funds' cash and savings, locked until people retire. Dashed line: the town's base money, which never changes. They grow above it as banks lend savings back out: a loan's money gets spent and saved again, while the first saver still has theirs.",
-    series: [{ d: () => S.hist.m1 || [], name: "M1" }, { d: () => S.hist.m2 || [], name: "M2" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true },
+  { id: "msupply", title: "Money supply (M1)", full: true, get ref() { return typeof S !== "undefined" && S ? S.total / 100 : null; },
+    tip: "M1: money people and businesses can spend any day, their cash plus their bank savings. Dashed line: the town's base money, which never changes. M1 grows above it as banks lend savings back out: a loan's money gets spent and saved again, while the first saver still has theirs.",
+    series: [{ d: () => S.hist.m1 || [], name: "M1" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0 },
   { id: "mm", title: "Market makers", tip: "How many townspeople work as market makers each day. A market maker runs a fund for a living. Townspeople invest in shares only through a fund; each market maker decides what its fund holds, offers to buy shares a little under what it thinks they're worth to it and sell a little over, and charges its clients a yearly fee. People join when they expect the fees and their trading to pay more than their job, and quit when they don't.",
     series: [{ d: () => S.hist.mmN || [] }], fmt: v => fmtNum(v), int: true, lo: 0 },
   { id: "fundBS", title: "Funds' balance sheet", tip: "What all the market makers' funds hold together: money on hand (what came in today and isn't banked yet; banked each evening, so usually near zero), savings at their banks, and shares at today's share prices. Borrowed: what they owe banks, on the other side of the books. What the funds are worth to their clients is the first three less what they owe.",
@@ -825,7 +842,7 @@ const MINIS = [
     const full = MINIS[i].full, grp = full ? [MINIS[i]] : MINIS.slice(i, i + 2).filter(m => !m.full);
     i += grp.length;
     const row = document.createElement("div"); row.className = "row2"; row.style.cssText = "flex: 1.2 1 0; margin-top: 10px" + (grp.length === 1 ? "; grid-template-columns: 1fr" : "");
-    row.innerHTML = grp.map(m => `<div class="sec"><div class="sec-h"><b data-tip="${esc(typeof m.tip === "function" ? "Share of households living in a home they own. The US is about 65%." : m.tip)}">${esc(m.title)}</b>${m.legend ? `<span class="spacer"></span><span class="legend">${m.series.map((x, k) => `<span><i style="background:var(--s${k + 1})"></i>${x.name}</span>`).join("")}</span>` : ""}</div><div class="cv-wrap"><canvas id="cvMini_${m.id}"></canvas></div></div>`).join("");
+    row.innerHTML = grp.map(m => `<div class="sec"><div class="sec-h"><b data-tip="${esc(typeof m.tip === "function" ? "Share of households living in a home they own. The US is about 65%." : m.tip)}">${esc(m.title)}</b>${m.legend ? `<span class="spacer"></span><span class="legend">${m.series.map((x, k) => `<span><i style="background:${x.col || `var(--s${k + 1})`}"></i>${x.name}</span>`).join("")}</span>` : ""}</div><div class="cv-wrap"><canvas id="cvMini_${m.id}"></canvas></div></div>`).join("");
     host.parentNode.insertBefore(row, host);
   }
 }
@@ -887,12 +904,12 @@ function drawMini(m) {
   m.geom = { area, i0, i1 };
 }
 // Population pyramid: today's people in 10-year bands, centred bars split by what they do.
-const PYR_BAND = 10, PYR_TOP = 90;
+const PYR_BAND = 10, PYR_TOP = 90, PYR_COLS = [COL.s1, COL.s2, "#d9a514", COL.s3, COL.s4];
 function pyramidData() {
-  const n = PYR_TOP / PYR_BAND + 1, rows = Array.from({ length: n }, () => [0, 0, 0, 0]);
+  const n = PYR_TOP / PYR_BAND + 1, rows = Array.from({ length: n }, () => [0, 0, 0, 0, 0]);
   for (const c of S.live) {
     const a = (S.day - c.born) / 365, b = Math.min(n - 1, Math.floor(a / PYR_BAND));
-    rows[b][isMinor(c) ? 0 : c.retired ? 3 : c.job >= 0 ? 1 : 2]++;
+    rows[b][isMinor(c) ? 0 : c.retired ? 4 : c.job >= 0 ? 1 : c.mm ? 2 : 3]++;   // (market makers have no employer, but they are working, not unemployed)
   }
   return rows;
 }
@@ -905,7 +922,7 @@ function drawPyramid(m) {
   rows.forEach((r, b) => {
     const tot = r.reduce((a, v) => a + v, 0), y = area.y1 - (b + 1) * bh, hgt = Math.max(2, bh - 2), hov = m.hover === b;
     let x = cx - tot * sc / 2;
-    r.forEach((v, k) => { if (!v) return; ctx.fillStyle = MINI_COLS[k]; ctx.globalAlpha = m.hover == null || hov ? 1 : 0.45; ctx.fillRect(x, y + 1, Math.max(1, v * sc - (v * sc > 3 ? 1 : 0)), hgt); x += v * sc; });
+    r.forEach((v, k) => { if (!v) return; ctx.fillStyle = PYR_COLS[k]; ctx.globalAlpha = m.hover == null || hov ? 1 : 0.45; ctx.fillRect(x, y + 1, Math.max(1, v * sc - (v * sc > 3 ? 1 : 0)), hgt); x += v * sc; });
     ctx.globalAlpha = 1;
     ctx.textAlign = "right"; ctx.fillStyle = COL.muted; ctx.fillText(pyrLabel(b), area.x0 - 6, y + bh / 2);
     ctx.textAlign = "left"; ctx.fillStyle = COL.text; ctx.fillText(fmtNum(tot), Math.max(cx + tot * sc / 2, cx) + 6, y + bh / 2);
@@ -917,7 +934,7 @@ function pyramidHover(m, e) {
   const r = m.cv.getBoundingClientRect(), g = m.geom, y = e.clientY - r.top, b = Math.floor((g.area.y1 - y) / g.bh);
   if (b < 0 || b >= g.n) { m.hover = null; hideChartTip(); drawPyramid(m); return; }
   m.hover = b; const row = pyramidData()[b], tot = row.reduce((a, v) => a + v, 0);
-  showChartTip(`Ages ${pyrLabel(b)}: <b>${fmtNum(tot)}</b>` + m.series.map((x, k) => row[k] ? `<br><span class="sw" style="background:${MINI_COLS[k]}"></span>${x.name} <b>${fmtNum(row[k])}</b>` : "").join(""), e.clientX, e.clientY);
+  showChartTip(`Ages ${pyrLabel(b)}: <b>${fmtNum(tot)}</b>` + m.series.map((x, k) => row[k] ? `<br><span class="sw" style="background:${PYR_COLS[k]}"></span>${x.name} <b>${fmtNum(row[k])}</b>` : "").join(""), e.clientX, e.clientY);
   drawPyramid(m);
 }
 function drawMiniTip(m) {
