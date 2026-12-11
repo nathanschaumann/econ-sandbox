@@ -429,7 +429,8 @@ money with a market maker", "market makers can compete for clients by charging l
   retiring or dying. Market makers are out of the workforce.
 - **Closing a fund** (`closeFund`): clients, holdings, loans and business property move to the largest other fund at both
   funds' unit values (nobody gains or loses); with no other fund, loans become the market maker's own and everything is
-  shared out in kind by claim; a broke fund pays the banks its cash and the rest is its market maker's debt.
+  shared out in kind by claim (a claim is never below zero: a fund worth less than its loans leaves its clients
+  nothing, and the market maker who takes on the loans everything); a broke fund pays the banks its cash and the rest is its market maker's debt.
 - **Banks raising equity** sell new shares to the funds (what each plan wants at that price, from spare cash) and the
   retirement pool (`bankRaise`); a forced sale's last resort is the fund with the most cash that values the share at
   the price.
