@@ -7,15 +7,20 @@ const IND = [
   { id: "util",    ind: "Utilities",     good: "Power & water",   kind: "Essential",  w: 3,   rate: 62.1, price: 5,   per: 13 , spoil: 1, top: 3, master: 4, capWk: 40, rd: 0.75, aB: 0.15, aM: 0.15 },
   { id: "build",   ind: "Construction",  good: "New homes",       kind: "Homes",      w: 3,   rate: 0,  price: 90000, per: 0.002 / 0.55, spoil: 0, shop: false, wantLabel: "Housing", top: 3.5, master: 5, capWk: 8, rd: 0.5, aB: 0, aM: 0.06 },   // aB 0: builders and repairers work on their customers' lots, not in a building of their own
   { id: "health",  ind: "Healthcare",    good: "Doctor visits",   kind: "Essential",  w: 3,   rate: 0.14, price: 170, per: 0.39, spoil: 1, top: 6, master: 10, capWk: 30, rd: 0.3, aB: 0.08, aM: 0.12 },
-  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 16.56, price: 10, per: 6.6, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7, aB: 0.05, aM: 0.25 },
+  { id: "transit", ind: "Transit",       good: "Rides",           kind: "Basic",      w: 2,   rate: 15, trip: true, price: 2, per: 150, spoil: 1, top: 2, master: 2, capWk: 12, rd: 0.7, aB: 0.05, aM: 0.25 },
   { id: "rest",    ind: "Restaurants",   good: "Meals out",       kind: "Comfort",    w: 1.2, rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 2.5, master: 3, capWk: 10, rd: 0.5, aB: 0.08, aM: 0.04 },
   { id: "mfg",     ind: "Manufacturing", good: "Household goods", kind: "Comfort",    w: 1.2, rate: 4.14,  price: 25,  per: 2.6, spoil: 0.02, top: 3, master: 4, capWk: 24, rd: 1, aB: 0.1, aM: 0.2 },
   { id: "edu",     ind: "Education",     good: "Classes",         kind: "Investment", w: 1,   rate: 2.76,  price: 100,  per: 0.66, spoil: 1, top: 5, master: 8, capWk: 20, rd: 0.3, aB: 0.09, aM: 0.03 },
   { id: "ent",     ind: "Entertainment", good: "Shows & games",   kind: "Luxury",     w: 1,   rate: 13.8, price: 15,   per: 4.4, spoil: 1, top: 5, master: 8, capWk: 6, rd: 0.7, aB: 0.1, aM: 0.05 },
   { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4, aB: 0, aM: 0.08 },
   { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 20, rd: 0, aB: 0, aM: 0 },   // capWk: a new bank's equity
+  // Cars (Nathan, 2026-12-11): electric cars, their charging (power bought from Utilities: inp) and their repairs. size: a day's want per
+  // person the town's starting businesses are sized for (cars, charging and repairs are wanted by driving, not as wants that grow on their own).
+  { id: "cars",    ind: "Car making",    good: "Electric cars",   kind: "Durable",    w: 1,   rate: 0, size: 0.003, dur: true, price: 20000, per: 0.02, spoil: 0, top: 3, master: 4, capWk: 30, rd: 1, aB: 0.15, aM: 0.3 },
+  { id: "charge",  ind: "Charging",      good: "Charging",        kind: "Essential",  w: 3,   rate: 0, size: 1, price: 4, per: 60, spoil: 1, top: 2, master: 2, capWk: 20, rd: 0.5, aB: 0.1, aM: 0.4, inp: { g: 1, q: 0.5 } },
+  { id: "autorep", ind: "Car repair",    good: "Car repairs",     kind: "Upkeep",     w: 2,   rate: 0, size: 0.045, price: 100, per: 4, spoil: 1, top: 3, master: 4, capWk: 8, rd: 0.4, aB: 0.1, aM: 0.1 },
 ];
-const NG = IND.length, H = 3, EDU = 7, B = 2, REP = 9, BANK = 10, N_CIT = 1000, SHARES = 1000;
+const NG = IND.length, H = 3, EDU = 7, B = 2, REP = 9, BANK = 10, CARS = 11, CHG = 12, AREP = 13, N_CIT = 1000, SHARES = 1000;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, INC_DAYS = 28, SAVE_DAYS = 30, START_INC = 6600, RELIEF = 50;
 // Pricing (see "4. Prices" in tick and priceWeek): one rule for every business that sells to shoppers. It sets the
 // price (and the output and staff to go with it) for the most profit, from its own sales. Once a week (each business on
@@ -560,7 +565,9 @@ const outPer = f => IND[f.g].per * f.tech * (f.kx || 1) * (1 - f.rs);
 // productivity), with its capital multiplier averaged over about a month (f.kxs; today's swings with each hire or layoff),
 // and the marginal cost of a unit: that ÷ labour's share of output (more output also needs more buildings and machines).
 const unitPay = (f, hr = f.hr) => { const x = IND[f.g].per * f.tech * (f.kxs || f.kx || 1) * (1 - f.rs); return x > 0 ? hr * HOURS_DAY * seasoned(f.g) / x : Infinity; };
-const margCost = (f, hr = costHr(f)) => unitPay(f, hr) / (1 - IND[f.g].aB - IND[f.g].aM);
+// What a unit's inputs bought from another trade cost (cents): charging buys power from Utilities (IND inp).
+const inpCost = g => { const x = IND[g].inp; return x ? x.q * cents(indPrice(x.g)) : 0; };
+const margCost = (f, hr = costHr(f)) => unitPay(f, hr) / (1 - IND[f.g].aB - IND[f.g].aM) + inpCost(f.g);
 // A business's cost of a unit as anyone outside it can read it (cents): its payroll a day (the pay it posts, its average
 // weekly wage, × its headcount) over its sales a day (units; builders: orders), ÷ labour's share (more output also needs
 // more buildings and machines). Its own books (its technology, capital, what each worker makes) are not public. Infinity
@@ -569,7 +576,7 @@ let HEADS = null;
 function pubCost(f) {
   if (!HEADS || HEADS.S !== S || HEADS.day !== S.day) { HEADS = { S, day: S.day, n: new Array(S.firms.length).fill(0) }; for (const c of S.cit) if (c.job >= 0) HEADS.n[c.job]++; }
   const n = HEADS.n[f.id] || 0, q = f.g === B ? f.ordRate || 0 : f.qs || 0;
-  return n > 0 && f.weeklyWage > 0 && q > 0 ? f.weeklyWage / 7 * n / q / (1 - IND[f.g].aB - IND[f.g].aM) : Infinity;
+  return n > 0 && f.weeklyWage > 0 && q > 0 ? f.weeklyWage / 7 * n / q / (1 - IND[f.g].aB - IND[f.g].aM) + inpCost(f.g) : Infinity;
 }
 // The hourly rate a business counts its labour at: its own (its real wages). Its rate answers only to the job market
 // (see "Hourly rates"), never to its losses, so a loss can't cut pay, then cost, then price, and spiral down.
@@ -890,7 +897,7 @@ const closeRate = () => ((S.closures || 0) + EY_HAZ0 * EY_PRIOR_Y) / ((S.bizDays
 function entryYears() { return 1 / (closeRate() + reqYield()); }
 let EV_CACHE = null;   // entryView answers, kept while nothing they depend on has changed (a day; cleared by an opening)
 function entryView(g) {
-  if ((IND[g].shop === false && g !== B) || g === BANK) return null;
+  if ((IND[g].shop === false && g !== B) || g === BANK || g === TRN) return null;   // (one transit line: nobody can open another)
   const all = openFirms(g), fs = all.filter(f => !f.vacant && f.made > 0);
   // A trade where nobody is making anything still has a forecast: what the town would buy at
   // each price by the public household survey (worthTable), with any business that is open there but not making counted as a newcomer like itself.
@@ -1311,7 +1318,7 @@ function coldStart(seed) {
   const nHouse = Math.round(N_HOUSE / 100 * yrs.filter(y => y >= ADULT).length * 0.95);
   const fixed = { [B]: Math.max(1, Math.round(3 * N_CIT / 100)), [REP]: Math.max(1, Math.round(nHouse * 12 / 365 / IND[REP].per / startEff(REP))), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
   const sickWant = yrs.reduce((a, y) => a + sickChance(y, params.sick) * SICK_WANT, 0) / consumers;   // the town's sickness, from its own age mix
-  const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? sickWant : 0)) / RELIEF * consumers / g.per / startEff(k));
+  const need = IND.map((g, k) => fixed[k] != null ? 0 : ((g.rate || g.size || 0) + (k === H ? sickWant : 0)) / RELIEF * consumers / g.per / startEff(k));
   // Manufacturing also makes every business's machines, and they wear out (DEP_M a year): the town needs
   // its makers for the machines' upkeep too, not only for shoppers' household goods. Each business starts with the machines
   // that pay at the owners' yield (seedCapital), so a worker in trade g wears out wearW(g) manufacturing workers' output a
@@ -1335,7 +1342,7 @@ function coldStart(seed) {
     const adult = yrs[i] >= ADULT, c = newCitizen(i, randName(rng, names), jobOf[i], 0);
     c.born = born[i]; if (yrs[i] >= RETIRE0) { c.retired = true; c.retiredDay = 0; }
     c.taste = IND.map(() => 0.5 + rng());
-    c.want = IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP ? 0 : rng() * 50);
+    c.want = IND.map((g, k) => k === H ? rng() * 40 : g.shop === false || k === REP || g.trip || g.size ? 0 : rng() * 50);
     c.talent = randTalent(rng);
     if (!adult) { c.incRing.fill(0); c.inc = 0; c.classes = Math.round(yrs[i] * 20 * rng()); }
     cit.push(c);
@@ -1345,7 +1352,7 @@ function coldStart(seed) {
   const adults = cit.filter(c => -c.born / 365 >= ADULT), each = Math.floor(startCents * N_CIT / nAdult);
   adults.forEach((c, k) => { c.cash = each + (k < startCents * N_CIT - each * nAdult ? 1 : 0); c.cashHist = [c.cash]; });
   S = makeState(seed, rng, cit, startCents * N_CIT, { price: IND[B].price * 100, rent: START_RENT });
-  S.mkt.bld = S.bcu = BLD_SHARE0 * S.mkt.price; initLots(seed);
+  S.mkt.bld = S.bcu = BLD_SHARE0 * S.mkt.price; initLots(seed); streetsInit();
   S.hz = { R: hzNew(30), RE: hzNew(365, -1, -20, 5, "R"), B: hzNew(90), S: hzNew(180), P: hzNew(180) }; S.ten = { B: { x: 0, n: 0 } };   // letting and selling records (see hzFit)   // the day-0 quote (builders price for profit from then on)
   S.names = names;
   startFamilies(cit, rng);
@@ -1354,7 +1361,7 @@ function coldStart(seed) {
   // town's rather than one giant in each trade (Nathan, 2026-12-11, a town of 1,000). Their workers are dealt out in turn.
   IND.forEach((g, gi) => addFirm(newFirm(gi, `${g.ind} Co.`, g.price, null, 0)));
   const firmsOf = IND.map((g, gi) => [gi]);
-  IND.forEach((g, gi) => { const K = gi === BANK ? 1 : Math.max(1, Math.min(slots[gi], Math.round(N_CIT / 100)));
+  IND.forEach((g, gi) => { const K = gi === BANK || gi === TRN ? 1 : Math.max(1, Math.min(slots[gi], Math.round(N_CIT / 100)));
     for (let k = 1; k < K; k++) firmsOf[gi].push(addFirm(newFirm(gi, `${g.ind} Co. ${k + 1}`, g.price, null, 0))); });
   { const dealt = IND.map(() => 0); for (const c of cit) if (c.job >= 0) { const L = firmsOf[c.job]; c.job = L[dealt[c.job]++ % L.length]; } }
   // Ownership: each founding business's SHARES shares go to a few random adults, in random
@@ -1393,6 +1400,8 @@ function coldStart(seed) {
   }
   for (const h of S.houses) if (h.occ < 0) { h.rentAsk = Math.round(START_RENT * rentF(h)); h.vacantSince = 0; }
   tenureDay0(seed, heads);
+  { const sr = mulberry32((seed * 2654435761) ^ 0x57ee7500); streetsOwners(sr);   // streets to their first owners, cars to their first drivers (their own stream)
+    for (const c of S.cit) { if (c.job < 0 || isMinor(c)) continue; if (sr() < CAR_SHARE0) c.car = { age: Math.floor(sr() * CAR_LIFE * 365 * 0.7), km: 0 }; } }
   for (const f of S.firms) f.sp = Math.max(1, Math.round(fundPS(f)));   // opening share prices (the property they own counts)
 }
 
@@ -2993,7 +3002,7 @@ function unitCostLR(f, r, wait = 0) {
   const A = a.per * f.tech * (1 - f.rs) / ((a.aB > 0 ? Math.pow(R.b, a.aB) : 1) * (a.aM > 0 ? Math.pow(R.m, a.aM) : 1));
   if (!(A > 0) || !(wL > 0) || !(aL > 0)) return Infinity;
   const cb = (r + DEP_B) * waitPrice(S.mkt.bld, r, wait) / 365, cm = (r + DEP_M) * (S.pmY || kPrices().m) / 365;
-  return Math.pow(wL / aL, aL) * (a.aB > 0 ? Math.pow(cb / a.aB, a.aB) : 1) * (a.aM > 0 ? Math.pow(cm / a.aM, a.aM) : 1) / A;
+  return Math.pow(wL / aL, aL) * (a.aB > 0 ? Math.pow(cb / a.aB, a.aB) : 1) * (a.aM > 0 ? Math.pow(cm / a.aM, a.aM) : 1) / A + inpCost(f.g);
 }
 // Cents it would take to bring each stock (buildings, machines) up to what pays at interest rate r (a fraction a year).
 // A business sizes its capital for the output it plans to sell (f.yK, units a day, see priceWeek: what its own demand
@@ -3398,6 +3407,233 @@ function siteLot(g) {
   for (let i = 0; i < lots.length; i++) { const L = lots[i]; if (L.biz || L.own >= 0 || L.ord || L.held || used.has(i)) continue; const v = K * Math.max(0, mx - md[i]) / ry - lv[i]; if (v > bv) { bv = v; best = i; } }
   return best;
 }
+/* ---- Streets, traffic and getting to work (Nathan, 2026-12-11: "add cars, streets, intersections, traffic, actual
+   driving, and a single transit line ... the roads are privately owned and every road is a toll road. People have to
+   drive to work, working hours vary slightly but are common enough to still cause traffic") ----
+   The streets: a grid of intersections every BLK lots each way (the map's blocks), joined by street segments. A few
+   lines are main roads (faster, more cars a minute); the rest side streets. A lot reaches the street at its block's
+   nearest corner (its own driveway and kerb: no toll). A lot is LOT_M metres across.
+   Each segment belongs to a citizen (at the start, spread among the adults) and charges a toll a car (cents), which its
+   owner sets (streetWeek). Drivers pay it, from cash then savings, as they turn onto it.
+   Getting to work, each weekday: every working adult with a home goes from their home's lot to their workplace's lot
+   (a bank, which has no lot, works from the town centre) and back. Each business starts its shift at its own time
+   (shiftOf: 7:00 to 9:30 in 15-minute steps) and works WORK_MIN minutes. Each commuter walks, rides the transit line
+   or drives (a car of their own), whichever costs them least that day: money, plus their time at VOT of their own
+   hourly pay (time spent travelling is time not paid or rested). A driver leaves home as late as yesterday's drive
+   lets them arrive on time, plus a few minutes' margin of their own, and takes the route that costs them least at
+   yesterday's times and today's tolls.
+   Traffic, minute by minute: each segment passes at most cap cars a minute each way (its intersection's turns and
+   lights); a car takes at least its length at the speed limit (slower on a worn road), and queues behind the cars ahead
+   when more arrive than it can pass. Cars move through the network in time order (a queue at every segment), so the
+   morning and evening peaks, where shifts start and end together, are slower than the rest of the day. */
+const BLK = 5, LOT_M = 200, V_SIDE = 2.5, V_MAIN = 4, V_WALK = 0.4, CAP_SIDE = 4, CAP_MAIN = 10;   // lots a minute: 30 km/h, 50 km/h, walking 5 km/h; cars a minute each way (stop signs, lights)
+const ST_MAIN_X = [10, 25, 40], ST_MAIN_Y = [10, 25];   // main roads (lot lines)
+const WORK_MIN = 510, SHIFT0 = 420, SHIFT_STEP = 15, SHIFT_N = 11, VOT = 0.5, TT_KEEP = 0.8, TOLL0 = 25;
+const stNode = (i, j) => j * S.st.NX + i;
+function streetsInit() {
+  const NX = Math.floor(MAP_W / BLK) + 1, NY = Math.ceil(MAP_H / BLK) + 1, seg = [], adj = Array.from({ length: NX * NY }, () => []);
+  S.st = { NX, NY, seg, adj };
+  const add = (a, b, len, main) => {
+    const s = { id: seg.length, a, b, len, main, v: main ? V_MAIN : V_SIDE, cap: main ? CAP_MAIN : CAP_SIDE, oc: -1, toll: TOLL0,
+      cond: 100, tt: [0, 0], q: [0, 0], n: [0, 0], ns: [0, 0], cars: 0, wk: { cars: 0, rev: 0 }, last: null, dir: 1 };
+    s.tt = [s.len / s.v, s.len / s.v]; seg.push(s); adj[a].push([s.id, b, 0]); adj[b].push([s.id, a, 1]);
+  };
+  for (let j = 0; j < NY; j++) for (let i = 0; i + 1 < NX; i++) add(stNode(i, j), stNode(i + 1, j), BLK, ST_MAIN_Y.includes(j * BLK));
+  for (let i = 0; i < NX; i++) for (let j = 0; j + 1 < NY; j++) add(stNode(i, j), stNode(i, j + 1), BLK * 1.5, ST_MAIN_X.includes(i * BLK));
+}
+// Day 0: each segment to an adult, in turn from a shuffled list (as homes and stakes are spread).
+function streetsOwners(rng) {
+  const ad = S.cit.filter(c => !isMinor(c)).map(c => c.id - 1), ord = shuffledOrder(ad.length, rng);
+  S.st.seg.forEach((s, k) => { s.oc = ad[ord[k % ord.length]]; });
+}
+// The corner of its block a lot reaches the streets at, and how far it is (lots, the y-scale of the map).
+function lotNode(lot) {
+  const x = lot % MAP_W + 0.5, y = Math.floor(lot / MAP_W) + 0.5, i = Math.min(S.st.NX - 1, Math.round(x / BLK)), j = Math.min(S.st.NY - 1, Math.round(y / BLK));
+  return { n: stNode(i, j), d: Math.abs(x - i * BLK) + Math.abs(y - j * BLK) * 1.5 };
+}
+const nodeXY = n => [n % S.st.NX * BLK, Math.floor(n / S.st.NX) * BLK];
+const roadCondF = s => 0.5 + 0.5 * s.cond / 100;                            // a worn road is slower: half speed at condition 0
+const segFree = s => s.len / (s.v * roadCondF(s));
+// Cheapest route from node o for someone whose minute costs vm cents: Dijkstra on yesterday's minutes (s.tt) plus
+// tolls. Returns { cost, prev } (prev[n]: [seg, dir, from]).
+function stRoutes(o, vm, useTt = true) {
+  const N = S.st.adj.length, cost = new Array(N).fill(Infinity), prev = new Array(N).fill(null), done = new Uint8Array(N);
+  cost[o] = 0; const H = [[0, o]];
+  while (H.length) {
+    const [bu, u] = heapPop(H); if (done[u]) continue; done[u] = 1;
+    for (const [sid, w, d] of S.st.adj[u]) { const s = S.st.seg[sid], c = bu + (useTt ? s.tt[d] : segFree(s)) * vm + s.toll; if (c < cost[w]) { cost[w] = c; prev[w] = [sid, d, u]; heapPush(H, [c, w]); } }
+  }
+  return { cost, prev };
+}
+function stPath(R, t) { const p = []; for (let n = t; R.prev[n]; n = R.prev[n][2]) p.push(R.prev[n]); return p.reverse(); }   // [[seg, dir, from], ...]
+const pathMin = p => p.reduce((a, [sid, d]) => a + S.st.seg[sid].tt[d], 0);
+const pathToll = p => p.reduce((a, [sid]) => a + S.st.seg[sid].toll, 0);
+// A business's shift start (minutes after midnight), fixed for it: 7:00 to 9:30, most around 8:00-8:45.
+function shiftOf(f) {
+  if (f.shift == null) { let x = Math.imul(f.id + 1, 0x9e3779b1); x = Math.imul(x ^ (x >>> 15), 0x85ebca6b); x ^= x >>> 13; const u = (x >>> 0) / 4294967296, v = ((Math.imul(x, 0xc2b2ae35) >>> 0) / 4294967296);
+    f.shift = SHIFT0 + SHIFT_STEP * Math.min(SHIFT_N - 1, Math.floor((u + v) / 2 * SHIFT_N)); }   // (the mean of two draws: the middle times commonest)
+  return f.shift;
+}
+const workLot = c => { const f = S.firms[c.job], l = firmLot(f); return l >= 0 ? l : Math.round(TOWN_CY) * MAP_W + Math.round(TOWN_CX); };
+const votMin = c => (c.job >= 0 ? hourly(c, S.firms[c.job]) : 0) * VOT / 60;   // what a minute of their time is worth to them (cents)
+// A small binary heap of [time, key] events, earliest first (ties by key: the same order every run).
+function heapPush(H, e) { H.push(e); let i = H.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] < e[0] || (H[p][0] === e[0] && H[p][1] <= e[1])) break; H[i] = H[p]; i = p; } H[i] = e; }
+function heapPop(H) { const top = H[0], e = H.pop(); if (H.length) { let i = 0; for (;;) { let l = 2 * i + 1, r = l + 1, m = i;
+  const lt = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]); let best = e;
+  if (l < H.length && lt(H[l], best)) { m = l; best = H[l]; } if (r < H.length && lt(H[r], best)) { m = r; best = H[r]; }
+  if (m === i) break; H[i] = H[m]; i = m; } H[i] = e; } return top; }
+// One peak's driving: trips [{c, t0, path}] (t0: minutes after midnight leaving the first node). Each car goes segment by
+// segment in time order; returns each trip's arrival at its last node (trip.t1). Tolls are paid on entering a segment.
+function stDrive(trips) {
+  const H = [], seg = S.st.seg;
+  for (const s of seg) { s.q[0] = s.q[1] = -Infinity; }
+  trips.forEach((tr, k) => { tr.k = 0; tr.t = tr.t0; if (tr.path.length) heapPush(H, [tr.t0, k]); else tr.t1 = tr.t0; });
+  while (H.length) {
+    const [t, k] = heapPop(H), tr = trips[k], [sid, d] = tr.path[tr.k], s = seg[sid];
+    if (s.toll > 0) { const o = S.cit[s.oc]; if (o && payOut(tr.c, s.toll)) { o.cash += s.toll; addInc(o, s.toll); s.wk.rev += s.toll; tr.c.spent += s.toll; addOut(s.toll); } }
+    const out = Math.max(t + segFree(s), s.q[d] + 1 / s.cap); s.q[d] = out;
+    s.n[d]++; s.ns[d] += out - t; s.cars++; s.wk.cars++;
+    tr.k++; if (tr.k < tr.path.length) heapPush(H, [out, k]); else tr.t1 = out;
+  }
+}
+/* The transit line (Nathan, 2026-12-11: "a single transit line around the city that is privately owned"; it replaces
+   the Transit trade): buses round a loop of main roads, both ways, stopping at every intersection on it, every TR_H
+   minutes, in the same traffic as the cars (yesterday's minutes on each segment, plus TR_DWELL at each stop). Its
+   owner is the one Transit business; a ride is one unit of its output, at its price (it prices like any business). A
+   rider walks to the nearest stop, waits half a headway, rides, and walks on. When the day's rides are sold out, the
+   rest walk (each counts as a ride it turned away). */
+const TR_LOOP = [[10, 10], [40, 10], [40, 25], [10, 25]], TR_H = 10, TR_DWELL = 0.5, TRN = 4;
+function trLoop() {
+  if (S.st.loop) return S.st.loop;
+  const L = [];   // [node, seg to next, dir]
+  for (let k = 0; k < TR_LOOP.length; k++) {
+    const [x0, y0] = TR_LOOP[k], [x1, y1] = TR_LOOP[(k + 1) % TR_LOOP.length], dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
+    for (let x = x0, y = y0; x !== x1 || y !== y1; x += dx * BLK, y += dy * BLK) {
+      const a = stNode(x / BLK, y / BLK), b = stNode((x + dx * BLK) / BLK, (y + dy * BLK) / BLK), e = S.st.adj[a].find(([, w]) => w === b);
+      L.push([a, e[0], e[2]]);
+    }
+  }
+  return S.st.loop = L;
+}
+// Minutes by bus between loop positions i and j, the quicker way round (yesterday's traffic, both directions).
+function trRide(i, j) {
+  const L = trLoop(), n = L.length; if (i === j) return 0;
+  let f = 0; for (let k = i; k !== j; k = (k + 1) % n) f += S.st.seg[L[k][1]].tt[L[k][2]] + TR_DWELL;
+  let b = 0; for (let k = i; k !== j; k = (k - 1 + n) % n) { const p = L[(k - 1 + n) % n]; b += S.st.seg[p[1]].tt[1 - p[2]] + TR_DWELL; }
+  return Math.min(f, b);
+}
+// The nearest stop to a lot, on foot: [loop position, walking lots].
+function trStop(lot) {
+  const L = trLoop(), x = lot % MAP_W + 0.5, y = Math.floor(lot / MAP_W) + 0.5; let best = 0, bd = Infinity;
+  L.forEach(([n], k) => { const [nx, ny] = nodeXY(n), d = Math.abs(x - nx) + Math.abs(y - ny) * 1.5; if (d < bd) { bd = d; best = k; } });
+  return [best, bd];
+}
+const lotWalk = (a, b) => Math.abs(a % MAP_W - b % MAP_W) + Math.abs(Math.floor(a / MAP_W) - Math.floor(b / MAP_W)) * 1.5;   // lots on foot, along the streets
+const trLine = () => openFirms(TRN).filter(f => !(f.darkUntil > S.day)).sort((a, b) => a.price - b.price || a.id - b.id)[0] || null;
+// A ride, bought from the line: false if sold out (it counts a ride turned away) or they can't pay.
+function trRideBuy(c, f) {
+  if (!(f.stock >= 1)) { f.short++; f.lost += 1; return false; }
+  const p = cents(f.price); if (!payOut(c, p)) return false;
+  f.cash += p; f.totalSales += p; f.stock -= 1; f.sold++; c.spent += p; addOut(p); S.sp += p; S.gdpD.cons += p;
+  return true;
+}
+/* Cars. A car is bought from a car maker (Car making) and lasts CAR_LIFE years. Driving uses its charge and wears it:
+   each km adds CHG_KM to its owner's want for Charging (a unit is 10 kWh, about 55 km) and AREP_KM to their want for
+   Car repair, both bought like any other good (Charging an essential). A car whose charge has run out (want at
+   CHG_FLAT) or that has broken down (repairs wanted at AREP_DOWN) stays home until it is charged or repaired.
+   What a km costs a driver when they choose how to get to work: those two at today's prices. At the start
+   CAR_SHARE0 of working adults have a car, of any age.
+   Buying one: on their look days (as for investing), someone without a car who would drive to work if they had one
+   weighs what it saves them a month (the cheapest other way, less driving, over 21.7 working days) against what owning
+   it costs a month (its price × (what their savings earn + 1 ÷ its life) ÷ 12), and buys if it saves more, from the
+   cheapest car maker with a car in stock, paying from cash and savings while keeping two months of their costs. No car
+   in stock: each car maker they could have paid counts them as a sale it turned away. */
+const CAR_LIFE = 15, CAR_SHARE0 = 0.6, CHG_KM = 0.9, AREP_KM = 0.04, CHG_FLAT = 120, AREP_DOWN = 150;
+const carKm = lots => lots * LOT_M / 1000;
+const carOk = c => c.car && c.want[CHG] < CHG_FLAT && c.want[AREP] < AREP_DOWN;
+const kmCost = () => (cents(indPrice(CHG)) * CHG_KM + cents(indPrice(AREP)) * AREP_KM) / RELIEF;   // cents a km: charge and wear
+function carBuy(c, essDay) {
+  const fs = openFirms(CARS).filter(f => !(f.darkUntil > S.day)), keep = 60 * essDay + 2 * housingCost(c);
+  const could = fs.filter(f => cashAvail(c) - cents(f.price) >= keep);
+  const f = could.filter(x => x.stock >= 1).sort((a, b) => a.price - b.price || a.id - b.id)[0];
+  if (!f) { for (const x of could) { x.short++; x.lost += 1 / could.length; } c.want[CARS] = 100; return false; }
+  const p = cents(f.price); if (!payOut(c, p)) return false;
+  f.cash += p; f.totalSales += p; f.stock -= 1; f.sold++; c.spent += p; addOut(p); S.sp += p; S.gdpD.cons += p;
+  c.car = { age: 0, km: 0, bought: S.day, p }; c.want[CARS] = 0; S.carsSold = (S.carsSold || 0) + 1;
+  return true;
+}
+// A charging station draws the power it sells (IND inp) from Utilities as it charges a car: the cheapest with that
+// much power left today, paid out of the sale. With no power to be had it can't sell.
+function powerFor(g) { const x = IND[g].inp; if (!x) return null; let u = null; for (const v of openFirms(x.g)) if (!(v.darkUntil > S.day) && v.stock >= x.q && (!u || v.price < u.price || (v.price === u.price && v.id < u.id))) u = v; return u; }
+function powerPay(f, u) { const q = IND[f.g].inp.q, pay = Math.min(f.cash, Math.round(q * cents(u.price))); f.cash -= pay; u.cash += pay; u.totalSales += pay; u.stock -= q; u.sold += q; }
+// Every weekday: who goes to work how, the morning and evening drives, the riders, and what it cost them.
+function commuteDay(essDay) {
+  if (!S.st) return;
+  for (const c of S.live) if (c.car) { c.car.age++; if (c.car.age > CAR_LIFE * 365) c.car = null; }   // scrapped
+  if (S.day % 7 >= 5) { S.cm = null; return; }                        // the weekend: nobody commutes
+  const line = trLine(), am = [], pm = [], st = { walk: 0, bus: 0, car: 0, busNo: 0, min: 0, n: 0, late: 0 };
+  const routes = new Map();   // (origin node, minute value) -> routes, shared by commuters alike
+  // (Drivers whose time is worth within ~10% of each other pick routes alike: routes are worked out per 10% band.)
+  const routeFrom = (n, vm) => { const b = Math.round(Math.log(Math.max(1, vm)) / Math.log(1.1)), k = n + ":" + b; let R = routes.get(k); if (!R) { R = stRoutes(n, Math.pow(1.1, b)); routes.set(k, R); } return R; };
+  for (const c of S.live) {
+    if (!inWorkforce(c) || c.job < 0) continue;
+    const hl = homeLotOf(c); if (hl < 0) continue;
+    const wl = workLot(c); if (wl === hl) continue;
+    const f = S.firms[c.job], vm = votMin(c), sh = shiftOf(f);
+    const walkMin = lotWalk(hl, wl) / V_WALK, opts = [["walk", walkMin * vm, walkMin]];
+    let sa = null, sb = null;
+    if (line) { sa = trStop(hl); sb = trStop(wl);
+      if (sa[0] !== sb[0]) { const m = (sa[1] + sb[1]) / V_WALK + TR_H / 2 + trRide(sa[0], sb[0]); opts.push(["bus", m * vm + cents(line.price), m]); } }
+    let ha = null, wa = null, P = null;
+    const carOpt = () => { ha = lotNode(hl); wa = lotNode(wl); P = stPath(routeFrom(ha.n, vm), wa.n);
+      const m = (ha.d + wa.d) / V_SIDE + pathMin(P), km = carKm(ha.d + wa.d + P.reduce((a, [sid]) => a + S.st.seg[sid].len, 0));
+      return ["car", m * vm + pathToll(P) + km * kmCost(), m, km]; };
+    if (carOk(c)) opts.push(carOpt());
+    else if (!c.car && mmDraw(c, 6) < lookChance(c)) {   // no car: would one pay?
+      const best = opts.reduce((a, b) => b[1] < a[1] ? b : a), co = carOpt(), rho = Math.max(0, (S.firms[c.bk]?.sav || 0) / 100);
+      const p = Math.min(...openFirms(CARS).map(x => cents(x.price)));
+      if (isFinite(p) && 2 * (best[1] - co[1]) * 21.7 > p * (rho + 1 / CAR_LIFE) / 12 && carBuy(c, essDay)) opts.push(co);
+    }
+    const o = opts.reduce((a, b) => b[1] < a[1] ? b : a);
+    c.mode = o[0]; st.n++;
+    if (o[0] === "walk") { st.walk++; st.min += 2 * o[2]; c.cmin = 2 * o[2]; continue; }
+    if (o[0] === "bus") {   // a ride each way; sold out: they walk
+      const ok1 = trRideBuy(c, line), ok2 = ok1 && trRideBuy(c, line);
+      if (ok1 && ok2) { st.bus++; st.min += 2 * o[2]; c.cmin = 2 * o[2]; } else { c.mode = "walk"; st.walk++; st.busNo++; st.min += 2 * walkMin; c.cmin = 2 * walkMin; }
+      continue;
+    }
+    st.car++;
+    const exp = c.drMin ?? o[2] / 2, margin = 3 + 7 * mmDraw(c, 5), lv = sh - exp - margin;
+    const tAm = { c, t0: lv + ha.d / V_SIDE, path: P, km: o[3], acc: (ha.d + wa.d) / V_SIDE, wacc: wa.d / V_SIDE, sh };
+    const tPm = { c, t0: sh + WORK_MIN + wa.d / V_SIDE, path: stPath(routeFrom(wa.n, vm), ha.n), acc: (ha.d + wa.d) / V_SIDE };
+    am.push(tAm); pm.push(tPm);
+  }
+  stDrive(am); stDrive(pm);
+  for (const t of am) { const km = 2 * t.km; t.c.car.km += km; t.c.want[CHG] = Math.min(200, t.c.want[CHG] + km * CHG_KM); t.c.want[AREP] = Math.min(200, t.c.want[AREP] + km * AREP_KM);
+    const m = t.t1 - t.t0 + t.acc; t.c.drMin = t.c.drMin == null ? m : 0.7 * t.c.drMin + 0.3 * m;
+    if (t.t1 + t.wacc > t.sh) st.late++; st.min += m; }
+  for (const t of pm) { st.min += t.t1 - t.t0 + t.acc; t.c.cmin = (t.c.drMin || 0) + t.t1 - t.t0 + t.acc; }
+  for (const s of S.st.seg) for (const d of [0, 1]) { const v = s.n[d] ? s.ns[d] / s.n[d] : segFree(s); s.tt[d] = TT_KEEP * s.tt[d] + (1 - TT_KEEP) * v; s.n[d] = 0; s.ns[d] = 0; }
+  S.cm = { ...st, am: am.map(t => ({ ci: t.c.id - 1, t0: t.t0, t1: t.t1, path: t.path.map(([sid, d]) => sid * 2 + d) })) };
+}
+// Tolls, once a week for each segment (on its own weekday): its owner moves the toll by a step in the direction that
+// raised the week's takings last time, and back when the takings fell (as a business tests its price).
+function streetWeek() {
+  if (!S.st) return;
+  for (const s of S.st.seg) {
+    if ((S.day + s.id) % 7) continue;
+    if (s.last && s.wk.rev < s.last.rev) s.dir = -s.dir;
+    s.last = { rev: s.wk.rev, cars: s.wk.cars, toll: s.toll }; s.wk = { cars: 0, rev: 0 };
+    s.toll = Math.max(0, s.toll + s.dir * Math.max(5, Math.round(s.toll * 0.1)));
+    const o = S.cit[s.oc]; if (!o || o.dead) s.oc = heirOf(s.oc);
+  }
+}
+// Who takes over a dead owner's street: the oldest adult they lived with, else the oldest living adult in town.
+function heirOf(ci) {
+  const d = S.cit[ci], hh = S.live.filter(x => !isMinor(x) && (x.with === ci || (d && d.with >= 0 && (x.id - 1 === d.with || x.with === d.with)))).sort((a, b) => a.born - b.born || a.id - b.id);
+  return (hh[0] || S.live.filter(x => !isMinor(x)).sort((a, b) => a.born - b.born || a.id - b.id)[0] || { id: ci + 1 }).id - 1;
+}
+
 // Pays a free lot's price to whoever holds it: the builder that bought it, else the builders' owners (the town's
 // undeveloped land, as when a builder sells a home on it).
 function payForLand(lot, price) {
@@ -5950,7 +6186,7 @@ function bear(p) {
   const r = S.lrng, c = newCitizen(S.cit.length, nameFor(r), -1, 0);
   c.born = S.day; c.par = p.id - 1; c.with = p.id - 1; c.cashHist = [0];
   c.taste = IND.map(() => 0.5 + r());
-  c.want = IND.map((g, k) => k === H ? r() * 40 : g.shop === false || k === REP ? 0 : -50 + r() * 80);
+  c.want = IND.map((g, k) => k === H ? r() * 40 : g.shop === false || k === REP || g.trip || g.size ? 0 : -50 + r() * 80);
   c.talent = childTalent(p, r); c.incRing.fill(0); c.inc = 0;
   c.bk = p.bk; c.debtBk = p.bk; S.cit.push(c); S.live.push(c); S.births++;
   return c;
@@ -6533,7 +6769,7 @@ function tick() {
     let rich = richs.get(pay); if (rich == null) { rich = richOf(pay, planOf(pay), techW); richs.set(pay, rich); }
     if (pay.wgDay !== S.day) { pay.wgDay = S.day; pay.wg = new Array(NG).fill(0); }
     const wg = pay.wg;                                                 // the household's wants growing today
-    for (let g = 0; g < NG; g++) if (IND[g].rate) { const dw = IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * techW[g] * (kid && g !== EDU ? CHILD_NEED : 1); wg[g] += dw; c.want[g] = Math.min(200, c.want[g] + dw); }
+    for (let g = 0; g < NG; g++) if (IND[g].rate && !IND[g].trip) { const dw = IND[g].rate * c.taste[g] * P.wantMult * (IND[g].kind === "Essential" ? 1 : rich) * techW[g] * (kid && g !== EDU ? CHILD_NEED : 1); wg[g] += dw; c.want[g] = Math.min(200, c.want[g] + dw); }
     const owned = ownedCount[c.id - 1];   // repairs: owners need upkeep for every home they own
     c.want[REP] = owned ? Math.min(200, c.want[REP] + REPAIR_RATE * owned * P.wantMult) : 0;
     if (!owned) c.repFund = 0;                                         // no home left to repair: what was set aside is ordinary money
@@ -6568,6 +6804,7 @@ function tick() {
   }
   S.pmY += (cents(indPrice(MFG)) - S.pmY) / REV_Y_DAYS;
   buyMachines();                                                       // businesses buy the machines they budgeted for, before shoppers
+  commuteDay(essDay); streetWeek();                                          // getting to work: walking, the line, driving (Streets)
   machDemandDay();
   // 3. Shopping, in a random order each day, in two rounds. First everyone buys the essentials they need (want at
   //    BUY_AT or more: up to one unit a pass) from the cash, then savings, of whoever pays for them,
@@ -6630,14 +6867,15 @@ function tick() {
       // back) counts it once.
       for (const x of could) { x.short++; if (fresh) x.lost += 1 / could.length; }
       if (could.length && fresh) { ms[g] = c.want[g]; const mq = c.mq || (c.mq = {}); (mq[g] || (mq[g] = [])).push(could.map(x => x.id)); } } return false; }
-    const p = cents(f.price);
-    if (p > wv) return false;
+    const p = cents(f.price), pw = IND[g].inp ? powerFor(g) : null;
+    if (p > wv || (IND[g].inp && !pw)) return false;
     if (c !== pc && !isMinor(c) && canPay(c, p)) pc = c;              // a grown-up living with family spends their own money first
     const budget = budgetOf(pc);
     if (!(any && anyOk(g, f)) && p > budget) return false;
     if (p > pc.cash) withdraw(pc, p - pc.cash);                     // short of cash: from savings
     if (p > pc.cash) return false;
     pc.cash -= p; budgets.set(pc, budget - p); pc.spent += p; if (isEss(g)) pc.essToday = (pc.essToday || 0) + p; addOut(p); f.cash += p; f.totalSales += p; S.sp += p; f.stock -= 1; f.sold++;
+    if (pw) powerPay(f, pw);                                          // (a charging station's power, drawn as it charges)
     S.gdpD[g === REP ? "rep" : "cons"] += p;                         // GDP: a final sale to a household
     c.want[g] = Math.max(WANT_FLOOR, c.want[g] - RELIEF); if (c.miss) c.miss[g] = null;   // served: a new turn-away is a new lost sale
     { const q = c.mq && c.mq[g]; if (q && q.length) { const ids = q.shift(); for (const id of ids) S.firms[id].back = (S.firms[id].back || 0) + 1 / ids.length; } }   // the lost sale it was, taken back
@@ -6674,7 +6912,7 @@ function tick() {
     const pc = payerOf(c);
     for (let pass = 0; pass < PASS_AT.length; pass++) {
       const order = gIdx.slice().sort((a, b) => c.want[b] * IND[b].w - c.want[a] * IND[a].w);
-      for (const g of order) if (IND[g].shop !== false && c.want[g] >= PASS_AT[pass] && !(isEss(g) && c.want[g] >= BUY_AT)) buy(c, pc, g, false, pass === 0);
+      for (const g of order) if (IND[g].shop !== false && !IND[g].trip && !IND[g].dur && c.want[g] >= PASS_AT[pass] && !(isEss(g) && c.want[g] >= BUY_AT)) buy(c, pc, g, false, pass === 0);
     }
   }
   // What each payer buys of essentials for their household, a year (~1-year average, restarted when they become a payer; see retireNeed).
