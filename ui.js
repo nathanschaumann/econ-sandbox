@@ -279,7 +279,11 @@ function drawSave() {
   const area = { x0: 44, x1: w - 40, y0: 6, y1: h - 16 };
   let mn = 0, mx = 5;
   for (let i = i0; i <= i1; i++) if (data[i] != null) { mn = Math.min(mn, data[i]); mx = Math.max(mx, data[i]); }
-  const py = yAxis(ctx, area, mn, mx, t => Math.round(t) + "%", 3);
+  // The axis stops at -100% and +100%: when the month's income is tiny (funds' loan interest, taken out of their clients'
+  // income, can nearly cancel it) the rate runs to thousands of percent for a day or two and would flatten everything else.
+  // Days past the edge are drawn at the edge; hovering shows the true number.
+  mn = Math.max(mn, -100); mx = Math.min(mx, 100);
+  const py0 = yAxis(ctx, area, mn, mx, t => Math.round(t) + "%", 3), py = v => py0(Math.min(mx, Math.max(mn, v)));
   const px = i => area.x0 + (i1 === i0 ? 0 : (i - i0) / (i1 - i0) * (area.x1 - area.x0));
   if (mn < 0) { const y = Math.round(py(0)) + .5; ctx.strokeStyle = COL.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke(); }
   ctx.textAlign = "left"; ctx.fillStyle = COL.muted; ctx.fillText(`day ${i0}`, area.x0, area.y1 + 9);
@@ -790,8 +794,8 @@ const MINIS = [
     extra: d => `<br><span style="opacity:.7">${fmtNum(S.hist.birthCum[d])} born, ${fmtNum(S.hist.deathCum[d])} died since day 0</span>` },
   { id: "births", title: "Births and deaths per year", tip: "Babies born and people who died in the past 365 days (since day 0 during the first year).",
     series: [{ d: () => perYear(S.hist.birthCum), name: "Births" }, { d: () => perYear(S.hist.deathCum), name: "Deaths" }], fmt: v => fmtNum(v), int: true, lo: 0, legend: true },
-  { id: "ages", title: "Population by age", full: true, custom: true, tip: "Everyone alive today in 10-year age bands, youngest at the bottom. Each bar is centred and split into children, people working, adults out of work and retirees. Hover a band for its numbers.",
-    series: [{ name: "Children" }, { name: "Working" }, { name: "Out of work" }, { name: "Retired" }], legend: true },
+  { id: "ages", title: "Population by age", full: true, custom: true, tip: "Everyone alive today in 10-year age bands, youngest at the bottom. Each bar is centred and split into children, people working for a business, market makers (running funds, no employer), adults out of work and retirees. Hover a band for its numbers.",
+    series: [{ name: "Children" }, { name: "Working" }, { name: "Market makers", col: "#d9a514" }, { name: "Out of work", col: "var(--s3)" }, { name: "Retired", col: "var(--s4)" }], legend: true },
   { id: "capital", title: "Business capital", full: true, tip: "What all businesses' buildings and machines would cost to replace today, after wear and tear. Buildings come from the builders and last decades (about 3% wears out a year); machines come from manufacturers and wear out about 10% a year. Businesses buy more when the extra output is worth more than the interest and wear; storms and earthquakes destroy some.",
     series: [{ d: () => S.hist.capB, name: "Buildings" }, { d: () => S.hist.capM, name: "Machines" }], fmt: v => shortUSD(v), axis: v => shortUSD(v), lo: 0, legend: true,
     extra: () => `<br><span style="opacity:.7">Today: ${fmtC(coLoanTotal(), 0)} owed on business loans for capital; ${fmtC(S.kScrap, 0)} scrapped and ${fmtC(S.kLostDis, 0)} destroyed by disasters since day 0</span>` },
@@ -838,7 +842,7 @@ const MINIS = [
     const full = MINIS[i].full, grp = full ? [MINIS[i]] : MINIS.slice(i, i + 2).filter(m => !m.full);
     i += grp.length;
     const row = document.createElement("div"); row.className = "row2"; row.style.cssText = "flex: 1.2 1 0; margin-top: 10px" + (grp.length === 1 ? "; grid-template-columns: 1fr" : "");
-    row.innerHTML = grp.map(m => `<div class="sec"><div class="sec-h"><b data-tip="${esc(typeof m.tip === "function" ? "Share of households living in a home they own. The US is about 65%." : m.tip)}">${esc(m.title)}</b>${m.legend ? `<span class="spacer"></span><span class="legend">${m.series.map((x, k) => `<span><i style="background:var(--s${k + 1})"></i>${x.name}</span>`).join("")}</span>` : ""}</div><div class="cv-wrap"><canvas id="cvMini_${m.id}"></canvas></div></div>`).join("");
+    row.innerHTML = grp.map(m => `<div class="sec"><div class="sec-h"><b data-tip="${esc(typeof m.tip === "function" ? "Share of households living in a home they own. The US is about 65%." : m.tip)}">${esc(m.title)}</b>${m.legend ? `<span class="spacer"></span><span class="legend">${m.series.map((x, k) => `<span><i style="background:${x.col || `var(--s${k + 1})`}"></i>${x.name}</span>`).join("")}</span>` : ""}</div><div class="cv-wrap"><canvas id="cvMini_${m.id}"></canvas></div></div>`).join("");
     host.parentNode.insertBefore(row, host);
   }
 }
@@ -900,12 +904,12 @@ function drawMini(m) {
   m.geom = { area, i0, i1 };
 }
 // Population pyramid: today's people in 10-year bands, centred bars split by what they do.
-const PYR_BAND = 10, PYR_TOP = 90;
+const PYR_BAND = 10, PYR_TOP = 90, PYR_COLS = [COL.s1, COL.s2, "#d9a514", COL.s3, COL.s4];
 function pyramidData() {
-  const n = PYR_TOP / PYR_BAND + 1, rows = Array.from({ length: n }, () => [0, 0, 0, 0]);
+  const n = PYR_TOP / PYR_BAND + 1, rows = Array.from({ length: n }, () => [0, 0, 0, 0, 0]);
   for (const c of S.live) {
     const a = (S.day - c.born) / 365, b = Math.min(n - 1, Math.floor(a / PYR_BAND));
-    rows[b][isMinor(c) ? 0 : c.retired ? 3 : c.job >= 0 ? 1 : 2]++;
+    rows[b][isMinor(c) ? 0 : c.retired ? 4 : c.job >= 0 ? 1 : c.mm ? 2 : 3]++;   // (market makers have no employer, but they are working, not unemployed)
   }
   return rows;
 }
@@ -918,7 +922,7 @@ function drawPyramid(m) {
   rows.forEach((r, b) => {
     const tot = r.reduce((a, v) => a + v, 0), y = area.y1 - (b + 1) * bh, hgt = Math.max(2, bh - 2), hov = m.hover === b;
     let x = cx - tot * sc / 2;
-    r.forEach((v, k) => { if (!v) return; ctx.fillStyle = MINI_COLS[k]; ctx.globalAlpha = m.hover == null || hov ? 1 : 0.45; ctx.fillRect(x, y + 1, Math.max(1, v * sc - (v * sc > 3 ? 1 : 0)), hgt); x += v * sc; });
+    r.forEach((v, k) => { if (!v) return; ctx.fillStyle = PYR_COLS[k]; ctx.globalAlpha = m.hover == null || hov ? 1 : 0.45; ctx.fillRect(x, y + 1, Math.max(1, v * sc - (v * sc > 3 ? 1 : 0)), hgt); x += v * sc; });
     ctx.globalAlpha = 1;
     ctx.textAlign = "right"; ctx.fillStyle = COL.muted; ctx.fillText(pyrLabel(b), area.x0 - 6, y + bh / 2);
     ctx.textAlign = "left"; ctx.fillStyle = COL.text; ctx.fillText(fmtNum(tot), Math.max(cx + tot * sc / 2, cx) + 6, y + bh / 2);
@@ -930,7 +934,7 @@ function pyramidHover(m, e) {
   const r = m.cv.getBoundingClientRect(), g = m.geom, y = e.clientY - r.top, b = Math.floor((g.area.y1 - y) / g.bh);
   if (b < 0 || b >= g.n) { m.hover = null; hideChartTip(); drawPyramid(m); return; }
   m.hover = b; const row = pyramidData()[b], tot = row.reduce((a, v) => a + v, 0);
-  showChartTip(`Ages ${pyrLabel(b)}: <b>${fmtNum(tot)}</b>` + m.series.map((x, k) => row[k] ? `<br><span class="sw" style="background:${MINI_COLS[k]}"></span>${x.name} <b>${fmtNum(row[k])}</b>` : "").join(""), e.clientX, e.clientY);
+  showChartTip(`Ages ${pyrLabel(b)}: <b>${fmtNum(tot)}</b>` + m.series.map((x, k) => row[k] ? `<br><span class="sw" style="background:${PYR_COLS[k]}"></span>${x.name} <b>${fmtNum(row[k])}</b>` : "").join(""), e.clientX, e.clientY);
   drawPyramid(m);
 }
 function drawMiniTip(m) {
