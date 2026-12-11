@@ -1581,7 +1581,15 @@ function lotValues() {
   S.lotWait = S.lots.map((L, i) => { const d = D[i]; if (!d || !(S.bRateE > 0)) return Infinity;
     let k = 0; while (k < cum.length && cum[k][0] > d.p) k++;                          // free lots that earn more go first
     return ((k ? cum[k - 1][1] : q0) + d.U) / S.bRateE; });
-  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, D[i] ? lotDiscount(i, D[i].p) : 0); return W > 0 ? (W * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
+  // Businesses' bid (Location): what the trade that values nearness to homes most, among those open, would pay over the
+  // most central lot still free (an equally good free lot leaves no reason to pay more: with central land to spare the
+  // premium is competed away), a year's worth capitalised at the required yield; the lot is worth the more of that and
+  // the builders' side.
+  locDay(); const ry = Math.max(0.01, reqYield()); let fb = 0, mdRef = Infinity;
+  for (const i of freeLots()) mdRef = Math.min(mdRef, S.md[i]); if (!isFinite(mdRef)) mdRef = S.mdMax;
+  for (let g = 0; g < NG; g++) if (walkOf(g) && openFirms(g).length) fb = Math.max(fb, walkOf(g) * TRIP_K * rivalF(g) * (S.salesY[g] || 0) / ry);
+  S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, D[i] ? lotDiscount(i, D[i].p) : 0), hv = W > 0 ? (W * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid;
+    return Math.max(hv, fb * Math.max(0, mdRef - S.md[i])); });
 }
 const lotValue = i => S.lotV[i];
 function lotSale(i, price) { S.lotComps.push({ day: S.day, p: Math.max(0, price), w: S.lots[i].w }); S.lotSales++; }
@@ -3328,6 +3336,51 @@ function cheapLot() {
   S.lots.forEach((L, i) => { if (!L.biz && !used.has(i) && L.own < 0 && !L.ord && !L.held && (best < 0 || lotValue(i) < lotValue(best))) best = i; });
   return best;
 }
+/* ---- Location (Nathan, 2026-12-11: businesses value land by how close it is to occupied homes; edge lots are worth less;
+   how much depends on the trade: restaurants get more in-person traffic than utilities) ----
+   Shoppers weigh the trip: they buy from the seller whose price plus trip is lowest. The trip is the distance from their
+   home to the business's lot (lotGap, in lots: rows are 1.5× as far apart as columns, as the map draws them) × TRIP_K of
+   the price a lot × how much the trade relies on customers coming in person (walkOf: restaurants, entertainment 1,
+   groceries 0.8, doctors and classes 0.6, household goods 0.5, rides 0.3; utilities, repairs, builders and banks 0: they come
+   to you or don't sell in shops). The trip is time, not money: they pay the price. Whether they buy at all is unchanged.
+   So a business nearer the homes wins the customers it would otherwise lose to a slightly cheaper rival farther away.
+   What a lot is worth to a business (locValY, cents a year): the trips it saves its customers against the farthest lot from
+   the town's occupied homes, at its trade's yearly sales per business: walk × TRIP_K × sales × (S.mdMax − S.md[lot]), where
+   S.md is a lot's mean distance to every occupied home (locDay, once a day). It picks land, a building to lease or one to
+   buy on its cost less that a month (siteLot, spaceOptions, tenantAlt); an empty lot is worth at least what the trade
+   that values it most would pay for it, that value capitalised at the required yield (lotValues). */
+const TRIP_K = 0.01, WALK = { farm: 0.8, health: 0.6, transit: 0.3, rest: 1, mfg: 0.5, edu: 0.6, ent: 1 };
+const walkOf = g => WALK[IND[g].id] || 0;
+const lotGap = (a, b) => Math.hypot(a % MAP_W - b % MAP_W, (Math.floor(a / MAP_W) - Math.floor(b / MAP_W)) * 1.5);
+function locDay() {
+  if (S.locD === S.day && S.md) return;
+  S.locD = S.day;
+  const hl = liveHouses().filter(h => h.occ >= 0).map(h => h.lot);
+  S.md = S.lots.map((L, i) => hl.length ? hl.reduce((a, j) => a + lotGap(i, j), 0) / hl.length : 0);
+  S.mdMax = Math.max(0, ...S.md);
+  const sy = IND.map(() => [0, 0]); for (const f of openFirms()) { sy[f.g][0] += (f.revY || 0) * 365; sy[f.g][1]++; }
+  S.salesY = sy.map(([a, n]) => n ? a / n : 0);                        // yearly sales per open business, by trade (cents)
+  S.nSell = sy.map(([, n]) => n);
+  S.flot = new Map();
+}
+// The lot a business works from (its biggest; -1: none, e.g. a bank).
+function firmLot(f) {
+  locDay(); const k = S.flot.get(f.id); if (k != null && (k < 0 || (S.lots[k].biz && S.lots[k].biz.occ === f.id))) return k;
+  let best = -1; S.lots.forEach((L, i) => { if (L.biz && L.biz.occ === f.id && (best < 0 || L.biz.u > S.lots[best].biz.u)) best = i; });
+  S.flot.set(f.id, best); return best;
+}
+const homeLotOf = c => { const h = dwelling(c); return h >= 0 && S.houses[h] && !S.houses[h].gone ? S.houses[h].lot : -1; };
+// Only against rivals: a business alone in its trade keeps its customers wherever it is. With n sellers (counting itself)
+// the share of sales a location can win or lose is taken as 1 − 1/n.
+const rivalF = g => { const n = Math.max(1, (S.nSell && S.nSell[g]) || 0); return 1 - 1 / (n + 1); };
+const locValY = (g, i) => { const w = walkOf(g); if (!w || i < 0) return 0; locDay(); return w * TRIP_K * rivalF(g) * (S.salesY[g] || 0) * Math.max(0, S.mdMax - S.md[i]); };
+// The free lot where its location is worth most to trade g over the lot's price (no in-person trade: the cheapest).
+function siteLot(g) {
+  if (!walkOf(g)) return cheapLot();
+  const used = new Set(liveHouses().map(h => h.lot)), ry = Math.max(0.01, reqYield()); let best = -1, bv = -Infinity;
+  S.lots.forEach((L, i) => { if (L.biz || used.has(i) || L.own >= 0 || L.ord || L.held) return; const v = locValY(g, i) / ry - lotValue(i); if (v > bv) { bv = v; best = i; } });
+  return best;
+}
 // Pays a free lot's price to whoever holds it: the builder that bought it, else the builders' owners (the town's
 // undeveloped land, as when a builder sells a home on it).
 function payForLand(lot, price) {
@@ -3391,7 +3444,7 @@ function leaseFor(f, rev, cashMax = freeCash(f)) {
   let best = -1;
   for (const i of bizLotIdx()) {
     const P = S.lots[i].biz; if (P.occ >= 0 || P.u < BIZ_EMPTY_U || P.of === f.id || P.rentAsk > cashMax) continue;
-    if (best < 0 || P.rentAsk / P.u < S.lots[best].biz.rentAsk / S.lots[best].biz.u) best = i;
+    if (best < 0 || (P.rentAsk - locValY(f.g, i) / 12) / P.u < (S.lots[best].biz.rentAsk - locValY(f.g, best) / 12) / S.lots[best].biz.u) best = i;
   }
   return best;
 }
@@ -3404,7 +3457,7 @@ function bizRoom(f, gap, rev, cashMax) {
   if (gap < BIZ_ADD) return { ok: false, land: 0 };
   const v = leaseFor(f, rev, Math.min(cashMax, freeCash(f)));
   if (v >= 0) { leaseLot(f, v, S.lots[v].biz.rentAsk); return { ok: false, land: S.lots[v].biz.rent }; }
-  const lot = cheapLot(), price = lot >= 0 ? Math.round(lotValue(lot)) : 0;
+  const lot = siteLot(f.g), price = lot >= 0 ? Math.round(lotValue(lot)) : 0;
   return lot >= 0 && buyLot(f, lot, cashMax) ? { ok: true, land: price } : { ok: false, land: 0 };
 }
 // Where newly built units go: the lot it's building on, else its own lot with the most room; when they're all full, it
@@ -3414,7 +3467,7 @@ function placeLot(f) {
   if (f.bLot != null) { const P = S.lots[f.bLot].biz; if (P && P.of === f.id && P.occ === f.id && P.u < LOT_U) return f.bLot; }
   S.lots.forEach((L, i) => { if (L.biz && L.biz.of === f.id && L.biz.occ === f.id && LOT_U - L.biz.u > room) { room = LOT_U - L.biz.u; best = i; } });
   if (best >= 0 && room > 0) return best;
-  const lot = cheapLot(); if (buyLot(f, lot)) return lot;
+  const lot = siteLot(f.g); if (buyLot(f, lot)) return lot;
   return best;
 }
 // A business with no space at all (a new owner closed its building, it was evicted, or a fire took the one it leased):
@@ -3422,7 +3475,7 @@ function placeLot(f) {
 function findSpace(f) {
   const rev = f.revY * 365, v = leaseFor(f, rev);
   if (v >= 0) { leaseLot(f, v, S.lots[v].biz.rentAsk); return true; }
-  return buyLot(f, cheapLot());
+  return buyLot(f, siteLot(f.g));
 }
 // A new business in industry g: where it would go. Options (each with its upfront cost beyond its machines, and its
 // monthly cost): lease the cheapest empty building (the rent: it needn't build); buy the cheapest one for sale; or buy the
@@ -3437,13 +3490,15 @@ function spaceOptions(g, cost, pm = 0, cb = Math.round(cost * capShare(g))) {   
   let lease = -1, buy = -1;
   for (const i of bizLotIdx()) {
     const P = S.lots[i].biz; if (P.occ >= 0 || P.u < BIZ_EMPTY_U) continue;
-    if (lease < 0 || P.rentAsk < S.lots[lease].biz.rentAsk) lease = i;
-    if (P.sale && (buy < 0 || P.sale.ask < S.lots[buy].biz.sale.ask)) buy = i;
+    const lv = locValY(g, i) / 12;   // (its location's worth a month: Location)
+    if (lease < 0 || P.rentAsk - lv < S.lots[lease].biz.rentAsk - locValY(g, lease) / 12) lease = i;
+    if (P.sale && (buy < 0 || P.sale.ask * r / 12 - lv < S.lots[buy].biz.sale.ask * r / 12 - locValY(g, buy) / 12)) buy = i;
   }
   if (lease >= 0) opts.push({ kind: "lease", lot: lease, up: S.lots[lease].biz.rentAsk, cb: 0, month: S.lots[lease].biz.rentAsk });
   if (buy >= 0) { const P = S.lots[buy].biz; opts.push({ kind: "buy", lot: buy, up: P.sale.ask, cb: 0, month: P.sale.ask * r / 12 + P.u * S.mkt.bld * DEP_B / 12 }); }
-  const lot = cheapLot();
+  const lot = siteLot(g);
   if (lot >= 0) { const land = Math.round(lotValue(lot)); opts.push({ kind: "land", lot, up: land, cb, month: (land + cb) * r / 12 + cb * DEP_B / 12 }); }
+  for (const o of opts) o.month -= locValY(g, o.lot) / 12;
   const H = entryYears() * 365, mw = machWait(cost - cb), payDay = (avgHr(g) || avgHr() || 0) * HOURS_DAY;
   const bs = buildingSeller(), bw = !(cb > 0) ? 0 : bs ? buildWait(cb / bQuote(bs)) : Infinity;   // (a kit with no buildings waits for no builder)
   return opts.map(o => { const wait = Math.max(mw, o.kind === "land" ? bw : 0), w = Math.min(wait, H), wc = Math.round(payDay * (w + params.payday));
@@ -3491,13 +3546,14 @@ function tenantAlt(f, i, cost) {
   const mult = k => { const o = f.kb; f.kb = k; const m = capMult(f, units); f.kb = o; return m; }, m0 = mult(kb);
   const loss = k => a.aB > 0 && m0 > 0 ? rev * Math.max(0, 1 - mult(k) / m0) : 0;
   let best = null;
+  const here = locValY(f.g, i) / 12; cost -= here;                   // (each place net of its location's worth a month: Location)
   for (const j of bizLotIdx()) {
     const Q = S.lots[j].biz; if (j === i || Q.occ >= 0 || Q.u < BIZ_EMPTY_U || Q.of === f.id || !(Q.rentAsk > 0) || Q.rentAsk > cash) continue;
-    const c = Q.rentAsk + loss(kb - P.u + Q.u); if (c < cost) { cost = c; best = { j }; }
+    const c = Q.rentAsk + loss(kb - P.u + Q.u) - locValY(f.g, j) / 12; if (c < cost) { cost = c; best = { j }; }
   }
-  const lot = cheapLot();
-  if (lot >= 0) { const land = Math.round(lotValue(lot)); if (land <= cash) { const c = land * bizRate(f.g) / 1200 + loss(kb - P.u); if (c < cost) { cost = c; best = { lot }; } } }
-  return { cost, best };
+  const lot = siteLot(f.g);
+  if (lot >= 0) { const land = Math.round(lotValue(lot)); if (land <= cash) { const c = land * bizRate(f.g) / 1200 + loss(kb - P.u) - locValY(f.g, lot) / 12; if (c < cost) { cost = c; best = { lot }; } } }
+  return { cost: cost + here, best };
 }
 // The rent a landlord renews a sitting tenant at. Asking a sitting tenant
 // more than its next-best space costs it only empties the building; asking less than the space would earn empty gives
@@ -3520,7 +3576,7 @@ function tenantMoveDay() {
     S.bizMoves = (S.bizMoves || 0) + 1;
     const Q = m.j != null ? S.lots[m.j].biz : null;
     if (Q && Q.occ < 0 && Q.u >= BIZ_EMPTY_U && Q.rentAsk <= freeCash(f)) leaseLot(f, m.j, Q.rentAsk);
-    else { const lot = m.lot != null ? cheapLot() : -1; if (!(lot >= 0 && buyLot(f, lot)) && !hasSpace(f)) findSpace(f); }
+    else { const lot = m.lot != null ? siteLot(f.g) : -1; if (!(lot >= 0 && buyLot(f, lot)) && !hasSpace(f)) findSpace(f); }
     syncKb(f);
   }
 }
@@ -6535,7 +6591,8 @@ function tick() {
     // good's fair share of the household's usual budget (by IND w and price), more the longer they have gone without; a
     // later pass (want under BUY_AT) buys only when it is cheap, at a share of that worth, so cheap goods sell more.
     const wv = g === REP ? Infinity : essWorth(c, pc, g);
-    for (const x of byInd[g]) if (x.stock >= 1 && (!f || x.price < f.price)) f = x;
+    { const w = walkOf(g), hl = w ? homeLotOf(c) : -1; let fs = Infinity;   // the lowest price plus trip (Location)
+      for (const x of byInd[g]) if (x.stock >= 1) { const b = hl >= 0 ? firmLot(x) : -1, s = x.price * (1 + (b >= 0 ? w * TRIP_K * lotGap(hl, b) : 0)); if (s < fs) { fs = s; f = x; } } }
     if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && cents(x.price) <= wv && ((any && anyOk(g, x)) || cents(x.price) <= budgetOf(pc)));
       // Turned away: only shoppers who could have bought it (extras must fit the budget); for pricing, each counts as 1/k of a
       // lost sale at each of the k businesses they could have paid. A shopper turned away again before their want has grown

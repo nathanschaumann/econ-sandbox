@@ -526,6 +526,17 @@ money with a market maker", "market makers can compete for clients by charging l
   building or a lot pays better (`tenantMoves`). Empty buildings are listed after 60 days and sold to a builder after a
   year; for sale they use a single best ask (`sellerAsk`). Investors buy a listed business building when its rent yields
   at least their own required yield.
+- **Location** (Nathan, 2026-12-11: businesses value land by how close it is to occupied homes; edge lots are worth less;
+  each trade cares a different amount): shoppers buy from the seller whose price plus trip is lowest, the trip being the
+  distance from their home to its lot × `TRIP_K` (1%) of the price a lot × the trade's reliance on customers coming in
+  (`walkOf`: restaurants, entertainment 1; groceries 0.8; doctors, classes 0.6; household goods 0.5; rides 0.3;
+  utilities, repairs, builders, banks 0). The trip is time, not money; whether they buy at all is unchanged. A lot's
+  worth to a business a year (`locValY`): walk × `TRIP_K` × its trade's sales per business × (1 − 1/(sellers + 1): a
+  business alone in its trade keeps its customers anywhere) × how much nearer the lot is to the occupied homes (mean
+  distance, `locDay`) than the farthest lot. Businesses pick land (`siteLot`), a building to lease or buy
+  (`spaceOptions`, `leaseFor`) and moves (`tenantAlt`) on cost less that worth. An empty lot is worth at least the
+  business bid: the trade that values nearness most, over the most central lot still free (with central land to spare
+  the premium is competed away), capitalised at the required yield (`lotValues`).
 
 ## Research and disasters
 - **Research** (Nathan: "add research spending"): each business sends the share of its workers that maximises its output
