@@ -567,7 +567,9 @@ adult; streets start spread among citizens.)
   `streetsOwners`; a dead owner's passes to the oldest adult they lived with, else the oldest in town) and charges a toll
   a car (`TOLL0` 25¢ at the start), paid by the driver as they turn onto it (cash, then savings), and income to its owner.
   Once a week (`streetWeek`) the owner moves the toll a step (10%, at least 5¢) the way that raised the week's takings
-  last time, and back when they fell.
+  last time, and back when they fell. A street that took nothing in a week cuts its toll (with no cars, a higher toll
+  looks no worse than a lower one: tolls on empty side streets used to climb ~10% a week forever, to $1,000+ a car in
+  two years); a free street that cars used tries charging.
 - **Wear and upkeep**: a road wears `ROAD_DAY` a day and `ROAD_CAR` a car (condition 0-100); a worn road is slower (half
   speed at 0). Below `ROAD_FIX` (85) its owner buys road work from Home repair (a unit restores `ROAD_PTS` a block),
   up to as good as new, spending at most the week's takings and keeping a month of their own costs.

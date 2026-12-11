@@ -3654,7 +3654,9 @@ function streetWeek(essDay) {
     if ((S.day + s.id) % 7) continue;
     { const o = S.cit[s.oc]; if (!o || o.dead) s.oc = heirOf(s.oc); }
     const o = S.cit[s.oc], rev = s.wk.rev;
-    if (s.last && rev < s.last.rev) s.dir = -s.dir;
+    // Revenue fell: the last step was the wrong way. Nothing earned: no cars at all, cut the toll; cars that paid nothing
+    // (a free street), try charging. (Unearned, a toll never rises by itself: same $0 either way.)
+    if (rev === 0) s.dir = s.wk.cars > 0 && s.toll === 0 ? 1 : -1; else if (s.last && rev < s.last.rev) s.dir = -s.dir;
     s.last = { rev, cars: s.wk.cars, toll: s.toll }; s.wk = { cars: 0, rev: 0 };
     s.toll = Math.max(0, s.toll + s.dir * Math.max(5, Math.round(s.toll * 0.1)));
     const up = s.cond < ROAD_FIX ? roadWork(s, o, rev, essDay) : 0;
