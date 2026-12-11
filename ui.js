@@ -946,10 +946,13 @@ function drawMinis() { for (const m of MINIS) if (graphShown("m_" + m.id)) drawM
 /* ---- Histogram: citizens by cash ---- */
 /* ---- Richest 5 citizens by net worth ---- */
 const cvHist = document.getElementById("cvHist");
-let richest = [];
-function drawHist() {
-  richest = S.cit.slice().sort((x, y) => netWorth(y) - netWorth(x) || x.id - y.id).slice(0, 5);
-  drawBars(cvHist, "rich", richest.map(c => netWorth(c) / 100), v => fmtUSD(v), shortUSD, COL.s1, richest.map(c => c.name));
+let richest = [], richAt = null;
+function drawHist() {   // (each net worth worked out once a day: sorting with it took most of a second in a town of 1,000)
+  if (!richAt || richAt.S !== S || richAt.day !== S.day || richAt.n !== S.cit.length) {
+    const w = S.cit.map(netWorth), ix = S.cit.map((_, i) => i).sort((x, y) => w[y] - w[x] || S.cit[x].id - S.cit[y].id).slice(0, 5);
+    richest = ix.map(i => S.cit[i]); richAt = { S, day: S.day, n: S.cit.length, v: ix.map(i => w[i] / 100) };
+  }
+  drawBars(cvHist, "rich", richAt.v, v => fmtUSD(v), shortUSD, COL.s1, richest.map(c => c.name));
 }
 cvHist.addEventListener("mousemove", e => {
   const r = cvHist.getBoundingClientRect(), my = e.clientY - r.top;
@@ -1064,6 +1067,7 @@ function labelFit(label) {
   _fitCtx.font = "600 11.5px " + getComputedStyle(document.body).fontFamily;
   return Math.ceil(Math.max(...label.split(/\s+/).map(w => _fitCtx.measureText(w).width))) + 34;
 }
+const DT_BUF = 30;   // rows drawn beyond the view, either side
 class DataTable {
   constructor(o) {
     this.o = o; this.lsKey = "econ.table." + o.key;
@@ -1134,6 +1138,13 @@ class DataTable {
     this.table = document.createElement("table"); this.table.className = "dt";
     this.wrap.appendChild(this.table); host.appendChild(this.wrap);
     this.renderHead(); this.renderBody(); this.bind();
+    // Scrolled past the rows drawn: draw the ones now in view (next frame; while a day is being worked out, once it's done).
+    let queued = false;
+    this.wrap.addEventListener("scroll", () => {
+      const rh = this.rowH || 25, a = this.wrap.scrollTop / rh, b = (this.wrap.scrollTop + this.wrap.clientHeight) / rh, d = this.drawn;
+      if (queued || !d || (a >= d[0] && b <= d[1]) ) return;
+      queued = true; requestAnimationFrame(() => { queued = false; if (typeof dayGen !== "undefined" && dayGen) { dirty = true; lastTable = 0; } else this.renderBody(); });
+    });
   }
   frozenOffsets(cols) {
     const off = {}; let x = 0;
@@ -1162,9 +1173,14 @@ class DataTable {
     const cols = this.visCols(), off = this.frozenOffsets(cols), nF = Math.min(this.st.freeze, cols.length);
     const { rows, total } = this.rows(); this.lastRows = rows;
     const sel = this.o.selectedId ? this.o.selectedId() : null;
-    let html = "";
-    for (const r of rows) {
-      const id = this.o.rowKey(r);
+    // Only the rows in view (and DT_BUF either side) are drawn; spacers stand in for the rest, so a table of 1,000 people
+    // costs what 60 rows do. Scrolling draws the next ones (onScroll).
+    const rh = this.rowH || 25, top = this.wrap ? this.wrap.scrollTop : 0, vh = this.wrap && this.wrap.clientHeight || 800;
+    const i0 = Math.max(0, Math.floor(top / rh) - DT_BUF), i1 = Math.min(rows.length, Math.ceil((top + vh) / rh) + DT_BUF);
+    this.drawn = [i0, i1];
+    let html = i0 > 0 ? `<tr class="dt-sp" style="height:${i0 * rh}px"><td colspan="${cols.length}"></td></tr>` : "";
+    for (let ri = i0; ri < i1; ri++) {
+      const r = rows[ri], id = this.o.rowKey(r);
       html += `<tr data-k="${id}"${sel === id ? ' class="sel"' : ""}>`;
       cols.forEach((c, i) => {
         const v = c.get(r), t = this.text(c, r);
@@ -1173,7 +1189,9 @@ class DataTable {
       });
       html += `</tr>`;
     }
+    if (i1 < rows.length) html += `<tr class="dt-sp" style="height:${(rows.length - i1) * rh}px"><td colspan="${cols.length}"></td></tr>`;
     this.tbody.innerHTML = html;
+    { const tr = this.tbody.querySelector("tr:not(.dt-sp)"); if (tr && tr.offsetHeight > 0 && tr.offsetHeight !== this.rowH) { this.rowH = tr.offsetHeight; if (!this._refit) { this._refit = true; this.renderBody(); this._refit = false; return; } } }
     if (this.fitCells(cols) && nF > 1 && !this._refit) { this._refit = true; this.renderBody(); this._refit = false; return; }   // (frozen columns' offsets follow the new widths)
     this.shown = rows.length; this.total = total;
     if (this.o.onRender) this.o.onRender(this);
@@ -1538,8 +1556,17 @@ function drawCars(ctx, nodeP) {
   const hh = Math.floor(t / 60), mm = Math.floor(t % 60);
   mapTag(ctx, `${S.cm.weekend ? "Friday " : ""}${hh}:${String(mm).padStart(2, "0")} · ${n} ${n === 1 ? "car" : "cars"} on the road`, 90, 12, "#1e293b");
 }
+// The map as of the last whole day (all but the cars), kept so that while a day is being worked out (dayGen) the moving
+// cars can still be drawn over it without reading the half-done day.
+let mapBg = null, mapNodeP = null;
 function drawMap() {
   if (tab !== "map") return;
+  if (dayGen) {
+    if (!mapBg || ui.mapLabel !== "traffic" || mapBg.width !== cvMap.width || mapBg.height !== cvMap.height) return;
+    const ctx = cvMap.getContext("2d"), dpr = devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(mapBg, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawCars(ctx, mapNodeP); return;
+  }
   const { ctx, w, h } = prep(cvMap);
   // Lots in blocks of BLK × BLK, with a street between blocks (the street grid: Streets in the model).
   const road = 8, NX = S.st ? S.st.NX : Math.floor(MAP_W / BLK) + 1, NY = S.st ? S.st.NY : Math.ceil(MAP_H / BLK) + 1;
@@ -1602,12 +1629,16 @@ function drawMap() {
     if (empty) nEmpty++; else { nBiz++; if (P.of !== P.occ) nLeased++; }
   }
   if (ui.mapLabel !== "traffic") for (const [t, x, y, c] of tags) mapTag(ctx, t, x, y, c);
-  drawCars(ctx, nodeP);
   { const ccx = xOf(TOWN_CX) + cw / 2, ty = yOf(TOWN_CY) + rowH * 1.6, t = "Town centre";   // on the street below the centre, over everything
     ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; const tw = ctx.measureText(t).width + 8;
     ctx.fillStyle = "rgba(255, 255, 255, 0.92)"; ctx.beginPath(); ctx.roundRect(ccx - tw / 2, ty - 6, tw, 12, 4); ctx.fill();
     ctx.fillStyle = "#92400e"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, ccx, ty + 0.5); }
   ctx.textBaseline = "alphabetic";
+  if (ui.mapLabel === "traffic") {   // keep the map without its cars, then draw them
+    if (!mapBg) mapBg = document.createElement("canvas");
+    mapBg.width = cvMap.width; mapBg.height = cvMap.height; mapBg.getContext("2d").drawImage(cvMap, 0, 0); mapNodeP = nodeP;
+  }
+  drawCars(ctx, nodeP); ctx.textBaseline = "alphabetic";
   const forSale = liveHouses().filter(x => x.sale).length;
   const nFirms = openFirms().filter(f => f.g !== BANK && hasSpace(f)).length;
   { const mc = document.getElementById("mapCount"); mc.textContent = `${shown} ${shown === 1 ? "house" : "houses"}` + (aptB.size ? ` · ${nApt} apartments (${aptB.size} ${aptB.size === 1 ? "bldg" : "bldgs"})` : "") + ` · ${forSale} for sale · ${nFirms} ${nFirms === 1 ? "business" : "businesses"} (${nLeased} leased) · ${nEmpty} empty business ${nEmpty === 1 ? "space" : "spaces"}` + (mapRuins ? ` · ${mapRuins} ruined ${mapRuins === 1 ? "lot" : "lots"}` : "");
@@ -1964,21 +1995,31 @@ function renderAll(forceTables) {
 let playing = false;
 const bPlay = document.getElementById("bPlay");
 function setPlaying(p) { playing = p; bPlay.textContent = p ? "❚❚ Pause" : "▶ Play"; }
-// Playing runs days as fast as the computer allows: each frame ticks for ~FRAME_TICK_MS, then draws, so the page stays responsive.
-const FRAME_TICK_MS = 40;
+// Playing runs days as fast as the computer allows. A day of a town this size takes about a second to work out, so it
+// is worked out in steps (tickSteps): each frame runs steps for ~FRAME_TICK_MS and then lets the page draw and respond.
+// The page is redrawn when a day is done, never from a half-done day (dayGen: the day in progress). Hovering the map, a
+// table or a citizen waits for the day to finish (finishDay below); a click or key finishes it first, then acts.
+const FRAME_TICK_MS = 50;
+let dayGen = null;
+function finishDay() { if (!dayGen) return; const g = dayGen; dayGen = null; while (!g.next().done); dirty = true; }
 function frame() {
-  if (playing) {
-    const t0 = performance.now(); let n = 0;
-    do { tick(); n++; } while (performance.now() - t0 < FRAME_TICK_MS);
-    if (n) dirty = true;
-  }
   requestAnimationFrame(frame);   // first, so a drawing error never stops the clock
-  if (dirty) { dirty = false; try { renderAll(false); } catch (e) { console.error(e); } }
+  if (playing || dayGen) {
+    const t0 = performance.now();
+    if (!dayGen) dayGen = tickSteps();
+    while (performance.now() - t0 < FRAME_TICK_MS) if (dayGen.next().done) { dayGen = null; dirty = true; break; }   // at most one day a frame, so each is drawn
+  }
+  if (dirty && !dayGen) { dirty = false; try { renderAll(false); } catch (e) { console.error(e); } }
   else if (tab === "map" && ui.mapLabel === "traffic") { try { drawMap(); } catch (e) { console.error(e); } }   // (the cars move)
 }
+for (const ev of ["mousedown", "click", "keydown", "input", "change", "wheel"]) window.addEventListener(ev, e => { if (ev !== "wheel" || e.target.closest && e.target.closest("canvas")) finishDay(); }, true);
+for (const ev of ["mousemove", "mouseleave", "mouseover"]) window.addEventListener(ev, e => {
+  if (dayGen && e.target.closest && e.target.closest("#cvMap, #detail, table, .tbl, #hostInd, #hostCit, #hostHome")) e.stopImmediatePropagation();
+}, true);
 
 // Every start is a new town: a random seed unless one is given (the self-test passes its own).
 function reset(seed) {
+  dayGen = null;   // (a half-done day of the old town is dropped)
   seed = seed == null ? 1 + Math.floor(Math.random() * 99999) : Math.max(1, Math.floor(+seed || 1));
   newSim(seed); closePop(); renderAll(true);
 }

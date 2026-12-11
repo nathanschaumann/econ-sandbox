@@ -6739,7 +6739,9 @@ const ownPayNow = (c, avgWage, tw) => c.job >= 0 ? payNow(c, avgWage) * (1 + loy
 // The best job open to them today, a month (yesterday's openings, at what each would pay them: its rate × their
 // own productivity there, a pension counted as in the job market). Founding is compared with this, not only with their pay out of work.
 const bestOpening = c => { let b = 0; for (const f of S.firms) if (!f.closed && f.openings > (f.hired || 0) && f.id !== c.job && f.g !== BANK) { const v = offerValue(c, f, f.hr * prodRel(c, f.g) * HOURS_WEEK); if (v > b) b = v; } return b * 30 / 7; };
-function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
+// startupsDay runs it in one go; tick runs it in steps (a generator, see tickSteps), pausing between would-be founders.
+function startupsDay(avgWage, essDay, take) { const g = startupsSteps(avgWage, essDay, take); let r; while (!(r = g.next()).done); return r.value; }
+function* startupsSteps(avgWage, essDay, take = founderTakes(avgWage)) {
   const P = params;
   // take[g]: what founding in g would pay a typical would-be founder a month (see founderTake, with entryView's typical
   // financing). People for whom the best of these beats what they earn now (no waiting period; c.lowDays, the days in a
@@ -6776,6 +6778,7 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   // return goes first; after each opening the next looks again. A newcomer pays at least one full-time worker however little it sells, so a small market needs a
   // higher price to draw one.
   const gain = IND.map((_, x) => { const v = entryView(x); return v && v.need > 0 && v.profitH > v.need ? v.profitH / v.need : 0; });
+  yield;
   let g = -1, gb = -1, gp = -1;
   for (let x = 0; x < NG; x++) {
     if (x !== BANK && gain[x] > 1 && (gp < 0 || gain[x] > gain[gp])) gp = x;
@@ -6798,7 +6801,7 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   const bankMin = Math.round(Math.max(IND[BANK].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total, S.bankEq || 0));
   if (gb >= 0) for (const c of bankers) {
     if (c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay - housingCost(c) < bankMin) continue;   // (a bank is started with its founder's own money: financeTerms)
-    const t = startupTerms(c, gb, avgWage, essDay);
+    const t = startupTerms(c, gb, avgWage, essDay); yield;
     if (!t || !t.ok) continue;
     foundBusiness(c, gb, t); opened = true; break;
   }
@@ -6806,7 +6809,7 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   const asking = pool.filter(asksToday).sort((a, b) => !!b.goal - !!a.goal);
   for (const [gi, g] of tryG.entries()) { if (opened || g < 0) break;   // (refusals and saving goals are recorded for the best trade only)
   for (const [i, c] of asking.entries()) {
-    const t = startupTerms(c, g, avgWage, essDay);
+    const t = startupTerms(c, g, avgWage, essDay); yield;
     if (!t) break;                                                   // no builder to fit out the premises
     if (c.goal && gi === 0) c.goal.asked = S.day;
     if (!t.ok) { if (gi === 0 && (pool === candidates || i < ENTRY_POOL)) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay), t.pm); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
@@ -6816,24 +6819,37 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   } }
   return opened;
 }
-function tick() {
+// A day in steps (a generator): the page runs one between frames so it stays responsive while a day is worked out; tick()
+// runs them all at once. The same steps in the same order either way, so the same day.
+function tick() { const g = tickSteps(); while (!g.next().done); }
+function* tickSteps() {
   const rng = S.rng, P = params; S.day++;
+  yield;
   disasterDay();
+  yield;
   tenantMoveDay();
   // 1. Wants grow; some people fall sick.
   //    Extras (anything not essential) grow faster for people with more cash than they
   //    need, so savings get spent instead of piling up forever.
+  yield;
   const essDay = cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30);   // groceries, power, a day's rent
   // 0. Deaths, retirements, births.
+  yield;
   lifeDay(essDay);
+  yield;
   const slot = S.day % INC_DAYS;
+  yield;
   for (const c of S.live) { c.inc -= c.incRing[slot]; c.incRing[slot] = 0; }   // income older than INC_DAYS drops out
+  yield;
   const ownedCount = new Array(S.cit.length).fill(0); for (const h of S.houses) if (!h.gone && h.ownerC >= 0) ownedCount[h.ownerC]++;
   // Better technology makes more of a good per worker; people want more of it in proportion (yesterday's industry
   // tech level), so the extra output is bought rather than leaving workers idle. Repairs and homes are tied to the homes.
+  yield;
   const techW = IND.map((_, g) => { const a = S.hist.tech[g], v = a[a.length - 1]; return g === REP || !(v > 0) ? 1 : v; });
   // Each payer's spending plan for today (see spendPlan), and the town's job-loss record it uses.
+  yield;
   const plans = new Map(), richs = new Map(), planOf = p => { let v = plans.get(p); if (v == null) { v = spendPlan(p, essDay); plans.set(p, v); p.planD = v; p.planDay = S.day; p.planE = p.planE == null ? v : p.planE + (v - p.planE) / PLAN_HABIT; } return v; };   // (kept on the payer for today's home choices: homeTaste)
+  yield;
   let wf = 0, idle = 0, lost = 0;
     for (const c of S.live) {
     if (c.job >= 0) { c.lastG = indOf(c); c.exp[c.lastG]++; c.run = 0; wf++; }
@@ -6855,17 +6871,25 @@ function tick() {
     else if (c.cash < keep && c.dep > 0) withdraw(c, Math.round(keep * 1.5) - c.cash);
     if (rng() < sickChance(ageOf(c), P.sick)) c.want[H] = Math.min(200, c.want[H] + SICK_WANT);   // sicker with age (SICK_AGE)
   }
+  yield;
   if (wf) { S.uRate = (S.uRate ?? U0) + (idle / wf - (S.uRate ?? U0)) / MEMORY_DAYS; S.sep = (S.sep ?? SEP0) + (lost / Math.max(1, wf - idle + lost) - (S.sep ?? SEP0)) / MEMORY_DAYS; }   // unemployment and job losses a worker-day, the town's record over ~3 years
   // 2. Production, per business. Unsold stock spoils at its industry's rate: services lose
   //    all unused capacity, durable goods keep. A part-finished unit carries over.
+  yield;
   const effSum = new Array(S.firms.length).fill(0), counts = new Array(S.firms.length).fill(0);
+  yield;
   for (const c of S.cit) if (c.job >= 0) { effSum[c.job] += eff(c, indOf(c)); counts[c.job]++; }
   // A day's work: each worker earns their hourly pay for HOURS_DAY hours, paid on payday (see 5). Big Mac index: the
   // posted rate a 1.0× worker gets, weighted by headcount.
+  yield;
   for (const c of S.cit) if (c.job >= 0) { const f = S.firms[c.job]; c.acc += hourly(c, f) * HOURS_DAY; c.accH += HOURS_DAY; S.bmP += f.hr; S.bmH++; }
+  yield;
   accChanged();
+  yield;
   for (const L of S.lots) if (L.biz) L.biz.u *= 1 - DEP_B / 365;     // business buildings wear, used or empty
+  yield;
   syncAllKb();
+  yield;
   for (const f of S.firms) {
     if (f.closed) continue;
     f.km *= 1 - DEP_M / 365;                                           // wear and tear (buildings: on their lots, above)
@@ -6876,9 +6900,13 @@ function tick() {
     f.revY += ((f.g === B ? f.yEma : f.revEma) - f.revY) / REV_Y_DAYS;
     if (f.bo.length) deliverOrders(f);
   }
+  yield;
   S.pmY += (cents(indPrice(MFG)) - S.pmY) / REV_Y_DAYS;
+  yield;
   buyMachines();                                                       // businesses buy the machines they budgeted for, before shoppers
+  yield;
   commuteDay(essDay); streetWeek(essDay);                                          // getting to work: walking, the line, driving (Streets)
+  yield;
   machDemandDay();
   // 3. Shopping, in a random order each day, in two rounds. First everyone buys the essentials they need (want at
   //    BUY_AT or more: up to one unit a pass) from the cash, then savings, of whoever pays for them,
@@ -6886,18 +6914,25 @@ function tick() {
   //    that each buy one unit of a good, from a daily budget (their spending plan, within what they can pay today). Later
   //    passes buy past the basic threshold, so cheap goods sell more (demand responds to price). Shoppers buy from the
   //    cheapest business that has stock; if every one is sold out, each business they could have paid counts them as turned away.
+  yield;
   const gIdx = IND.map((_, g) => g);
+  yield;
   const byInd = IND.map((_, g) => openFirms(g).filter(f => !(f.darkUntil > S.day)));   // a business closed for repairs sells nothing
+  yield;
   const isEss = g => IND[g].kind === "Essential";
   // The going price of each good: the cheapest seller that is making it or has it in stock. An essential is
   // bought whatever the day's budget only at that price: paying a dearer seller while the going price's seller is sold out
   // for the day is a choice like any extra, made within the budget (or wait for tomorrow's stock).
+  yield;
   const going = byInd.map(fs => fs.reduce((a, x) => (x.made > 0 || x.stock >= 1) && x.price < a ? x.price : a, Infinity));
+  yield;
   const anyOk = (g, x) => g === REP || !(x.price > going[g]);   // (repairs are judged by what they add to the home: repairs())
   // Daily budget: the payer's spending plan (spendPlan: consumption smoothing at their savings rate, with a rainy-day
   // fund), within what they can pay today. One budget per payer: a parent's covers what they buy for their children
   // too. Essentials come out of it first.
+  yield;
   const budgets = new Map();
+  yield;
   const budgetOf = p => { let b = budgets.get(p); if (b == null) { b = Math.min(p.cash + Math.min(p.dep, S.firms[p.bk].res), saving(p) ? Math.min(planOf(p), Math.floor(p.goal.k * afterHousing(p) / 30)) : planOf(p)); budgets.set(p, b); } return b; };
   // What one more unit of an essential is worth to the household that pays for it: the household weighs a unit against
   // its other spending and saving. Its money for living (its usual spending plan, a ~3-month average
@@ -6914,7 +6949,9 @@ function tick() {
   // never a fixed multiple. Their money is the ceiling: what they set aside for this good from their own budget (and only
   // what they can pay: canPay). Above it they go without and spend or keep the money instead: the poorer households drop
   // out first, so the seller sees its sales fall (the curve townDemand assumes). Paid from cash, then savings.
+  yield;
   const vals = new Map();
+  yield;
   const essWorth = (c, hp, g) => {
     let v = vals.get(hp);
     if (v == null) { planOf(hp); v = unitWorthK(hp); vals.set(hp, v); }
@@ -6922,6 +6959,7 @@ function tick() {
   };
   // One unit of good g for c, paid by pc (from cash, then savings; an adult dependent pays from their own while they can), if in stock and affordable (within the budget unless `any`);
   // counts the turned-away if `count`.
+  yield;
   const buy = (c, pc, g, any, count) => {
     let f = null;
       // Only at a price it's worth to them (extras too, so the number bought falls as the price rises). The same worth as an essential's: the
@@ -6958,11 +6996,13 @@ function tick() {
     c.log.unshift({ day: S.day, g, p, f: f.id }); if (c.log.length > 40) c.log.pop();
     return true;
   };
+  yield;
   const shopOrder = shuffledOrder(S.cit.length, rng);
   // Repairs (see DECISIONS, "Repairs from savings"): an owner pays for the repairs their homes need out of cash and savings
   // (keeping a month of costs), not out of the day's spending money, as long as a repair adds more to the home's value than
   // it costs; short of the money, they borrow it against the home (repairLoan) if a repair is worth its price plus the
   // interest, at the price their bank puts on them. Borrowed money (c.repFund) goes only to repairs.
+  yield;
   const repairs = (c, pc) => {
     if (c !== pc || c.want[REP] < BUY_AT) return;
     const h = homesOf(c).sort((a, b) => a.cond - b.cond)[0]; if (!h || h.cond >= 100) return;
@@ -6972,6 +7012,7 @@ function tick() {
     if (f && fund() < p && !own() && !c.repTry) { c.repTry = S.day; repairLoan(c, h, p); }
     for (let n = 0; n < PASS_AT.length && c.want[REP] >= BUY_AT && (fund() >= p || own()); n++) { const borrowed = fund() >= p; if (!buy(c, c, REP, true, n === 0)) break; if (borrowed) c.repFund -= p; }
   };
+  yield;
   for (const i of shopOrder) {
     const c = S.cit[i];
     if (c.dead) continue;
@@ -6980,6 +7021,7 @@ function tick() {
     if (c.repTry && S.day - c.repTry >= 30) c.repTry = 0;                // asks a bank at most once a month
     repairs(c, pc);
   }
+  yield;
   for (const i of shopOrder) {
     const c = S.cit[i];
     if (c.dead) continue;
@@ -6991,14 +7033,18 @@ function tick() {
   }
   // What each payer buys of essentials for their household, a year (~1-year average, restarted when they become a payer; see retireNeed).
   // (As a share of what their wants for essentials cost at today's prices, so retireNeed values it at the prices of its day.)
+  yield;
   for (const c of S.live) { if (payerOf(c) !== c) { c.essY = null; c.essToday = 0; continue; } if (c.essY == null) { c.essY = 0; c.essFrom = S.day; } const t = essCostY(c); c.essY += ((t > 0 ? (c.essToday || 0) * 365 / t : 0) - c.essY) / 365; c.essToday = 0; }
   // 3b. Housing market, rent, mortgages, savings.
+  yield;
   housingDay(essDay);
+  yield;
   bizPropDay(essDay);                                                  // business rents, empty business buildings, conversions
   // 4. Prices. Every business that sells to shoppers prices for the most profit (see "Pricing" and priceWeek): it counts
   //    the units wanted each day (sold + turned away), and once a week, on its own weekday, sets its price, the output it
   //    wants and lets go of workers it doesn't need. Builders price their building work for profit too (buildWeek) and
   //    let go, at the same weekly decision, workers whose work is worth less than their pay (builderLayoffs); banks set their own rates.
+  yield;
   for (const f of S.firms) {
     if (f.closed) continue;
     if (f.vacant || f.darkUntil > S.day) { f.pw = { q: 0, d: 0, out: 0, s: 0 }; continue; }   // looking for staff, or closed for repairs: holds its price
@@ -7020,6 +7066,7 @@ function tick() {
   //    and lets workers go (least productive first, keeping one) until the payroll fits. Then its pension contribution.
   //    What's left is the owners' profit: the business keeps what is worth more inside it (keepCash), reinvests what
   //    pays, pays off dear loans, and pays the rest as dividends.
+  yield;
   if (S.day % P.payday === 0) {
     const penL = penLiab();
     let aw = 0, an = 0; for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { aw += f.weeklyWage; an++; }
@@ -7141,14 +7188,21 @@ function tick() {
       f.payPerWorker = f.weeklyWage * P.payday / 7; f.lastWk = f.weeklyWage; f.wagesPaid = wages; f.profitPaid = div - inv - pre; f.kept = f.freeAfter; f.cashAfter = liq();
     }
   }
+  yield;
   retireDay();
+  yield;
   debtDay(essDay);
+  yield;
   bizLoanDay();
+  yield;
   conDay();                                                            // construction loans: interest, and the ones due
+  yield;
   banksDay();                                                          // interbank market, failures, savings rates, savers switching
   // 5b. Stock market: one call auction per business.
+  yield;
   stockDay(essDay);
   // 5c. Research: breakthroughs, rivals copying, and once a year each business resets how much it researches.
+  yield;
   researchDay();
   // 6. Job market. Everyone knows every open job. A business has openings when it's short-handed (turning shoppers
   //    away, or nobody working; a builder below its crew size). The unemployed apply to the best-paying one every day.
@@ -7156,22 +7210,31 @@ function tick() {
   //    daily chance jobHop gives for that raise, counted against their pay × (1 + loyalty). A business hires as many as it
   //    wants (no daily cap) while a worker's output is worth more than their pay, most productive applicants first. The rest
   //    are turned down.
+  yield;
   for (const x of counts.keys()) { counts[x] = 0; effSum[x] = 0; }
+  yield;
   for (const c of S.cit) if (c.job >= 0) { counts[c.job]++; effSum[c.job] += eff(c, indOf(c)); }
   // Posted pay: its hourly rate × their productivity there, for a 40-hour week (what they will be paid). A pension is worth
   // penValue(c) of a year's pay per year worked there to this person (more the older they are).
+  yield;
   const posted = (c, f) => f.hr * prodRel(c, f.g) * HOURS_WEEK;
+  yield;
   const expected = (c, f) => offerValue(c, f, posted(c, f));
   // A builder with its full crew isn't hiring, so job seekers try the next-best opening instead.
   // A builder losing money (see "Hourly rates") or a business that couldn't make its last payroll doesn't add workers it can't pay.
   // Others hire the workers their weekly decision called for (f.hireN, see "Pricing"); before their first decision, enough
   // to make what they make plus their share of the shoppers turned away today.
+  yield;
   const capNow = f => effSum[f.id] * outPer(f);
+  yield;
   const wantN = f => f.hireN ?? (counts[f.id] ? Math.ceil(Math.max(0, f.made + f.lost - capNow(f)) / (capNow(f) / counts[f.id]) - 1e-9) : 1);
+  yield;
   const hiring = S.firms.filter(f => !f.closed && (counts[f.id] === 0 || (f.g === B ? (!f.losing || f.workPays) && (f.crew || 0) > counts[f.id] : f.g !== BANK && !f.payShort && wantN(f) > 0)));
+  yield;
   const apps = S.firms.map(() => []);
   // Their own job: the last 30 days' pay here (before the first paycheck, what it posts). A founder gives their own
   // business, counting their stake in it (see mineOf).
+  yield;
   const mineOf = c => {
     const f = S.firms[c.job];
     const p = pay30(c), w = p != null ? offerValue(c, f, p) : c.offerAt != null && c.offerSince === c.jobSince ? c.offerAt : expected(c, f);   // before the first paycheck: what they were offered
@@ -7187,11 +7250,13 @@ function tick() {
   };
   // Job seekers apply to the best-paying opening first; one turned down there (or that filled up) tries the next best
   // still hiring the same day, and so on down their list (people apply to more than one job).
+  yield;
   const tried = new Map(), mineC = new Map();
   // A founder about to leave the business they run alone (nobody else working there, so it would stand
   // empty and most likely close) is first offered more by its other owners, who lose their stake's worth too: they raise
   // the founder's own pay (c.disc) to what keeps them (the offer less their loyalty: no raise left to tempt them), if that
   // costs less a year than the business earns over what its capital would earn sold (what closing costs the owners).
+  yield;
   const keepRaise = (c, f, bestPay, mine) => {
     if (f.founder !== c.id || counts[f.id] !== 1 || f.g === BANK || !(mine > 0)) return 0;
     const h = holdOf(c, f); if (h && h.shares >= f.shares) return 0;   // no other owners to ask
@@ -7205,6 +7270,7 @@ function tick() {
     const gross = earnY + Math.max(0, (f.fdisc ?? c.disc) - 1) * base * 52, d1 = c.disc + need / base;
     return (d1 - 1) * base * 52 <= gross - ownReq(f) * closeFetch(f) ? need : 0;
   };
+  yield;
   const applyNext = c => {
     const t = tried.get(c); let mine = mineC.get(c);
     let best = null, bestPay = 0;   // (one with no openings still sees who would come: it turns them away)
@@ -7216,7 +7282,9 @@ function tick() {
     if (!takesJob(c, mine, bestPay, rng)) return false;
     apps[best.id].push(c); return true;
   };
+  yield;
   const st0 = new Map();
+  yield;
   for (const f of S.firms) {
     if (f.closed) continue;
     // Builders hire up to their crew size; others enough workers (at their average output) to make what they want.
@@ -7230,6 +7298,7 @@ function tick() {
     // returns, after the ones hired before them today) is worth more than their pay (its marginal worker, not its average).
     st0.set(f, { margin: counts[f.id] > 0 && f.g !== B && f.g !== BANK && IND[f.g].aB + IND[f.g].aM > 0, uNow: effSum[f.id] });
   }
+  yield;
   if (hiring.length) for (const c of S.cit) {
     if (!inWorkforce(c)) continue;                                     // children, retirees and the dead don't look for work
     const mine = c.job < 0 ? 0 : mineOf(c);
@@ -7237,6 +7306,7 @@ function tick() {
     tried.set(c, new Set()); mineC.set(c, mine);
     applyNext(c);
   }
+  yield;
   for (let round = 0; round < 50; round++) {
     const rej = [];
     for (const f of S.firms) {
@@ -7262,17 +7332,20 @@ function tick() {
     for (const c of rej) if (applyNext(c)) more = true;
     if (!more) break;
   }
+  yield;
   for (const f of S.firms) {
     if (f.closed) continue;
     if (hiring.includes(f) && f.hired < f.openings) { f.unf++; f.unfP = (f.unfP || 0) + 1; }   // still short-handed after today's hiring (unfP: since its last price review)
     if (f.hireN != null) f.hireN = Math.max(0, f.hireN - f.hired);
   }
+  yield;
   undercutDay();                                                      // people out of work offer to work for less
   // Hourly rates, once a week (never twice within 7 days): each business picks the rate that earns it the most over the
   // next year (rateChoice, Nathan 2026-12-02, pay up to the value of one more worker). Losing money is not a
   // reason to cut: a business may cut only when the job market lets it (it turned applicants away or got offers from
   // people asking less); otherwise it holds or raises. A business losing money raises its price (if its customers bear
   // it), makes less and lays off (see "Pricing"), or closes. Every worker's pay moves with it.
+  yield;
   if (S.day % 7 === 0) {
     const town = avgHr() || 0, crew = S.firms.map(() => []);
     for (const c of S.cit) if (c.job >= 0) crew[c.job].push(c);
@@ -7299,29 +7372,39 @@ function tick() {
   //    keeping a month of costs, and borrow the rest from the bank if it will lend (see bizLoanDay).
   //    They own all of it and start just under the industry's cheapest price.
   //    As many a day, and per industry, as find it worth it.
+  yield;
   for (const x of counts.keys()) counts[x] = 0;
+  yield;
   for (const c of S.cit) if (c.job >= 0) counts[c.job]++;
+  yield;
   let wSum = 0, wN = 0;
+  yield;
   for (const f of S.firms) if (!f.closed && f.weeklyWage != null) { wSum += f.weeklyWage * counts[f.id]; wN += counts[f.id]; }
+  yield;
   const avgWage = wN ? wSum / wN : 0;
   // Each day everyone in the workforce compares what founding would pay them a month (the best industry with room, for a
   // typical would-be founder: a worker's pay there plus its expected profit after its cost and loan interest, over
   // its horizon (entryYears)) with what they earn now (payNow); c.lowDays counts the days in a row founding has looked better.
+  yield;
   const take = founderTakes(avgWage);
+  yield;
   const best = Math.max(...take), gs = IND.map((_, x) => x).filter(x => take[x] > -Infinity), tw = typWages(avgWage);
+  yield;
   for (const c of S.cit) {
     if (!inWorkforce(c)) { c.lowDays = 0; continue; }
     const own = best > -Infinity ? Math.max(...gs.map(x => ownTake(c, x, take, tw))) : -Infinity;
     if (own > ownPayNow(c, avgWage, tw)) c.lowDays++; else c.lowDays = 0;
   }
   // As many as find it worth it: after each opening the next would-be founder looks again (the newcomer takes its share).
-  if (!S.noStartups) for (let t = take; startupsDay(avgWage, essDay, t); ) { BP_CACHE = null; EV_CACHE = null; t = founderTakes(avgWage); }   // after an opening the next founder sees it (the day's cached forecasts were from before it)
+  yield;
+  if (!S.noStartups) for (let t = take; yield* startupsSteps(avgWage, essDay, t); ) { BP_CACHE = null; EV_CACHE = null; yield; t = founderTakes(avgWage); }   // after an opening the next founder sees it (the day's cached forecasts were from before it)
   // 8. Closing: a business with nobody working closes if its industry has another open one.
   //    Its cash goes to its owners as a final dividend. Before that:
   //    - Handing off: while it's worth more running than closed by more than the wait has cost, it stays open
   //      looking for staff (offering what it paid). An owner-operator who left for another job (f.left)
   //      keeps their shares, dividends and loan; whoever it hires runs it.
   //    - Selling: otherwise its owner-operator sells it to someone who'll run it (sellBusiness).
+  yield;
   for (const f of S.firms) {
     if (f.closed) continue;
     // A business that has had no premises for BIZ_GRACE days (evicted, or its leased building burned, and nothing it can
@@ -7362,11 +7445,17 @@ function tick() {
     f.cash = 0; f.closed = true; f.closedDay = S.day; f.stock = 0; S.closures++;
     for (const o of f.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== f.id);
   }
+  yield;
   suRecordDay(); S.bizDays = (S.bizDays || 0) + openFirms().filter(f => f.g !== BANK).length;
+  yield;
   townSurveyDay(); entryRecordDay();                                                       // startups that closed or turned its horizon (entryYears): how they did
+  yield;
   firmBankDay();                                                       // businesses bank what's above their working cash
+  yield;
   fundBankDay();                                                       // the funds bank what came in today
+  yield;
   for (const c of S.live) { c.cashHist.push(c.cash); if (c.cashHist.length > CIT_HIST_CAP) c.cashHist.shift(); }
+  yield;
   recordHistory();
 }
 
