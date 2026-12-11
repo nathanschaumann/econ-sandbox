@@ -1247,9 +1247,12 @@ function priceWeek(f, staff) {
   const out = h.ex >= PX_EXCESS ? profitLayoffs(f, need, f.made) : [];
   //    Workers to hire this week (filled day by day, see "6. Job market"): enough, at its output per worker, to make f.yT.
   const left = staff.length - out.length, per = staff.length && f.made > 0 ? f.made / staff.length : 0;
-  f.hireN = !left ? 1 : per > 0 ? Math.max(0, Math.ceil((f.yT - per * left) / per - 1e-9)) : 0;
+  //    (Randomness in choices: how bold its owners are about growing, and this week's hunch: feel.)
+  f.hireN = !left ? 1 : per > 0 ? Math.max(0, Math.ceil((f.yT * feel(f, NZ.hire) - per * left) / per - 1e-9)) : 0;
   h.pc = pc; h.k++;
-  f.price = Math.max(0.01, pc * (1 + PX_TEST * ((h.k >> 1) % 2 ? -1 : 1)));   // two weeks above, two below
+  //    The price it posts: the one it worked out, by its owners' own leaning and this week's hunch (feel), around which
+  //    it tests two weeks above, two below.
+  f.price = Math.max(0.01, pc * feel(f, NZ.price) * (1 + PX_TEST * ((h.k >> 1) % 2 ? -1 : 1)));
   return (f.pxLast = { day: S.day, p, pc, want, full, lim, threat, mode, mc, mc0, e: h.e, inel: el <= PX_ELASTIC, Q, laid: out.length, yT: f.yT, need, q1, q1c, span });
 }
 // The days a maker spreads B units of waiting orders over, on top of the q a day it sells anyway at
@@ -1682,7 +1685,7 @@ function homeShape(h, t) {
 }
 // What living in home h is worth to them a month (cents).
 function homeTaste(c, h, t = tasteOf(c)) {
-  const v = t.R * homeShape(h, t);
+  const v = t.R * homeShape(h, t) * liking(t.c, NZ.home, h.id);   // (liking: each person likes some homes more than their looks say)
   const commute = t.wl == null ? 0 : commuteMonth(t.c, h.lot, t.wl);
   return v - commute;
 }
@@ -1956,7 +1959,7 @@ function offerFrom(b, q) {
   const r0 = Math.round((a + z) / 2 * 100) / 100;
   if (!t.x0) t.x0 = riskAt(q, r0);
   const pk = { r: r0, ...net(t.x0) };
-  const floor = fundCost(b) + (b.lam || 0), T = b.rate;
+  const floor = fundCost(b) + (b.lam || 0), T = b.rate * feel(b, NZ.lend);   // (feel: the bank's own appetite for return, and today's)
   if (pk.s <= floor) return null;
   if (pk.s <= T) return { b, ...pk, lgd: q.lgd, n: q.n, hc: q.hc || 0, peak: true };
   a = 0; z = pk.r;
@@ -2546,7 +2549,9 @@ function evict(h, counted) {
   if (h.occ >= 0 && h.owed > 0 && h.ownerC >= 0 && h.occ !== h.ownerC) addRentDebt(S.cit[h.occ], S.cit[h.ownerC], h.owed);   // unpaid rent goes with the tenant
   if (h.occ >= 0) { S.cit[h.occ].home = -1; if (counted) S.evictions++; } h.occ = -1; h.rent = 0; h.owed = 0; homeVacant(h); }
 // Listing a home: the ask starts high and the seller picks how fast to cut it (saleStart, homeCut). why "cash": a landlord cashing out (they keep it listed).
-function list(h, why = "") { if (!h.sale) { const a0 = saleStart(h); h.sale = { ask: a0, ask0: a0, since: S.day, why, k: 0 }; const a = homeCut(h); h.sale.k = a.k; if (a.s.pressed) h.sale.pressed = true; } }
+// The seller's or landlord's own leaning on a home's opening ask, and the day's hunch (Randomness in choices).
+const homeOwnerFeel = (h, k) => { const o = h.ownerC >= 0 ? S.cit[h.ownerC] : h.ownerF >= 0 ? S.firms[h.ownerF] : null; return o ? feel(o, k, h.id) : 1; };
+function list(h, why = "") { if (!h.sale) { const a0 = Math.max(1, Math.round(saleStart(h) * homeOwnerFeel(h, NZ.ask))); h.sale = { ask: a0, ask0: a0, since: S.day, why, k: 0 }; const a = homeCut(h); h.sale.k = a.k; if (a.s.pressed) h.sale.pressed = true; } }
 // A sale (or demolition) that doesn't cover the mortgage leaves the rest as the borrower's debt.
 function closeLoan(l, paid) {                                          // paid = cents put toward it from a sale
   const bank = S.firms[l.bk], toBank = Math.min(paid, l.bal);
@@ -3596,9 +3601,10 @@ function commuteDay(essDay) {
     else if (!c.car && mmDraw(c, 6) < lookChance(c)) {   // no car: would one pay?
       const best = opts.reduce((a, b) => b[1] < a[1] ? b : a), co = carOpt(), rho = Math.max(0, (S.firms[c.bk]?.sav || 0) / 100);
       const p = Math.min(...openFirms(CARS).map(x => cents(x.price)));
-      if (isFinite(p) && 2 * (best[1] - co[1]) * 21.7 > p * (rho + 1 / CAR_LIFE) / 12 && carBuy(c, essDay)) opts.push(co);
+      if (isFinite(p) && 2 * (best[1] - co[1]) * 21.7 * feel(c, NZ.car) > p * (rho + 1 / CAR_LIFE) / 12 && carBuy(c, essDay)) opts.push(co);
     }
-    const o = opts.reduce((a, b) => b[1] < a[1] ? b : a);
+    const MI = { walk: 1, bus: 2, car: 3 }, fc = x => x[1] * feel(c, NZ.commute, MI[x[0]]);   // (Randomness in choices: some like driving, some days the bus)
+    const o = opts.reduce((a, b) => fc(b) < fc(a) ? b : a);
     c.mode = o[0]; st.n++;
     if (o[0] === "walk") { st.walk++; st.min += 2 * o[2]; c.cmin = 2 * o[2]; continue; }
     if (o[0] === "bus") {   // a ride each way; sold out: they walk
@@ -3727,7 +3733,8 @@ function payRent(f, P, amt) {
 }
 // The rent the owner of an empty business building asks: the same choice as a landlord's (askFor), from how fast business
 // buildings let at each ask against bizRentMkt and how long business tenancies last (prior three years).
-const bizRentTarget = lot => { const P = S.lots[lot].biz; return Math.max(1, Math.round(askFor(S.hz.B, bizRentMkt(lot), ownLet(P), null, tenLen(S.ten.B, 3 * 365)))); };
+const bizRentTarget = lot => { const P = S.lots[lot].biz, o = P.of >= 0 ? S.firms[P.of] : P.oc >= 0 ? S.cit[P.oc] : null;
+  return Math.max(1, Math.round(askFor(S.hz.B, bizRentMkt(lot), ownLet(P), null, tenLen(S.ten.B, 3 * 365)) * (o ? feel(o, NZ.rent, NZ_FIRM + lot) : 1))); };
 function leaseLot(f, lot, rent) {                                       // f moves into an empty building, paying a month ahead
   const P = S.lots[lot].biz; hzHit(S.hz.B, Math.log(Math.max(1, rent) / bizRentMkt(lot))); if (!P.lk) P.lk = { d: 0, L: 0 }; P.lk.d++;   // a letting at this ask
   P.occ = f.id; P.rent = rent; P.owed = 0; P.due = S.day + LEASE_DAYS; P.vac = -1; P.sale = null;
@@ -4407,7 +4414,7 @@ function rentCut(h) {                                                  // the la
   return cutPlan(S.hz.R, Math.log(h.rentAsk / ref), ownLet(h), rho, 0, letPay(h, rho), Math.log(rentFloor() / ref), 0, 0, letJ(rho), Math.log(rentStart(h) / ref)).k;
 }
 // A home falls empty: its owner starts the asking rent high and picks how fast to cut it.
-function homeVacant(h) { h.vacantSince = S.day; h.rentAsk = h.ownerC >= 0 ? rentStart(h) : 0; h.rent0 = h.rentAsk; h.rk = h.ownerC >= 0 ? rentCut(h) : 0; }
+function homeVacant(h) { h.vacantSince = S.day; h.rentAsk = h.ownerC >= 0 ? Math.max(1, Math.round(rentStart(h) * homeOwnerFeel(h, NZ.rent))) : 0; h.rent0 = h.rentAsk; h.rk = h.ownerC >= 0 ? rentCut(h) : 0; }
 // Buyers don't count on the town's past home-price trend: a rising price tells a buyer nothing about where it goes next
 // (as with shares, "No momentum"). A home's wear is already in its keeping cost.
 const homeWear = h => houseValue(h) - valueAt(h, h.cond - DECAY);       // value a day of wear takes off it (cents)
@@ -5146,7 +5153,7 @@ function keepPrice(c, f, v, room, shares, sc = 1) {
   return lo;
 }
 function wantStock(c, f, v, room, px = f.sp) {   // px: what a share would cost them (a buyer: the best offer if under the last price)
-  const p = needSellP(c), rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v - px) / Math.max(1, px) - rf,
+  const p = needSellP(c), rf = (S.firms[c.bk]?.sav || 0) / 100, er = (divYear(f) + v * feel(c, NZ.stock, f.id) - px) / Math.max(1, px) - rf,   // (feel: their own view of the business, and today's)
     var1 = 365 * ((1 - p) * (f.fv ?? f.rv ?? RV0) + p * (f.rv ?? RV0));
   return Math.max(0, Math.min(1, er / (riskAversion(c) * Math.max(1e-6, var1)))) * Math.max(0, room);
 }
@@ -5401,6 +5408,32 @@ function countAsked() {
   for (const p of S.cit) for (const s of stakesOf(p)) if (s.out > 0 && nav.has(s.m)) S.cit[s.m].asked += Math.min(s.out, s.u * nav.get(s.m));
 }
 // A person's draw for the day (salt: what for), a hash: its own stream, no rng draws.
+/* ---- Randomness in choices (Nathan, 2026-12-11: "every single decision from every single person should have an element
+   of randomness, sometimes smaller sometimes bigger"; people and businesses; lasting quirks and day-to-day noise; mostly
+   small, rare big; always on). Each choice weighs its options by what they're worth to the chooser times feel(): a
+   lasting quirk of that chooser for that kind of choice (most people within ~8% of the plain sum, one in ten off by
+   ~25%), times the day's noise for that option (most days within ~4%, one choice in twenty off by ~30%). Drawn from a
+   hash of the town's seed, the chooser, the kind of choice, the day and the option, so the same town makes the same
+   choices and no other random stream moves. Chooser ids: people their id, businesses NZ_FIRM + id. */
+const NZ_DAY = 0.04, NZ_BIG = 0.30, NZ_BIG_P = 0.05, NZ_QUIRK = 0.08, NZ_QUIRK_BIG = 0.25, NZ_QUIRK_BIG_P = 0.10, NZ_FIRM = 1e6;
+const NZ = { shop: 1, job: 2, home: 3, spend: 4, price: 5, hire: 6, commute: 7, bid: 8, ask: 9, rent: 10, stock: 11,
+  found: 12, retire: 13, car: 14, lend: 15, build: 16, move: 17, save: 18, quit: 19 };
+function nzHash(a, b, c, d) {
+  let x = Math.imul((a * 2654435761) ^ (b * 40503) ^ (c * 0x9e3779b1) ^ (d * 0x85ebca6b) ^ ((S.seed || 1) * 0xc2b2ae35), 0x45d9f3b);
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 13), 0x27d4eb2d); x ^= x >>> 16;
+  return ((x >>> 0) + 0.5) / 4294967296;
+}
+function nzNorm(a, b, c, d) { return Math.sqrt(-2 * Math.log(nzHash(a, b, c, d))) * Math.cos(2 * Math.PI * nzHash(a + 7919, b, c, d)); }
+// The lasting quirk of chooser id for kind k (a multiplier near 1, fixed for life).
+function quirk(id, k) { const big = nzHash(id, 0x51, k, 1) < NZ_QUIRK_BIG_P, sd = big ? NZ_QUIRK_BIG : NZ_QUIRK; return Math.exp(sd * nzNorm(id, 0x52, k, 2) - sd * sd / 2); }   // (− sd²/2: it averages 1, no lean up or down)
+// The day's noise for chooser id, kind k, option x (another multiplier near 1, fresh each day).
+function noise(id, k, x = 0) { const big = nzHash(id, S.day, k * 131 + 3, x) < NZ_BIG_P, sd = big ? NZ_BIG : NZ_DAY; return Math.exp(sd * nzNorm(id, S.day, k * 131 + 5, x) - sd * sd / 2); }
+// A lasting liking of chooser id for one option x (a particular home, street...): fixed, so it doesn't churn choices that
+// are costly to undo (a move) the way a day's mood would.
+function liking(who, k, x) { const id = whoId(who), big = nzHash(id, 0x61, k, x) < NZ_QUIRK_BIG_P, sd = big ? NZ_QUIRK_BIG : NZ_QUIRK; return Math.exp(sd * nzNorm(id, 0x62, k, x) - sd * sd / 2); }
+const whoId = who => who.shares !== undefined && who.g !== undefined ? NZ_FIRM + who.id : who.id;   // (a business has g and shares; a market maker's fund record is a citizen row)
+// How a chooser feels about an option's worth or cost today: quirk × noise. who: a citizen or a business.
+function feel(who, k, x = 0) { const id = whoId(who); return quirk(id, k) * noise(id, k, x); }
 function mmDraw(c, salt) {
   let x = Math.imul((c.id * 2654435761) ^ (S.day * 40503) ^ (salt * 0x9e3779b1), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16;
   return (x >>> 0) / 4294967296;
@@ -6222,7 +6255,7 @@ function spendPlan(p, essDay) {
   const B = rainyFund(p, essDay), M = Math.max(0, liq - goal) + stocksOf(p) + raValue(p) + fnd, W = Math.max(0, liq - goal - B) + stocksOf(p) + raValue(p) + fnd;
   if (p.retired || !inWorkforce(p)) {
     const pv = W + (p.inc / INC_DAYS - fixed) * 365 * ann(T, r);   // (income short of housing counts against their money)
-    return Math.max(0, Math.floor(pv / ann(T, r) / 365));
+    return Math.max(0, Math.floor(pv / ann(T, r) / 365 * feel(p, NZ.save)));   // (feel: some spend more freely than others, and more on some days)
   }
   if (p.planAge == null) p.planAge = retPlanAge(p);
   const Tw = Math.min(T, Math.max(1 / 12, p.planAge - age)), e = Math.max(0, 1 - (S.uRate || 0)), dw = Math.pow(1 + r, -Tw);
@@ -6236,6 +6269,7 @@ function spendPlan(p, essDay) {
   const Tp = lifeLeft(p.planAge), need = retireNeed(p) * ann(Tp, r) - P * ann(Tp - d, r) * Math.pow(1 + r, -d);
   if (need > 0) c = Math.min(c, (M + work - need * dw) / ann(Tw, r) / 365);
   const net = Math.max(0, p.inc / INC_DAYS - fixed);
+  c *= feel(p, NZ.save);   // (Randomness in choices: their own spending habit and today's mood)
   if (liq < B) c = Math.min(c, Math.max(0, net - (B - liq) * (S.sep ?? SEP0)));   // building the rainy-day fund: no dipping into it
   return Math.max(0, Math.floor(c));
 }
@@ -6300,7 +6334,7 @@ const retireNeed = c => {
   return w * rec + (1 - w) * t + 12 * housingCost(c);
 };
 function retPlanAge(c) {
-  const age = ageOf(c), r = savRate(c), f = c.job >= 0 ? S.firms[c.job] : null, pen = !!(f && penOn(f)), X = (params.retireWorth ?? 80) / 100;
+  const age = ageOf(c), r = savRate(c), f = c.job >= 0 ? S.firms[c.job] : null, pen = !!(f && penOn(f)), X = (params.retireWorth ?? 80) / 100 * quirk(whoId(c), NZ.retire);   // (quirk: some long to stop sooner than others)
   for (let a = Math.max(ADULT, Math.floor(age)); a < 120; a++) {
     const work = outAt(a + 0.5) * (1 + (pen ? penRate(a, r, a + lifeLeft(a)) : 0));
     if (X > work) return a;
@@ -6813,7 +6847,7 @@ function* startupsSteps(avgWage, essDay, take = founderTakes(avgWage)) {
     if (!t) break;                                                   // no builder to fit out the premises
     if (c.goal && gi === 0) c.goal.asked = S.day;
     if (!t.ok) { if (gi === 0 && (pool === candidates || i < ENTRY_POOL)) { S.blRejected++; refusedOnce(c); if (t.loan > 0) startGoal(c, g, goalFor(c, g, t, essDay), t.pm); } continue; }   // (refusals counted for the first ENTRY_POOL asked)
-    if (founderTake(t) <= Math.max(ownPayNow(c, avgWage, typWages(avgWage)), bestOpening(c))) continue;   // founding wouldn't pay them more than they earn now (out of work: what their own trade would pay them, at the town's chance of a job), or than the best job open to them today
+    if (founderTake(t) * feel(c, NZ.found, g) <= Math.max(ownPayNow(c, avgWage, typWages(avgWage)), bestOpening(c))) continue;   // (feel: some are keener to be their own boss, some days more than others)   // founding wouldn't pay them more than they earn now (out of work: what their own trade would pay them, at the town's chance of a job), or than the best job open to them today
     if (waitBetter(c, t, essDay)) { if (gi > 0) continue; S.waitSave = (S.waitSave || 0) + 1; startGoal(c, g, cashAvail(c) + saveMonth(c, goalShare(c, t.loan, t.pm)) * GOAL_WAIT, t.pm); continue; }
     c.goal = null; foundBusiness(c, g, t); opened = true; break;
   } }
@@ -6965,9 +6999,9 @@ function* tickSteps() {
       // Only at a price it's worth to them (extras too, so the number bought falls as the price rises). The same worth as an essential's: the
     // good's fair share of the household's usual budget (by IND w and price), more the longer they have gone without; a
     // later pass (want under BUY_AT) buys only when it is cheap, at a share of that worth, so cheap goods sell more.
-    const wv = g === REP ? Infinity : essWorth(c, pc, g);
+    const wv = g === REP ? Infinity : essWorth(c, pc, g) * feel(c, NZ.spend, g);   // (feel: how much they care for it, today)
     { const w = walkOf(g), hl = w ? homeLotOf(c) : -1; let fs = Infinity;   // the lowest price plus trip (Location)
-      for (const x of byInd[g]) if (x.stock >= 1) { const b = hl >= 0 ? firmLot(x) : -1, s = x.price * (1 + (b >= 0 ? w * TRIP_K * lotGap(hl, b) : 0)); if (s < fs) { fs = s; f = x; } } }
+      for (const x of byInd[g]) if (x.stock >= 1) { const b = hl >= 0 ? firmLot(x) : -1, s = x.price * (1 + (b >= 0 ? w * TRIP_K * lotGap(hl, b) : 0)) * feel(c, NZ.shop, x.id); if (s < fs) { fs = s; f = x; } } }   // (feel: Randomness in choices)
     if (!f) { if (count) { const could = byInd[g].filter(x => canPay(pc, cents(x.price)) && cents(x.price) <= wv && ((any && anyOk(g, x)) || cents(x.price) <= budgetOf(pc)));
       // Turned away: only shoppers who could have bought it (extras must fit the budget); for pricing, each counts as 1/k of a
       // lost sale at each of the k businesses they could have paid. A shopper turned away again before their want has grown
@@ -7273,13 +7307,14 @@ function* tickSteps() {
   yield;
   const applyNext = c => {
     const t = tried.get(c); let mine = mineC.get(c);
-    let best = null, bestPay = 0;   // (one with no openings still sees who would come: it turns them away)
-    for (const f of hiring) { if (f.id === c.job || t.has(f.id) || (f.openings > 0 && f.hired >= f.openings)) continue; const v = expected(c, f); if (v != null && v > bestPay) { best = f; bestPay = v; } }
+    let best = null, bestPay = 0, bestFelt = 0;   // (one with no openings still sees who would come: it turns them away)
+    // They apply where the job feels best to them today (feel: Randomness in choices); what it pays is still its pay.
+    for (const f of hiring) { if (f.id === c.job || t.has(f.id) || (f.openings > 0 && f.hired >= f.openings)) continue; const v = expected(c, f); if (v == null) continue; const fv = v * feel(c, NZ.job, f.id); if (fv > bestFelt) { best = f; bestPay = v; bestFelt = fv; } }
     if (!best) return false;
     t.add(best.id);
     if (c.job >= 0) { const o = S.firms[c.job], k = keepRaise(c, o, bestPay, mine), cur = hourly(c, o) * HOURS_WEEK;
       if (k > 0 && cur > 0) { c.disc *= (cur + k) / cur; mine += k; mineC.set(c, mine); S.keepRaises = (S.keepRaises || 0) + 1; } }
-    if (!takesJob(c, mine, bestPay, rng)) return false;
+    if (!takesJob(c, mine, bestPay * feel(c, NZ.quit), rng)) return false;   // (how ready they are to leave: their quirk and today's mood)
     apps[best.id].push(c); return true;
   };
   yield;
