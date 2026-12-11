@@ -3495,7 +3495,7 @@ function stDrive(trips) {
     const [t, k] = heapPop(H), tr = trips[k], [sid, d] = tr.path[tr.k], s = seg[sid];
     if (s.toll > 0) { const o = S.cit[s.oc]; if (o && payOut(tr.c, s.toll)) { o.cash += s.toll; addInc(o, s.toll); s.wk.rev += s.toll; tr.c.spent += s.toll; addOut(s.toll); } }
     const out = Math.max(t + segFree(s), s.q[d] + 1 / s.cap); s.q[d] = out;
-    s.n[d]++; s.ns[d] += out - t; s.cars++; s.wk.cars++;
+    s.n[d]++; s.ns[d] += out - t; s.cars++; s.wk.cars++; s.cond = Math.max(0, s.cond - ROAD_CAR);
     tr.k++; if (tr.k < tr.path.length) heapPush(H, [out, k]); else tr.t1 = out;
   }
 }
@@ -3573,6 +3573,7 @@ function powerPay(f, u) { const q = IND[f.g].inp.q, pay = Math.min(f.cash, Math.
 function commuteDay(essDay) {
   if (!S.st) return;
   for (const c of S.live) if (c.car) { c.car.age++; if (c.car.age > CAR_LIFE * 365) c.car = null; }   // scrapped
+  for (const s of S.st.seg) s.cond = Math.max(0, s.cond - ROAD_DAY);
   if (S.day % 7 >= 5) { S.cm = null; return; }                        // the weekend: nobody commutes
   const line = trLine(), am = [], pm = [], st = { walk: 0, bus: 0, car: 0, busNo: 0, min: 0, n: 0, late: 0 };
   const routes = new Map();   // (origin node, minute value) -> routes, shared by commuters alike
@@ -3619,16 +3620,49 @@ function commuteDay(essDay) {
   for (const s of S.st.seg) for (const d of [0, 1]) { const v = s.n[d] ? s.ns[d] / s.n[d] : segFree(s); s.tt[d] = TT_KEEP * s.tt[d] + (1 - TT_KEEP) * v; s.n[d] = 0; s.ns[d] = 0; }
   S.cm = { ...st, am: am.map(t => ({ ci: t.c.id - 1, t0: t.t0, t1: t.t1, path: t.path.map(([sid, d]) => sid * 2 + d) })) };
 }
-// Tolls, once a week for each segment (on its own weekday): its owner moves the toll by a step in the direction that
-// raised the week's takings last time, and back when the takings fell (as a business tests its price).
-function streetWeek() {
+/* Once a week for each segment (on its own weekday), its owner:
+   - sets its toll: a step in the direction that raised the week's takings last time, and back when they fell (as a
+     business tests its price);
+   - keeps it up: a road wears with time (ROAD_DAY a day) and with every car (ROAD_CAR), and a worn road is slower
+     (half speed at condition 0), so fewer drivers choose it. Below ROAD_FIX its owner buys road work from Home repair
+     (a unit restores ROAD_PTS a block of road), up to as good as new, spending at most the week's takings and keeping
+     a month of their own costs;
+   - sells it, if someone values it more: what a segment is worth is its takings less its upkeep a year (a ~half-year
+     average), at the required yield; each person reads that through their own view of it (segView: spread as views of
+     shares are, but fixed for each person and street). The
+     looking investor (on their look day, with the money free to invest) who values it most buys it, at the midpoint of
+     the two values, when theirs is above its owner's. */
+const ROAD_DAY = 0.01, ROAD_CAR = 0.0005, ROAD_FIX = 85, ROAD_PTS = 2, ST_NET_KEEP = 0.96;
+// (A view of a street is a person's own and doesn't drift, unlike views of shares: a street changes hands when it meets
+// someone who values it more, not every month.)
+const segView = (c, s) => { let x = Math.imul(c.id, 0x2c1b3c6d) ^ Math.imul(s.id + 1, 0x297a2d39); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x ^= x >>> 16; return Math.exp(((x >>> 0) / 4294967296 - 0.5) * 2 * OPINION_SD * Math.sqrt(3)); };
+const segValue = s => Math.max(0, (s.netY || 0) / Math.max(0.01, reqYield()));
+function roadWork(s, o, budget, essDay) {
+  let spent = 0; const pts = ROAD_PTS * BLK / s.len;
+  while (s.cond < 100 - 1e-9) {
+    let f = null; for (const x of openFirms(REP)) if (!(x.darkUntil > S.day) && x.stock >= 1 && (!f || x.price < f.price || (x.price === f.price && x.id < f.id))) f = x;
+    if (!f) break;
+    const p = cents(f.price); if (spent + p > budget || cashAvail(o) - p < 30 * essDay || !payOut(o, p)) break;
+    f.cash += p; f.totalSales += p; f.stock -= 1; f.sold++; o.spent += p; addOut(p); S.sp += p; S.gdpD.rep += p;
+    s.cond = Math.min(100, s.cond + pts); spent += p;
+  }
+  return spent;
+}
+function streetWeek(essDay) {
   if (!S.st) return;
   for (const s of S.st.seg) {
     if ((S.day + s.id) % 7) continue;
-    if (s.last && s.wk.rev < s.last.rev) s.dir = -s.dir;
-    s.last = { rev: s.wk.rev, cars: s.wk.cars, toll: s.toll }; s.wk = { cars: 0, rev: 0 };
+    { const o = S.cit[s.oc]; if (!o || o.dead) s.oc = heirOf(s.oc); }
+    const o = S.cit[s.oc], rev = s.wk.rev;
+    if (s.last && rev < s.last.rev) s.dir = -s.dir;
+    s.last = { rev, cars: s.wk.cars, toll: s.toll }; s.wk = { cars: 0, rev: 0 };
     s.toll = Math.max(0, s.toll + s.dir * Math.max(5, Math.round(s.toll * 0.1)));
-    const o = S.cit[s.oc]; if (!o || o.dead) s.oc = heirOf(s.oc);
+    const up = s.cond < ROAD_FIX ? roadWork(s, o, rev, essDay) : 0;
+    s.netY = (s.netY == null ? 52 * (rev - up) : ST_NET_KEEP * s.netY + (1 - ST_NET_KEEP) * 52 * (rev - up));
+    const V = segValue(s); if (!(V > 0)) continue;
+    const vo = V * segView(o, s); let best = null, bv = vo;
+    for (const c of S.live) { if (c === o || isMinor(c) || mmDraw(c, 7) >= lookChance(c)) continue; const v = V * segView(c, s); if (v > bv && investable(c, essDay) >= (v + vo) / 2) { bv = v; best = c; } }
+    if (best) { const price = Math.round((bv + vo) / 2); if (payOut(best, price)) { o.cash += price; s.oc = best.id - 1; s.sold = (s.sold || 0) + 1; s.lastSale = { day: S.day, price }; S.stSales = (S.stSales || 0) + 1; } }
   }
 }
 // The day's trip tables (between street corners, N × N): free, off-peak minutes by car at the speed limits; and, for
@@ -6831,7 +6865,7 @@ function tick() {
   }
   S.pmY += (cents(indPrice(MFG)) - S.pmY) / REV_Y_DAYS;
   buyMachines();                                                       // businesses buy the machines they budgeted for, before shoppers
-  commuteDay(essDay); streetWeek();                                          // getting to work: walking, the line, driving (Streets)
+  commuteDay(essDay); streetWeek(essDay);                                          // getting to work: walking, the line, driving (Streets)
   machDemandDay();
   // 3. Shopping, in a random order each day, in two rounds. First everyone buys the essentials they need (want at
   //    BUY_AT or more: up to one unit a pass) from the cash, then savings, of whoever pays for them,
