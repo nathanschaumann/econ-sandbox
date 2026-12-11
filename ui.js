@@ -1540,10 +1540,11 @@ function drawStreets(ctx, nodeP, road, w, h) {
   }
 }
 // Traffic view: the last weekday's morning drives, replayed (20 minutes of town time a second, 6:30 to 10:00).
-const MAP_T0 = 390, MAP_T1 = 600, MAP_SPEED = 20;
+const MAP_T0 = 390, MAP_T1 = 600, MAP_SPEED = 20;   // replay: 6:30 to 10:00, 20 minutes a second
+const MAP_PAUSE_T = 480;   // (8:00)
 // Which morning the cars show (rp, the replay): the last whole day's drives (kept, since the next day's commute replaces
-// S.cm while it is worked out). Playing slow, its clock runs once from 6:30 to 10:00 (rp.t); paused, it loops; playing
-// fast, no cars.
+// S.cm while it is worked out). Playing slow, its clock runs once from 6:30 to 10:00 (rp.t); paused, it stops where it
+// is; playing fast, no cars.
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 let rp = null;
 function startReplay() {   // (a day with no drives, a weekend or the first: held 1.5 s)
@@ -1555,7 +1556,7 @@ function drawCars(ctx, nodeP) {
   if (!rp || rp.S !== S) startReplay();
   if (playing === "slow" && rp.none) { mapTag(ctx, `${DAY_NAMES[rp.day % 7]} · no drives to work`, 90, 12, "#1e293b"); return; }
   const cm = rp.cm; if (!cm || !cm.am) return;
-  const t = playing === "slow" ? Math.min(rp.t, MAP_T1 - 0.01) : MAP_T0 + ((performance.now() / 1000 * MAP_SPEED) % (MAP_T1 - MAP_T0)); let n = 0;
+  const t = Math.min(rp.t, MAP_T1 - 0.01); let n = 0;   // (paused: the clock stands still, the cars where they were)
   for (const tr of cm.am) {
     if (!(t >= tr.ts[0] && t < tr.t1)) continue;
     let k = 0; while (k + 1 < tr.ts.length && tr.ts[k + 1] <= t) k++;
@@ -2013,6 +2014,7 @@ function setPlaying(p) {
     if (ui.mapLabel !== "traffic") document.querySelector('#segMapLabel button[data-v="traffic"]').click();
     cvMap.scrollIntoView({ block: "nearest" }); startReplay();
   }
+  if (!p && playing === "fast") { startReplay(); rp.t = MAP_PAUSE_T; }   // paused after playing fast: the latest morning, at the rush
   playing = p; slowReady = false;
   bPlay.textContent = p === "fast" ? "❚❚ Pause" : "⏩ Play fast"; bSlow.textContent = p === "slow" ? "❚❚ Pause" : "▶ Play slow";
   bPlay.classList.toggle("primary", p !== "slow"); bSlow.classList.toggle("primary", p === "slow");
@@ -2038,7 +2040,7 @@ function frame() {
   }
   if (playing === "slow" && slowReady && rp && rp.t >= rp.end) { slowReady = false; startReplay(); }   // the cars have arrived: on to the day worked out meanwhile
   if (dirty && !dayGen && !slowReady) { dirty = false; try { renderAll(false); } catch (e) { console.error(e); } }
-  else if (tab === "map" && ui.mapLabel === "traffic" && playing !== "fast") { try { drawMap(); } catch (e) { console.error(e); } }   // (the cars move)
+  else if (tab === "map" && ui.mapLabel === "traffic" && playing === "slow") { try { drawMap(); } catch (e) { console.error(e); } }   // (the cars move)
 }
 for (const ev of ["mousedown", "click", "keydown", "input", "change", "wheel"]) window.addEventListener(ev, e => { if (ev !== "wheel" || e.target.closest && e.target.closest("canvas")) finishDay(); }, true);
 for (const ev of ["mousemove", "mouseleave", "mouseover"]) window.addEventListener(ev, e => {
