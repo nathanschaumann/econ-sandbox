@@ -30,6 +30,12 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   (shares at book value) = all money.
 
 ## Starting town
+- **A town of 1,000** (Nathan, 2026-12-11: "up the town from 100 people to 1000 people"; "town is 1000 people"):
+  `N_CIT` 1,000 people on a 50 × 35 map of lots (`MAP_W`, `MAP_H`). Homes scale with the adults (`N_HOUSE` per 100).
+  Each trade starts with about one business per 100 people (at most one per starting worker; banks 2; transit 1), its
+  starting workers dealt out among them in turn, so a bigger town starts with businesses the size of a small town's, not
+  one giant per trade (which drew a flood of newcomers and a boom and bust in machine orders). The starting builders'
+  crew is 3 per 100 people.
 - **One simple start** (Nathan: "the starting situation can be simplistic"). Equal cash for adults, random owners
   ("Industry owners" each), new homes, no mortgages, share prices from expected dividends. No calibrated start.
 - **Two market makers and their funds** (Nathan, 2026-12-07: "town should start with a couple of market makers, and
@@ -40,9 +46,9 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   maker's own into their fund, everyone else's, biggest first, into the smaller fund; `startFunds`). Funds also start
   with cash: each adult puts their savings free to invest (`investable`) into their fund (Nathan, 2026-12-07: "a mix of
   cash and shares"). Bank owners keep their bank shares.
-- **Starting prices** (Nathan approved, 2026 US): groceries $12/day, power & water $5, doctor visit $170, rides $10,
-  meals out $15, household goods $25, classes $100, shows $15; homes $90,000, rent $600/month; $10,000 an
-  adult; payday 14 days. `IND` holds each trade's weights, output, spoilage, skill ceiling and startup weeks.
+- **Starting prices** (Nathan approved, 2026 US): groceries $12/day, power & water $5, doctor visit $170, a transit
+  ride $2, meals out $15, household goods $25, classes $100, shows $15, an electric car $20,000, a charge (10 kWh) $4, a
+  car repair $100; homes $90,000, rent $600/month; $10,000 an adult; payday 14 days. `IND` holds each trade's weights, output, spoilage, skill ceiling and startup weeks.
 - Day-0 businesses: each pays the rate at which its crew is the crew it would choose at its price (`initRates`); owners
   put in its first payroll by their shares (`startTills`); manufacturing is staffed for the wear on everyone's machines
   too (`coldStart`); banks start with `BANK_EQ0` (2% of all money) of equity each.
@@ -477,8 +483,9 @@ money with a market maker", "market makers can compete for clients by charging l
 - **Each household values a home by its own taste** (Nathan, 2026-12-03; `tasteOf`, `homeShape`). A standard home is worth
   R a month = the smaller of what the household would put on housing (its means plus what it pays now, less groceries
   and power) and its next-best option (the cheapest empty home's ask per standard home); a home is worth R × (size ×
-  quality)^0.55 × location^0.45 × e^(−κ·wear − 0.15·apartment − 0.5·bedrooms short) less the commute (1% of a day's pay
-  per lot of distance). Renters take the empty home worth most less its rent; at renewal they move when another is
+  quality)^0.55 × location^0.45 × e^(−κ·wear − 0.15·apartment − 0.5·bedrooms short) less the commute: what getting to
+  work and back from it would cost them a month (`commuteMonth`: the cheapest of walking, the transit line and their own
+  car, their time at `VOT` of their pay; see Streets). Renters take the empty home worth most less its rent; at renewal they move when another is
   better by more than a week's income. The homeless rent any home their cash covers.
 - **Buy vs rent** (Nathan, 2026-12-02): a renter buys when the home's worth to them less the full monthly cost of owning
   (interest at the bank's offer, the down payment's lost interest, `keepMonth`; **no expected price change**) beats what
@@ -528,15 +535,69 @@ money with a market maker", "market makers can compete for clients by charging l
   at least their own required yield.
 - **Location** (Nathan, 2026-12-11: businesses value land by how close it is to occupied homes; edge lots are worth less;
   each trade cares a different amount): shoppers buy from the seller whose price plus trip is lowest, the trip being the
-  distance from their home to its lot × `TRIP_K` (1%) of the price a lot × the trade's reliance on customers coming in
+  trip from their home to its lot by the streets (`lotGap`: the off-peak drive, worn roads slower, in lots at side-street
+  speed; Nathan, 2026-12-11: "fold it into traffic") × `TRIP_K` (1%) of the price a lot × the trade's reliance on customers coming in
   (`walkOf`: restaurants, entertainment 1; groceries 0.8; doctors, classes 0.6; household goods 0.5; rides 0.3;
   utilities, repairs, builders, banks 0). The trip is time, not money; whether they buy at all is unchanged. A lot's
   worth to a business a year (`locValY`): walk × `TRIP_K` × its trade's sales per business × (1 − 1/(sellers + 1): a
   business alone in its trade keeps its customers anywhere) × how much nearer the lot is to the occupied homes (mean
-  distance, `locDay`) than the farthest lot. Businesses pick land (`siteLot`), a building to lease or buy
+  distance, `locDay`) than the farthest lot (its mean trip to every occupied home, by the streets). Businesses pick land (`siteLot`), a building to lease or buy
   (`spaceOptions`, `leaseFor`) and moves (`tenantAlt`) on cost less that worth. An empty lot is worth at least the
   business bid: the trade that values nearness most, over the most central lot still free (with central land to spare
   the premium is competed away), capitalised at the required yield (`lotValues`).
+
+## Streets, traffic and cars
+(Nathan, 2026-12-11: "add cars, streets, intersections, traffic, actual driving, and a single transit line around the city
+that is privately owned. A business needs to manufacture the cars, a business needs to repair the cars, there needs to be
+a gas station. The roads also need to be maintained, and the roads are privately owned and every road is a toll road.
+People have to drive to work, working hours vary slightly but are common enough to still cause traffic." Scope answers:
+minute-by-minute cars; each street segment for sale; electric cars powered by Utilities with a charging station; the line
+replaces the Transit trade, and people without cars ride it or walk; main roads plus side streets; cars per working
+adult; streets start spread among citizens.)
+- **The streets** (`streetsInit`): a corner every `BLK` (5) lots each way, joined by street segments (157 in all). The
+  lines x = 10, 25, 40 and y = 10, 25 are main roads (50 km/h, `CAP_MAIN` 10 cars a minute each way); the rest side
+  streets (30 km/h, `CAP_SIDE` 4: stop signs and lights). A lot is `LOT_M` 200 m; walking 5 km/h. A lot reaches the
+  streets at its block's nearest corner (its driveway: no toll).
+- **Owners and tolls**: each segment belongs to a citizen (at the start dealt among the adults from a shuffled list,
+  `streetsOwners`; a dead owner's passes to the oldest adult they lived with, else the oldest in town) and charges a toll
+  a car (`TOLL0` 25¢ at the start), paid by the driver as they turn onto it (cash, then savings), and income to its owner.
+  Once a week (`streetWeek`) the owner moves the toll a step (10%, at least 5¢) the way that raised the week's takings
+  last time, and back when they fell.
+- **Wear and upkeep**: a road wears `ROAD_DAY` a day and `ROAD_CAR` a car (condition 0-100); a worn road is slower (half
+  speed at 0). Below `ROAD_FIX` (85) its owner buys road work from Home repair (a unit restores `ROAD_PTS` a block),
+  up to as good as new, spending at most the week's takings and keeping a month of their own costs.
+- **Buying and selling streets**: a segment is worth its takings less upkeep a year (a ~half-year average) at the
+  required yield (`segValue`); each person reads that through their own fixed view of it (`segView`, spread as views of
+  shares). Each week the looking investor (look day, money free to invest) who values it most buys it at the midpoint
+  of the two values, when theirs is above its owner's.
+- **Getting to work** (`commuteDay`, weekdays): every working adult with a home goes from home to their workplace's lot
+  (a bank, with no lot, works from the town centre) and back. Each business starts its shift at its own time (`shiftOf`:
+  7:00 to 9:30 in 15-minute steps, most around 8:00-8:45) for `WORK_MIN` (8.5 h). Each commuter walks, rides the line
+  or drives their own car, whichever costs them least: money plus their time at `VOT` (half) of their hourly pay. A
+  driver leaves as late as yesterday's drive allows plus a margin of their own (3-10 minutes), on the route that costs
+  them least at yesterday's minutes and today's tolls (drivers whose time is worth within ~10% route alike).
+- **Traffic, minute by minute** (`stDrive`): each segment passes at most its capacity a minute each way and takes at
+  least its length at the limit; cars move through the network in time order, each queueing behind those ahead, so the
+  peaks where shifts start and end together are slow. Each segment's minutes are remembered from day to day
+  (`TT_KEEP` 0.8), and drivers plan on them.
+- **The transit line** (replaces the Transit trade): one business runs buses round a loop of main roads (x 10-40, y
+  10-25), both ways, every `TR_H` (10) minutes, stopping at every corner on it, in the cars' traffic (+`TR_DWELL` half a
+  minute a stop). A ride is a unit of its output at its price, bought per trip; when the day's rides are sold out, the rest
+  walk (rides turned away, for its pricing). It prices like any business but no rival can open (no entry threat).
+- **Cars**: an electric car is bought from Car making and lasts `CAR_LIFE` (15) years. Driving uses charge (`CHG_KM`:
+  a unit of Charging, 10 kWh, is ~55 km) and wears the car (`AREP_KM`: a $100 repair every ~1,250 km); both are wants
+  bought like other goods (Charging an essential). A car whose charge has run out (`CHG_FLAT`) or that has broken down
+  (`AREP_DOWN`) stays home until charged or repaired. When choosing how to get to work, a km costs those at today's
+  prices. At the start `CAR_SHARE0` (60%) of working adults have a car of random age.
+- **Buying a car** (`carBuy`): on their look days someone without a car who would drive if they had one weighs what it
+  saves them a month (the cheapest other way less driving, 21.7 working days) against its cost a month (price × (their
+  savings rate + 1/life) ÷ 12), and buys from the cheapest car maker with one in stock, from cash and savings, keeping two
+  months of their costs. None in stock: each maker they could have paid counts a sale turned away. No car loans yet.
+- **Charging** draws its power from Utilities as it charges (`inp`: half a unit of power a charge, `powerFor`,
+  `powerPay`), paid out of the sale, at the cheapest utility with power left today; with none, it can't sell. Its cost of a
+  unit counts the power (`inpCost` in `margCost`, `pubCost`, `unitCostLR`).
+- **Measures**: `S.cm` holds the day's commuters by mode, minutes, late arrivals and the morning drives (for the map's
+  Traffic view).
 
 ## Research and disasters
 - **Research** (Nathan: "add research spending"): each business sends the share of its workers that maximises its output
@@ -566,6 +627,13 @@ building, want meter −50..200, retirement contributions ≤ 15% and pensions �
 output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule, the last business in a trade staying open.
 
 ## Open problems
+- **Speed at 1,000 people** (2026-12-11): about 1 s a simulated day in Node (a 100-person town ran ~0.06 s), so the
+  page runs about one day a frame. Everyone does about ten times the looking (funds, banks, lots, jobs); the cost is
+  spread over funds, startups, housing and loan pricing (each new set of loan terms scans ~300 rates in `offerFrom`).
+- **Car makers sell few cars** in the first months: 60% of workers start with cars lasting 15 years, so a maker built for
+  daily sales starves and cuts its price; no car loans, and nobody sells a car secondhand.
+- **Home repair** employs a large share of the workforce (also at 100 people on main: 10-22 of ~40 workers in year 1),
+  and the CPI roughly triples or quadruples in the first year (the start's spare money).
 - **Startups**: ~80% close within 3 years, mostly when the founder leaves for a job; founders' forecasts still run high
   (a newcomer's expected price where demand doesn't respond, e.g. repairs, is unsolved).
 - **Minimum-output rule** (`K_FLOOR`/`K_CAP`): removing it needs startups not to wait months for machines and buildings.
