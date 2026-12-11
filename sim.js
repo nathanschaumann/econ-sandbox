@@ -15,7 +15,7 @@ const IND = [
   { id: "repair",  ind: "Home repair",   good: "Repairs",         kind: "Upkeep",     w: 1,   rate: 0,  price: 150, per: 0.44, spoil: 1, top: 3, master: 4, capWk: 4, rd: 0.4, aB: 0, aM: 0.08 },
   { id: "bank",    ind: "Banking",       good: "Mortgages",       kind: "Finance",    w: 0,   rate: 0,  price: 6.5, per: 1, spoil: 0, shop: false, top: 6, master: 8, capWk: 20, rd: 0, aB: 0, aM: 0 },   // capWk: a new bank's equity
 ];
-const NG = IND.length, H = 3, EDU = 7, B = 2, REP = 9, BANK = 10, N_CIT = 100, SHARES = 1000;
+const NG = IND.length, H = 3, EDU = 7, B = 2, REP = 9, BANK = 10, N_CIT = 1000, SHARES = 1000;
 const BUY_AT = 40, PASS_AT = [BUY_AT, 10, -20], WANT_FLOOR = -50, RICH_CAP = 20, INC_DAYS = 28, SAVE_DAYS = 30, START_INC = 6600, RELIEF = 50;
 // Pricing (see "4. Prices" in tick and priceWeek): one rule for every business that sells to shoppers. It sets the
 // price (and the output and staff to go with it) for the most profit, from its own sales. Once a week (each business on
@@ -74,7 +74,7 @@ const HOURS_WEEK = 40, OWNER_SHARE = 0.3, WAGE_LOAN_MONTHS = 24;
 // Productivity (see prodRel): talent spread; classes for ~63% of the class gain; output units of a seasoned worker; a typical starting worker's years in the job.
 const TALENT_SD = 0.3, CLASS_K = 80, SEASONED_EFF = 2, START_YEARS = 5;
 // Housing and banking. Money is in cents.
-const N_HOUSE = 104, MAP_W = 16, MAP_H = 11, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
+const N_HOUSE = 104, MAP_W = 50, MAP_H = 35, START_RENT = 60000, LEASE_DAYS = 30, REPAIR_RATE = 1.64, REPAIR_PTS = 1, DECAY = 12 / 365,
   RESERVE = 0.1, LIST_VACANT_DAYS = 60, MOVE_DAYS = 7,
   PERMIT_DAYS = 365,   // "Building permits" caps the buildings (a house, or an apartment building) builders put up for sale in any PERMIT_DAYS
   GARNISH = 0.25, BK_EXEMPT = 100000, BK_DAYS = 7 * 365, FORE_COST = 0.08;   // debt collection, bankruptcy
