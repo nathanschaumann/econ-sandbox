@@ -315,7 +315,7 @@ function splitBanks() {
   b2.owners = b1.owners.map(o => ({ ...o })); for (const o of b2.owners) S.cit[o.ci].hold.push({ f: b2.id, shares: o.shares });
   b2.divLog = b1.divLog.map(d => ({ day: d.day, ps: d.ps / 2 })); b1.divLog = b2.divLog.map(d => ({ ...d }));
   b2.sp = b1.sp = Math.max(1, Math.round(b1.sp / 2));
-  S.cit.filter(c => c.job === BANK).sort((a, b) => a.id - b.id).forEach((c, k) => { if (k % 2) c.job = b2.id; });
+  S.cit.filter(c => c.job === BANK).sort((a, b) => a.id - b.id).forEach((c, k) => { if (k % 2) c.job = b2.id; }); accChanged();
   b2.payPerWorker = b1.payPerWorker; b2.weeklyWage = b1.weeklyWage;
   const res0 = b1.res;
   S.loans.slice().sort((x, y) => y.bal - x.bal || x.id - y.id).forEach((l, k) => { l.bk = k % 2 ? b2.id : b1.id; });
@@ -420,7 +420,7 @@ function settleJob(c) {
     const f = S.firms[c.job], amt = Math.max(0, Math.min(Math.floor(c.acc), Math.floor(fLiq(f) - f.pre - f.mBud)));
     if (amt > 0) { fPay(f, amt); c.cash += amt; c.earned += amt; c.lastPay = amt; c.lastPayDay = S.day; c.pays.push([S.day, amt, c.accH]); if (c.pays.length > 4) c.pays.shift(); addInc(c, amt); }
   }
-  c.acc = 0; c.accH = 0; c.disc = 1;
+  c.acc = 0; c.accH = 0; c.disc = 1; accChanged();
 }
 // Laid off (or let go for someone cheaper): paid for the days worked, then unemployed.
 function layOff(c, f) { settleJob(c); c.job = -1; c.laidOff++; c.idleDays = 0; f.laidOff++; }
@@ -533,7 +533,7 @@ function undercutDay() {
     layOff(worst, f); f.fired++; S.undercuts = (S.undercuts || 0) + 1;
     crew[f.id] = crew[f.id].filter(w => w !== worst);
     if (c.run > 0) rehired(c, f.hr * prodRel(c, f.g) * d * HOURS_WEEK);
-    c.job = f.id; c.jobSince = S.day; c.disc = d; c.offerSince = S.day;
+    c.job = f.id; c.jobSince = S.day; c.disc = d; c.offerSince = S.day; accChanged();
     c.postAt = f.hr * prodRel(c, f.g) * d * HOURS_WEEK; c.offerAt = offerValue(c, f, c.postAt);
     crew[f.id].push(c); done.add(f.id); swaps.push({ f, hired: c, fired: worst });
   }
@@ -2489,7 +2489,7 @@ function bankFail(b) {
   const gain = b.res + k.L + k.lent - (k.D - lost) - (k.owe - lostIB);
   acq.res += b.res; acq.eq += gain; b.res = 0; b.eq = 0;
   acq.bx.bal += b.bx.bal; acq.bx.ended += b.bx.ended; acq.bx.loss += b.bx.loss;
-  for (const c of S.cit) if (c.job === b.id) { c.job = -1; c.acc = 0; c.accH = 0; c.disc = 1; }   // a failed bank's unpaid days are lost
+  for (const c of S.cit) if (c.job === b.id) { c.job = -1; c.acc = 0; c.accH = 0; c.disc = 1; } accChanged();   // a failed bank's unpaid days are lost
   for (const o of b.owners) S.cit[o.ci].hold = S.cit[o.ci].hold.filter(h => h.f !== b.id);
   b.owners = []; b.closed = true; b.closedDay = S.day; b.failed = true; b.closePS = 0; S.closures++; S.bankFails = (S.bankFails || 0) + 1;
   const e = { day: S.day, kind: "bank", name: b.name, to: acq.name, lost, lostIB, D: k.D, loans: k.L, why: b.why || "losses" };
@@ -4637,7 +4637,15 @@ function frozenIx() {
 const frozen = (m, k, fn) => { let v = m.get(k); if (v === undefined) m.set(k, v = fn()); return v; };
 function withFrozen(fn) { FRZ = { cps: new Map(), nav: new Map(), navB: new Map(), g: new Map() }; try { return fn(); } finally { FRZ = null; } }
 const cashPS = f => FRZ ? frozen(FRZ.cps, f, () => cashPS0(f)) : cashPS0(f);
-const cashPS0 = f => (f.cash + (f.g !== BANK && f.dep > 0 ? f.dep : 0) - coLoanOf(f) + (f.g === BANK && !f.closed ? (f.eq || 0) + debtIntTotal(f.id) : 0)) / f.shares;   // a bank: also its equity (owners' money in its vault) and interest it is owed
+// Wages its workers have earned since the last payday and not yet been paid (cents): a debt that grows each day and is
+// cleared on payday, so paying it doesn't change what the business is worth (Nathan, 2026-12-11). Worked out from
+// everyone's running pay (c.acc) once each time any of it changes (S.accV counts the changes).
+function wagesOwed(f) {
+  if (S.accW !== S.accV || !S.wOwed) { const w = new Array(S.firms.length).fill(0); for (const c of S.cit) if (c.job >= 0 && c.acc > 0) w[c.job] += c.acc; S.wOwed = w; S.accW = S.accV; }
+  return S.wOwed[f.id] || 0;
+}
+const accChanged = () => { S.accV = (S.accV || 0) + 1; };
+const cashPS0 = f => (f.cash + (f.g !== BANK && f.dep > 0 ? f.dep : 0) - coLoanOf(f) - (f.closed ? 0 : wagesOwed(f)) + (f.g === BANK && !f.closed ? (f.eq || 0) + debtIntTotal(f.id) : 0)) / f.shares;   // a bank: also its equity (owners' money in its vault) and interest it is owed
 // Book value per share: also its buildings and machines at replacement cost, capital it has paid for but not yet received,
 // less what it has been paid for but not yet delivered.
 const bookPS = f => cashPS(f) + (capVal(f) + (f.closed ? 0 : f.onB * kPrices().b) - f.pre) / f.shares;
@@ -5638,7 +5646,7 @@ function foundBusiness(c, g, t) {
   f.wear0 = v ? v.wearE : 0;                                          // the wear on its starting capital it counted (cents a day; see suReal)
   if (c.job >= 0) { c.switches++; settleJob(c); }
   f.hr = (v && v.hrE > 0 ? v.hrE : 0) || avgHr(g) || avgHr() || minHr(cents(indPrice(0)) + cents(indPrice(1)) + Math.round(S.mkt.rent / 30));   // pays the rate its plan chose (its industry's going rate, or more to draw its crew: entryViewNow)
-  c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; c.founded++; S.startups++; if (S.abv && S.abv.now[g]) S.abv.o[g]++;   // (no pay was posted to a founder)
+  c.job = fi; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; accChanged(); c.founded++; S.startups++; if (S.abv && S.abv.now[g]) S.abv.o[g]++;   // (no pay was posted to a founder)
   return f;
 }
 // An industry's technology: its open businesses' tech weighted by their workers' output units (plain average when nobody works).
@@ -5739,7 +5747,7 @@ function sellBusiness(f, essDay) {
     if (f.starter == null) f.starter = f.founder;
     f.founder = c.id; f.opSince = S.day; f.soldDay = S.day; f.soldFor = price; f.vacant = 0; f.left = false; f.handedOff = null;
     if (c.job >= 0) { c.switches++; settleJob(c); }
-    c.job = f.id; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; S.bizSales++;
+    c.job = f.id; c.jobSince = S.day; c.postAt = 0; c.lowDays = 0; accChanged(); S.bizSales++;
   }
   return c;
 }
@@ -6463,6 +6471,7 @@ function tick() {
   // A day's work: each worker earns their hourly pay for HOURS_DAY hours, paid on payday (see 5). Big Mac index: the
   // posted rate a 1.0× worker gets, weighted by headcount.
   for (const c of S.cit) if (c.job >= 0) { const f = S.firms[c.job]; c.acc += hourly(c, f) * HOURS_DAY; c.accH += HOURS_DAY; S.bmP += f.hr; S.bmH++; }
+  accChanged();
   for (const L of S.lots) if (L.biz) L.biz.u *= 1 - DEP_B / 365;     // business buildings wear, used or empty
   syncAllKb();
   for (const f of S.firms) {
@@ -6683,7 +6692,7 @@ function tick() {
       avail += bridge;
       const k = avail >= due ? 1 : avail / due;
       let wages = 0;
-      staff.forEach((c, i) => { const amt = k < 1 ? Math.floor(owed[i] * k) : owed[i]; const t = payC(c, amt); payWorker(f, c, amt, c.accH, avgWk, essDay, t); c.acc = k < 1 ? 0 : c.acc - owed[i]; c.accH = 0; wages += amt; });
+      staff.forEach((c, i) => { const amt = k < 1 ? Math.floor(owed[i] * k) : owed[i]; const t = payC(c, amt); payWorker(f, c, amt, c.accH, avgWk, essDay, t); c.acc = k < 1 ? 0 : c.acc - owed[i]; accChanged(); c.accH = 0; wages += amt; });
       if (f.ev0 != null && !f.suDone) f.suW = (f.suW || 0) + wages;     // for the startup track record
       if (wages > freeB && f.mBud > 0) { mCancel(f, wages - freeB); f.mDaily = Math.ceil(f.mBud / params.payday); }   // (what wages took from the machine budget)
       f.payShort = k < 1; f.payK = k; if (k < 1 && !solo) { f.losing = true; S.payShorts = (S.payShorts || 0) + 1; f.unpaid = (f.unpaid || 0) + due - wages; }
