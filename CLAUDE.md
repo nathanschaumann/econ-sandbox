@@ -43,4 +43,6 @@ index.html links its scripts and CSS with `?v=<content hash>` so browsers never 
     <key>` runs one section in Node, without a browser (sections that touch the page fail there).
 - One repo, one site (Nathan, 2026-12-04): pushing main IS publishing; there is no separate site copy or publish
   script. Merge to main only what should be live.
+- Merging (Nathan, 2026-12-11: "stop asking me for permission to merge"): when work is done and checked, merge it to
+  main without asking.
 - Chrome in scripts: own `mktemp -d` profile removed on exit, `--mute-audio`, kill only its own PID; never pkill/killall.
