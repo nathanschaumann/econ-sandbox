@@ -149,7 +149,7 @@
       <div class="table-host" id="hostHome" hidden></div>
       <div class="map-host" id="hostMap" hidden>
         <div class="map-bar">
-          <span class="seg" id="segMapLabel"><button data-v="value" class="on">Property value</button><button data-v="rent">Rent</button></span>
+          <span class="seg" id="segMapLabel"><button data-v="value" class="on">Property value</button><button data-v="rent">Rent</button><button data-v="traffic" data-tip="Streets coloured by how much slower than free flow they were at the peaks, the transit loop and its stops, and the last weekday's morning drive replayed (6:30 to 10:00). Hover a street for its owner, toll, traffic and value.">Traffic</button></span>
           <span class="key"><i class="sq" style="background:#f43f5e"></i>For sale</span>
           <span class="key"><i class="sq" style="background:#3b82f6"></i>Rented</span>
           <span class="key"><i class="sq" style="background:#475569"></i>Owner lives here</span>
@@ -190,8 +190,8 @@
 <script>
 if (location.hash.includes("selftest")) addEventListener("error", e => { document.getElementById("selftest").textContent += "ERROR " + e.message + " @" + e.lineno + "\n"; });
 </script>
-<script src="sim.js?v=f3bec2364d"></script>
-<script src="ui.js?v=d98748a9e2"></script>
+<script src="sim.js?v=b72c755e06"></script>
+<script src="ui.js?v=b8faa6eaad"></script>
 <script>/* phones: this is a dense desktop dashboard, so say so first (once per visit) */(function(){if(innerWidth>=700||sessionStorage.getItem('econPhoneOk'))return;var d=document.createElement('div');d.id='phoneNote';d.innerHTML='<div><h2>Econ Sandbox</h2><p>This simulation is a big dashboard of tables and charts. It works best on a computer.</p><button type="button">Open it anyway</button><a href="https://nschaumann.com/economics/">← All Projects</a></div>';var w=document.querySelector('.page-wrap');if(w)w.style.display='none';d.querySelector('button').onclick=function(){sessionStorage.setItem('econPhoneOk','1');d.remove();if(w)w.style.display=''};document.body.appendChild(d)})();</script>
 <script>/* visitor counter: one anonymous ping per page, no cookies (stats at cities-game.up.railway.app/stats) */(function(){try{if(location.protocol==='file:'||/^(localhost|127\.|\[::1\])/.test(location.hostname))return;var k='ns_vid',v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}var s=location.host,p=location.pathname;if(s==='nschaumann.com'){var f=p.split('/')[1];if(f)s+='/'+f}navigator.sendBeacon('https://cities-game.up.railway.app/api/hit',new Blob([JSON.stringify({site:s,path:p,vid:v,ref:document.referrer})],{type:'text/plain'}))}catch(e){}})();</script>
 </body>

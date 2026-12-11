@@ -3490,11 +3490,11 @@ function heapPop(H) { const top = H[0], e = H.pop(); if (H.length) { let i = 0; 
 function stDrive(trips) {
   const H = [], seg = S.st.seg;
   for (const s of seg) { s.q[0] = s.q[1] = -Infinity; }
-  trips.forEach((tr, k) => { tr.k = 0; tr.t = tr.t0; if (tr.path.length) heapPush(H, [tr.t0, k]); else tr.t1 = tr.t0; });
+  trips.forEach((tr, k) => { tr.k = 0; tr.t = tr.t0; tr.ts = []; if (tr.path.length) heapPush(H, [tr.t0, k]); else tr.t1 = tr.t0; });
   while (H.length) {
     const [t, k] = heapPop(H), tr = trips[k], [sid, d] = tr.path[tr.k], s = seg[sid];
     if (s.toll > 0) { const o = S.cit[s.oc]; if (o && payOut(tr.c, s.toll)) { o.cash += s.toll; addInc(o, s.toll); s.wk.rev += s.toll; tr.c.spent += s.toll; addOut(s.toll); } }
-    const out = Math.max(t + segFree(s), s.q[d] + 1 / s.cap); s.q[d] = out;
+    const out = Math.max(t + segFree(s), s.q[d] + 1 / s.cap); s.q[d] = out; tr.ts.push(t);
     s.n[d]++; s.ns[d] += out - t; s.cars++; s.wk.cars++; s.cond = Math.max(0, s.cond - ROAD_CAR);
     tr.k++; if (tr.k < tr.path.length) heapPush(H, [out, k]); else tr.t1 = out;
   }
@@ -3574,7 +3574,7 @@ function commuteDay(essDay) {
   if (!S.st) return;
   for (const c of S.live) if (c.car) { c.car.age++; if (c.car.age > CAR_LIFE * 365) c.car = null; }   // scrapped
   for (const s of S.st.seg) s.cond = Math.max(0, s.cond - ROAD_DAY);
-  if (S.day % 7 >= 5) { S.cm = null; return; }                        // the weekend: nobody commutes
+  if (S.day % 7 >= 5) { if (S.cm) S.cm.weekend = true; return; }      // the weekend: nobody commutes (the map keeps Friday's drives)
   const line = trLine(), am = [], pm = [], st = { walk: 0, bus: 0, car: 0, busNo: 0, min: 0, n: 0, late: 0 };
   const routes = new Map();   // (origin node, minute value) -> routes, shared by commuters alike
   // (Drivers whose time is worth within ~10% of each other pick routes alike: routes are worked out per 10% band.)
@@ -3618,7 +3618,7 @@ function commuteDay(essDay) {
     if (t.t1 + t.wacc > t.sh) st.late++; st.min += m; }
   for (const t of pm) { st.min += t.t1 - t.t0 + t.acc; t.c.cmin = (t.c.drMin || 0) + t.t1 - t.t0 + t.acc; }
   for (const s of S.st.seg) for (const d of [0, 1]) { const v = s.n[d] ? s.ns[d] / s.n[d] : segFree(s); s.tt[d] = TT_KEEP * s.tt[d] + (1 - TT_KEEP) * v; s.n[d] = 0; s.ns[d] = 0; }
-  S.cm = { ...st, am: am.map(t => ({ ci: t.c.id - 1, t0: t.t0, t1: t.t1, path: t.path.map(([sid, d]) => sid * 2 + d) })) };
+  S.cm = { ...st, am: am.map(t => ({ ci: t.c.id - 1, t0: t.t0, t1: t.t1, ts: t.ts.concat([t.t1]), path: t.path.map(([sid, d]) => sid * 2 + d) })) };   // (the morning's drives, for the map)
 }
 /* Once a week for each segment (on its own weekday), its owner:
    - sets its toll: a step in the direction that raised the week's takings last time, and back when they fell (as a

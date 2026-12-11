@@ -1473,7 +1473,7 @@ const tHome = new DataTable({
 /* ---- Map: a top-down street map, a little house or shop on every lot (Nathan, 2026-12-10: mockup C) ----
    Colour = status, size = value (or rent); a price tag only on homes for sale (or for rent, in Rent view); hover for the rest. */
 const cvMap = document.getElementById("cvMap");
-ui.mapLabel = ["value", "rent"].includes(lsGet("econ.mapLabel")) ? lsGet("econ.mapLabel") : "value";
+ui.mapLabel = ["value", "rent", "traffic"].includes(lsGet("econ.mapLabel")) ? lsGet("econ.mapLabel") : "value";
 let mapGeom = [], mapRuins = 0;
 const MAP_COL = { sale: "#f43f5e", rent: "#3b82f6", own: "#475569", empty: "#ffffff", biz: "#8b5cf6", apt: "#14b8a6" };
 const MAP_EDGE = { sale: "#be123c", rent: "#1d4ed8", own: "#1e293b", empty: "#94a3b8", biz: "#6d28d9", apt: "#0f766e" };
@@ -1499,24 +1499,61 @@ function propStatus(P) {
   return P.of === P.occ ? "Owned by the business" : `Leased from ${propOwnerName(P) || DASH}`;
 }
 const kUSD = c => { const d = c / 100; return d >= 1e6 ? "$" + (d / 1e6).toFixed(1) + "M" : d >= 1000 ? "$" + Math.round(d / 1000) + "K" : "$" + Math.round(d); };
+/* Streets on the map: each segment a strip between two corners, main roads wider. In Traffic view its colour is how
+   much slower than free flow it was at the peaks (grey: free, amber, red: twice as slow and worse), and the line's loop
+   is drawn over it, with its stops. Hover a street for its owner, toll, cars, condition and value. */
+const segName = s => { const [ax, ay] = nodeXY(s.a), [bx, by] = nodeXY(s.b); return ay === by ? `${STREETS[(ay / BLK) % STREETS.length]} St, ${ax}–${bx}` : `${ordinal(ax / BLK + 1)} Ave, ${ay}–${by}`; };
+const ordinal = n => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
+function drawStreets(ctx, nodeP, road, w, h) {
+  if (!S.st) return;
+  const traffic = ui.mapLabel === "traffic";
+  for (const s of S.st.seg) {
+    const [x0, y0] = nodeP(s.a), [x1, y1] = nodeP(s.b), wd = s.main ? road : road * 0.6;
+    let col = s.main ? "#dbe3ec" : "#eef2f6";
+    if (traffic) { const r = Math.max(s.tt[0], s.tt[1]) / segFree(s), k = Math.max(0, Math.min(1, (r - 1) / 1)); col = r < 1.03 ? (s.main ? "#cbd5e1" : "#e2e8f0") : `hsl(${Math.round(45 - 45 * k)}, 90%, ${Math.round(60 - 12 * k)}%)`; }
+    ctx.fillStyle = ui.mapHover === "s" + s.id ? "#111827" : col;
+    if (y0 === y1) ctx.fillRect(x0 - wd / 2, y0 - wd / 2, x1 - x0 + wd, wd); else ctx.fillRect(x0 - wd / 2, y0 - wd / 2, wd, y1 - y0 + wd);
+    const pad = 3; mapGeom.push({ id: "s" + s.id, x0: Math.min(x0, x1) - wd / 2 - (y0 === y1 ? 0 : pad), x1: Math.max(x0, x1) + wd / 2 + (y0 === y1 ? 0 : pad), y0: Math.min(y0, y1) - wd / 2 - (y0 === y1 ? pad : 0), y1: Math.max(y0, y1) + wd / 2 + (y0 === y1 ? pad : 0) });
+  }
+  if (traffic && openFirms(TRN).length) {   // the transit loop and its stops
+    const L = trLoop(); ctx.strokeStyle = "rgba(13, 148, 136, 0.85)"; ctx.lineWidth = 2.5; ctx.beginPath();
+    L.forEach(([n], k) => { const [x, y] = nodeP(n); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = "#0d9488"; for (const [n] of L) { const [x, y] = nodeP(n); ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.fill(); }
+  }
+}
+// Traffic view: the last weekday's morning drives, replayed (20 minutes of town time a second, 6:30 to 10:00).
+const MAP_T0 = 390, MAP_T1 = 600, MAP_SPEED = 20;
+function drawCars(ctx, nodeP) {
+  if (ui.mapLabel !== "traffic" || !S.cm || !S.cm.am) return;
+  const t = MAP_T0 + ((performance.now() / 1000 * MAP_SPEED) % (MAP_T1 - MAP_T0)); let n = 0;
+  for (const tr of S.cm.am) {
+    if (!(t >= tr.ts[0] && t < tr.t1)) continue;
+    let k = 0; while (k + 1 < tr.ts.length && tr.ts[k + 1] <= t) k++;
+    if (k >= tr.path.length) continue;
+    const sid = tr.path[k] >> 1, d = tr.path[k] & 1, s = S.st.seg[sid], [ax, ay] = nodeP(d ? s.b : s.a), [bx, by] = nodeP(d ? s.a : s.b);
+    // along the segment at its free speed, then waiting at its end in the queue
+    const u = Math.min(1, (t - tr.ts[k]) / segFree(s)), off = 1.6 * (d ? -1 : 1), x = ax + (bx - ax) * u + (ay === by ? 0 : off), y = ay + (by - ay) * u + (ay === by ? off : 0);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(x - 3, y - 3, 6, 6); ctx.fillStyle = "#dc2626"; ctx.fillRect(x - 2, y - 2, 4, 4); n++;
+  }
+  const hh = Math.floor(t / 60), mm = Math.floor(t % 60);
+  mapTag(ctx, `${S.cm.weekend ? "Friday " : ""}${hh}:${String(mm).padStart(2, "0")} · ${n} ${n === 1 ? "car" : "cars"} on the road`, 90, 12, "#1e293b");
+}
 function drawMap() {
   if (tab !== "map") return;
   const { ctx, w, h } = prep(cvMap);
-  const road = 14, avenueEvery = 4;
-  const nAve = Math.floor((MAP_W - 1) / avenueEvery);
-  const cw = (w - road - nAve * road) / MAP_W, rowH = (h - 4) / MAP_H;
+  // Lots in blocks of BLK × BLK, with a street between blocks (the street grid: Streets in the model).
+  const road = 8, NX = S.st ? S.st.NX : Math.floor(MAP_W / BLK) + 1, NY = S.st ? S.st.NY : Math.ceil(MAP_H / BLK) + 1;
+  const cw = (w - NX * road) / MAP_W, rowH = (h - NY * road) / MAP_H;
   if (!(cw > 0 && rowH > 0)) return;   // the map isn't laid out yet (hidden or zero width): nothing to draw
-  // ground, avenues, streets (named on the street, under each row of lots)
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
-  const xOf = x => road / 2 + x * cw + Math.floor(x / avenueEvery) * road;
-  for (let a = 1; a <= nAve; a++) { const ax = xOf(a * avenueEvery) - road; ctx.fillStyle = "#f1f5f9"; ctx.fillRect(ax + 2, 0, road - 4, h); }
-  ctx.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  for (let y = 0; y < MAP_H; y++) ctx.fillText(STREETS[y % STREETS.length] + " St", 4, y * rowH + rowH - 4.5);
-  // The town centre, where the businesses are: a soft patch.
-  { const ccx = xOf(TOWN_CX) + cw / 2, ccy = TOWN_CY * rowH + rowH / 2 - 4;
-    ctx.fillStyle = "rgba(254, 243, 199, 0.6)"; ctx.beginPath(); ctx.roundRect(ccx - cw * 1.5, ccy - rowH * 1.3, cw * 3, rowH * 2.6, 40); ctx.fill(); }
-  const lotBottom = y => y * rowH + rowH - 11, iconMax = Math.max(10, Math.min(cw * 0.6, rowH - 14));
+  const xOf = x => road + x * cw + Math.floor(x / BLK) * road, yOf = y => road + y * rowH + Math.floor(y / BLK) * road;
+  const nodeP = n => { const i = n % NX, j = Math.floor(n / NX); return [i * (BLK * cw + road) + road / 2, j * (BLK * rowH + road) + road / 2]; };
   mapGeom = [];
+  drawStreets(ctx, nodeP, road, w, h);
+  // The town centre, where the businesses are: a soft patch.
+  { const ccx = xOf(TOWN_CX) + cw / 2, ccy = yOf(TOWN_CY) + rowH / 2;
+    ctx.fillStyle = "rgba(254, 243, 199, 0.6)"; ctx.beginPath(); ctx.roundRect(ccx - cw * 1.5, ccy - rowH * 1.3, cw * 3, rowH * 2.6, 12); ctx.fill(); }
+  const lotBottom = y => yOf(y) + rowH - 1, iconMax = Math.max(7, Math.min(cw * 0.75, rowH * 0.8));
   { const used = new Set(liveHouses().map(x => x.lot)); let n = 0;   // lots where a building was destroyed and nothing has been built since: shown for 3 years
     for (const i of bizLotIdx()) if (S.lots[i].biz.u >= BIZ_EMPTY_U) used.add(i);
     for (const [lot, day] of Object.entries(S.dis ? S.dis.rubble : {})) {
@@ -1533,7 +1570,7 @@ function drawMap() {
   const aptB = new Map(), tags = [];                                    // apartment buildings, by lot; price tags drawn last, over the icons
   for (const hs of homes) {
     if (hs.apt) { if (!aptB.has(hs.lot)) aptB.set(hs.lot, []); aptB.get(hs.lot).push(hs); continue; }
-    const cx = xOf(hs.x) + cw / 2, by = lotBottom(hs.y), cy = hs.y * rowH + rowH / 2 - 4;
+    const cx = xOf(hs.x) + cw / 2, by = lotBottom(hs.y), cy = yOf(hs.y) + rowH / 2;
     const st = hs.sale ? "sale" : hs.occ < 0 ? "empty" : hs.occ === hs.ownerC ? "own" : "rent", a = amtOf(hs), hov = ui.mapHover === hs.id;
     mapIcon(ctx, "house", cx, by, sizeOf(a), hov ? "#111827" : MAP_COL[st], hov ? "#111827" : MAP_EDGE[st]);
     if (ui.mapLabel === "rent" ? st === "empty" && hs.ownerC >= 0 : st === "sale") tags.push([ui.mapLabel === "rent" ? fmtUSD(a / 100, 0) + "/mo" : kUSD(a), cx, by + 6, MAP_EDGE[st === "sale" ? "sale" : "empty"]]);
@@ -1544,7 +1581,7 @@ function drawMap() {
   // for sale); hover lists them.
   let nApt = 0;
   for (const [lot, us] of aptB) {
-    const lx = lot % MAP_W, ly = Math.floor(lot / MAP_W), cx = xOf(lx) + cw / 2, by = lotBottom(ly), cy = ly * rowH + rowH / 2 - 4, hov = ui.mapHover === "a" + lot;
+    const lx = lot % MAP_W, ly = Math.floor(lot / MAP_W), cx = xOf(lx) + cw / 2, by = lotBottom(ly), cy = yOf(ly) + rowH / 2, hov = ui.mapHover === "a" + lot;
     const s = iconMax * 1.05; mapIcon(ctx, "apt", cx, by, s, hov ? "#111827" : MAP_COL.apt, hov ? "#111827" : MAP_EDGE.apt);
     { ctx.font = '700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";   // the count badge
       const nt = String(us.length), bw = Math.max(13, ctx.measureText(nt).width + 6), bx = cx + s * 0.38, yb = by - s + 2;
@@ -1558,14 +1595,15 @@ function drawMap() {
   // Business buildings: a shop, purple when in use, outlined when empty; it grows with the building.
   let nBiz = 0, nLeased = 0, nEmpty = 0;
   for (const i of bizLotIdx()) {
-    const P = S.lots[i].biz, lx = i % MAP_W, ly = Math.floor(i / MAP_W), cx = xOf(lx) + cw / 2, by = lotBottom(ly), cy = ly * rowH + rowH / 2 - 4;
+    const P = S.lots[i].biz, lx = i % MAP_W, ly = Math.floor(i / MAP_W), cx = xOf(lx) + cw / 2, by = lotBottom(ly), cy = yOf(ly) + rowH / 2;
     const fr = Math.min(1, Math.sqrt(P.u / LOT_U)), hov = ui.mapHover === "b" + i, empty = P.occ < 0;
     mapIcon(ctx, "shop", cx, by, iconMax * (0.6 + 0.45 * fr), hov ? "#111827" : empty ? "#ffffff" : MAP_COL.biz, hov ? "#111827" : empty ? "#c4b5fd" : MAP_EDGE.biz);
     mapGeom.push({ id: "b" + i, x0: cx - cw / 2, x1: cx + cw / 2, y0: cy - rowH / 2, y1: cy + rowH / 2 });
     if (empty) nEmpty++; else { nBiz++; if (P.of !== P.occ) nLeased++; }
   }
-  for (const [t, x, y, c] of tags) mapTag(ctx, t, x, y, c);
-  { const ccx = xOf(TOWN_CX) + cw / 2, ty = (TOWN_CY + 1) * rowH - 1, t = "Town centre";   // on the street below the centre, over everything
+  if (ui.mapLabel !== "traffic") for (const [t, x, y, c] of tags) mapTag(ctx, t, x, y, c);
+  drawCars(ctx, nodeP);
+  { const ccx = xOf(TOWN_CX) + cw / 2, ty = yOf(TOWN_CY) + rowH * 1.6, t = "Town centre";   // on the street below the centre, over everything
     ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'; const tw = ctx.measureText(t).width + 8;
     ctx.fillStyle = "rgba(255, 255, 255, 0.92)"; ctx.beginPath(); ctx.roundRect(ccx - tw / 2, ty - 6, tw, 12, 4); ctx.fill();
     ctx.fillStyle = "#92400e"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, ccx, ty + 0.5); }
@@ -1586,6 +1624,10 @@ cvMap.addEventListener("mousemove", e => {
     const rows = us.map(x => { const r = x.occ >= 0 && x.occ !== x.ownerC ? ` · rent ${fmtC(x.rent, 0)}/mo` : x.occ < 0 && x.ownerC >= 0 ? ` · asking rent ${fmtC(x.rentAsk, 0)}/mo` : "";
       return `#${x.un} · ${bedTxt(x.bed)} ${QUAL_NAMES[x.q]} · ${esc(houseStatus(x))} · ${fmtC(x.sale ? x.sale.ask : houseValue(x), 0)}${r} · ${esc(ownerName(x) || DASH)} · cond ${Math.round(x.cond)}`; });
     showChartTip(`<b>${esc(lotAddr(lot))}</b> · apartment building ${us[0] ? us[0].bldg : ""}, ${us.length} ${us.length === 1 ? "apartment" : "apartments"}<br>${rows.join("<br>")}`, e.clientX, e.clientY);
+    cvMap.style.cursor = "";
+  } else if (hit && typeof hit.id === "string" && hit.id[0] === "s") {
+    const s = S.st.seg[+hit.id.slice(1)], o = S.cit[s.oc], slow = Math.max(s.tt[0], s.tt[1]) / segFree(s);
+    showChartTip(`<b>${esc(segName(s))}</b> · ${s.main ? "main road" : "side street"}<br>Owner ${esc(o ? o.name : DASH)} · toll ${fmtC(s.toll, 2)} a car<br>Last week ${s.last ? s.last.cars : 0} cars, ${fmtC(s.last ? s.last.rev : 0, 0)} in tolls<br>Peak ${slow < 1.005 ? "free flowing" : (100 * (slow - 1)).toFixed(0) + "% slower than free flow"} · condition ${Math.round(s.cond)}<br>Worth ${fmtC(segValue(s), 0)}${s.lastSale ? ` · last sold ${fmtC(s.lastSale.price, 0)} on day ${s.lastSale.day}` : ""}`, e.clientX, e.clientY);
     cvMap.style.cursor = "";
   } else if (hit && typeof hit.id === "string") {
     const i = +hit.id.slice(1), P = S.lots[i].biz, f = P.occ >= 0 ? S.firms[P.occ] : null;
@@ -1932,6 +1974,7 @@ function frame() {
   }
   requestAnimationFrame(frame);   // first, so a drawing error never stops the clock
   if (dirty) { dirty = false; try { renderAll(false); } catch (e) { console.error(e); } }
+  else if (tab === "map" && ui.mapLabel === "traffic") { try { drawMap(); } catch (e) { console.error(e); } }   // (the cars move)
 }
 
 // Every start is a new town: a random seed unless one is given (the self-test passes its own).
