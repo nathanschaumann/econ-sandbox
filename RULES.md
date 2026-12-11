@@ -390,11 +390,13 @@ money with a market maker", "market makers can compete for clients by charging l
   first.
 - **Cash it keeps** (`fundCashWant`; Nathan, 2026-12-07: funds keep cash for their own reasons, no fixed percentage):
   up to where one more dollar of cash saves as much in expected forced-sale losses as it would earn a year more in shares
-  than in its savings (the plan's expected return over its savings rate; the cash is in its savings account). A day's payouts (clients paid back plus loan payments, from its own
+  than in its savings (the plan's expected return over its savings rate; the cash is in its savings account), or, while it
+  owes, as it would save paying down its dearest loan, if that is more (that loan's rate over its savings rate, `fundLoanRate`;
+  Nathan, 2026-12-11: the funds weigh the cash they keep against what their loans cost). A day's payouts (clients paid back plus loan payments, from its own
   record of the last `MM_REC` days, `F.payRec`) beyond its cash are raised by selling into waiting bids, each dollar
   losing d: the discount below the market maker's own values it would take selling its holdings into today's bids,
   best first, for the largest day on record (what the bids can't raise waits for cash to come in: no sale, no loss). So it keeps the j-th largest
-  day on record, j = days × expected return ÷ (365 × d): little when clients rarely cash out or bids sit near value,
+  day on record, j = days × that yearly cost ÷ (365 × d): little when clients rarely cash out or bids sit near value,
   more when big withdrawals meet thin bids.
 - **Borrowing** (`fundBorrow`, on the market maker's look days; Nathan, 2026-12-07: a fund borrows only when the
   expected return beats the loan's interest; 2026-12-10: only for shares it can actually buy): a loan left waiting in
