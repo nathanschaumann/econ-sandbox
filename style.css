@@ -153,6 +153,7 @@ table.dt { border-collapse: separate; border-spacing: 0; table-layout: fixed; fo
   text-overflow: ellipsis; white-space: nowrap; text-align: left; background: #fff; }
 .dt th { position: sticky; top: 0; z-index: 3; background: #f6f8fc; font-weight: 600; font-size: 11.5px;
   vertical-align: bottom; cursor: pointer; user-select: none; border-bottom: 1px solid var(--border); white-space: normal; }
+.dt tr.dt-sp td { padding: 0; border: 0; }   /* stand-ins for the rows not drawn (DataTable.renderBody) */
 .dt th.num, .dt td.num { text-align: right; }
 .dt th .th-in { display: flex; align-items: flex-end; gap: 2px; }
 .dt th.num .th-in { justify-content: flex-end; }

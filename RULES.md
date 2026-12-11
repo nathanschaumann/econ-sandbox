@@ -634,9 +634,11 @@ building, want meter −50..200, retirement contributions ≤ 15% and pensions �
 output at old age ≥ 30%, bank closed after 30 days refusing withdrawals, the minimum-output rule, the last business in a trade staying open.
 
 ## Open problems
-- **Speed at 1,000 people** (2026-12-11): about 1 s a simulated day in Node (a 100-person town ran ~0.06 s), so the
-  page runs about one day a frame. Everyone does about ten times the looking (funds, banks, lots, jobs); the cost is
-  spread over funds, startups, housing and loan pricing (each new set of loan terms scans ~300 rates in `offerFrom`).
+- **Speed at 1,000 people** (2026-12-11): about 1 s a simulated day in Node (a 100-person town ran ~0.06 s). The page
+  stays responsive by working a day out in steps (`tickSteps`, ~50 ms a frame; the same day as `tick`) and drawing only
+  whole days, the tables only their rows in view. Everyone does about ten times the looking (funds, banks, lots, jobs);
+  the cost is spread over startups (~25%), share trading, housing and loan pricing (~900 mortgage quotes a day, each
+  pricing ~550 rates in `offerFrom`). The longest single step left is share trading (`stockDay`, ~200 ms).
 - **Car makers sell few cars** in the first months: 60% of workers start with cars lasting 15 years, so a maker built for
   daily sales starves and cuts its price; no car loans, and nobody sells a car secondhand.
 - **Home repair** employs a large share of the workforce (also at 100 people on main: 10-22 of ~40 workers in year 1),
