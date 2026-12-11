@@ -3355,9 +3355,11 @@ const lotGap = (a, b) => Math.hypot(a % MAP_W - b % MAP_W, (Math.floor(a / MAP_W
 function locDay() {
   if (S.locD === S.day && S.md) return;
   S.locD = S.day;
-  const hl = liveHouses().filter(h => h.occ >= 0).map(h => h.lot);
-  S.md = S.lots.map((L, i) => hl.length ? hl.reduce((a, j) => a + lotGap(i, j), 0) / hl.length : 0);
-  S.mdMax = Math.max(0, ...S.md);
+  if (!S.md || S.day - (S.mdDay ?? -99) >= 7) {   // (where people live changes slowly: weekly)
+    const hl = liveHouses().filter(h => h.occ >= 0).map(h => h.lot);
+    S.md = S.lots.map((L, i) => hl.length ? hl.reduce((a, j) => a + lotGap(i, j), 0) / hl.length : 0);
+    S.mdMax = Math.max(0, ...S.md); S.mdDay = S.day;
+  }
   const sy = IND.map(() => [0, 0]); for (const f of openFirms()) { sy[f.g][0] += (f.revY || 0) * 365; sy[f.g][1]++; }
   S.salesY = sy.map(([a, n]) => n ? a / n : 0);                        // yearly sales per open business, by trade (cents)
   S.nSell = sy.map(([, n]) => n);
@@ -5618,8 +5620,13 @@ function stockDay(essDay) {
 
 // What opening a business in industry g would cost citizen c and whether the bank would lend the
 // rest (see "7. Startups"). avgWage: the average weekly wage today (cents). null if no builder is open.
+// Workers at each business, counted once each time any job changes (S.accV: accChanged).
+function staffN(f) {
+  if (S.stN == null || S.stNv !== S.accV) { const n = new Array(S.firms.length).fill(0); for (const x of S.cit) if (x.job >= 0) n[x.job]++; S.stN = n; S.stNv = S.accV; }
+  return S.stN[f.id] || 0;
+}
 function startupTerms(c, g, avgWage, essDay, books) {
-  const staff = f => S.cit.filter(x => x.job === f.id).length;
+  const staff = staffN;
   const builder = openFirms(B).map(f => [f, staff(f)]).sort((a, b) => b[1] - a[1] || a[0].id - b[0].id)[0]?.[0];
   if (g !== BANK && (!builder || !openFirms(MFG).length)) return null;   // a bank buys no premises: its cost is the equity it starts with
   // Its equipment: what entryView's plan buys (sized for its expected sales at the cheapest mix of inputs).
@@ -6461,7 +6468,9 @@ function startupsDay(avgWage, essDay, take = founderTakes(avgWage)) {
   // A bank takes a lot of money to start, so its founder is anyone in the workforce who can put it up (richest first),
   // not only the low-paid.
   const bankers = gb < 0 ? [] : S.live.filter(c => inWorkforce(c) && owes(c) <= 0 && !(c.job >= 0 && S.firms[c.job].founder === c.id)).sort((a, b) => cashAvail(b) - cashAvail(a) || a.id - b.id);
+  const bankMin = Math.round(Math.max(IND[BANK].capWk * avgWage * params.startCostX, BANK_EQ0 * S.total, S.bankEq || 0));
   if (gb >= 0) for (const c of bankers) {
+    if (c.cash + Math.min(c.dep, S.firms[c.bk].res) - 30 * essDay - housingCost(c) < bankMin) continue;   // (a bank is started with its founder's own money: financeTerms)
     const t = startupTerms(c, gb, avgWage, essDay);
     if (!t || !t.ok) continue;
     foundBusiness(c, gb, t); opened = true; break;
