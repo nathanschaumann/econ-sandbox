@@ -1632,16 +1632,16 @@ function bedsNeeded(c) {
    bigger and better homes are worth more by the size, quality, location, condition and apartment
    weights below; bedrooms beyond what their household needs count only TASTE_EXTRA as much; each bedroom short of it costs
    TASTE_CROWD (log points); condition weighs more the richer they are (κ × (their plan ÷ the town's)^TASTE_COND); and the
-   commute to their workplace costs COMMUTE_K of a day's pay per lot of distance, every working day. Renters take the home
+   commute to their workplace costs what getting there and back each working day would cost them (commuteMonth: the cheapest
+   of walking, the transit line and their own car, money and time; see Streets). Renters take the home
    whose value less its asking rent is highest, within their rent budget; buyers the one whose value less the monthly cost
    of owning it at its ask is highest and beats where they live now (see housingDay). Banks still lend on the comparables'
    value (houseValue). Assumed taste weights: size 0.55, location 0.45, condition 0.6, apartment −0.15 (the comparables'
-   starting weights, COMP0: the town's tastes, which sales then reveal); TASTE_EXTRA 0.3, TASTE_CROWD 0.5, TASTE_COND 0.5, COMMUTE_K 1% (about 5 minutes a lot, both ways,
-   in an 8-hour day). ---- */
+   starting weights, COMP0: the town's tastes, which sales then reveal); TASTE_EXTRA 0.3, TASTE_CROWD 0.5, TASTE_COND 0.5. ---- */
 // What a home is worth to someone comes from their own means, not from what the town's other tenants
 // pay: the market rent is the average of the current leases, so with few of them a tenant's own rent set how much every home
 // was worth to them, and they paid whatever their landlord asked at renewal.
-const TASTE_EXTRA = 0.3, TASTE_CROWD = 0.5, TASTE_COND = 0.5, COMMUTE_K = 0.01;
+const TASTE_EXTRA = 0.3, TASTE_CROWD = 0.5, TASTE_COND = 0.5;
 // Today's town-wide inputs: the average spending plan per person (payers who planned today) and where each business works.
 function tasteDay() {
   if (S.tasteD && S.tasteD.day === S.day) return S.tasteD;
@@ -1656,8 +1656,8 @@ function tasteDay() {
 function tasteOf(c) {
   const T = tasteDay(), p = payerOf(c), pp = p.planDay === S.day ? p.planD / (1 + depsOf(p)) : null;
   const w = pp != null && T.avg > 0 ? Math.max(0.2, Math.min(5, pp / T.avg)) : 1;
-  let wx = null, wy = null; if (c.job >= 0) { const i = T.wl.get(c.job); if (i != null) { wx = i % MAP_W; wy = Math.floor(i / MAP_W); } else { wx = TOWN_CX; wy = TOWN_CY; } }
-  const t = { R: 0, w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wx, wy, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
+  let wl = null; if (c.job >= 0) { const i = T.wl.get(c.job); wl = i != null ? i : Math.round(TOWN_CY) * MAP_W + Math.round(TOWN_CX); }
+  const t = { R: 0, w, kap: COMP0[2] * Math.pow(w, TASTE_COND), need: (S.bedN && S.bedN[c.id - 1]) || bedsNeeded(c), wl, c, pay: c.job >= 0 ? c.inc / INC_DAYS : 0 };
   let R = T.R.get(c.id);
   if (R == null) {
     // R is the household's own: the most it would put on housing a month (its rent budget, as maxRent:
@@ -1682,9 +1682,8 @@ function homeShape(h, t) {
 }
 // What living in home h is worth to them a month (cents).
 function homeTaste(c, h, t = tasteOf(c)) {
-  const x = h.lot % MAP_W, y = Math.floor(h.lot / MAP_W);
   const v = t.R * homeShape(h, t);
-  const commute = t.wx == null ? 0 : COMMUTE_K * Math.hypot(x - t.wx, (y - t.wy) * 1.5) * t.pay * 30;
+  const commute = t.wl == null ? 0 : commuteMonth(t.c, h.lot, t.wl);
   return v - commute;
 }
 // A renter's pick: the empty home whose value to them less its asking rent is highest, among those asking at most max.
@@ -3364,24 +3363,28 @@ function cheapLot() {
 /* ---- Location (Nathan, 2026-12-11: businesses value land by how close it is to occupied homes; edge lots are worth less;
    how much depends on the trade: restaurants get more in-person traffic than utilities) ----
    Shoppers weigh the trip: they buy from the seller whose price plus trip is lowest. The trip is the distance from their
-   home to the business's lot (lotGap, in lots: rows are 1.5× as far apart as columns, as the map draws them) × TRIP_K of
+   home to the business's lot by the streets (lotGap: the off-peak drive, in lots at side-street speed; see Streets) × TRIP_K of
    the price a lot × how much the trade relies on customers coming in person (walkOf: restaurants, entertainment 1,
    groceries 0.8, doctors and classes 0.6, household goods 0.5, rides 0.3; utilities, repairs, builders and banks 0: they come
    to you or don't sell in shops). The trip is time, not money: they pay the price. Whether they buy at all is unchanged.
    So a business nearer the homes wins the customers it would otherwise lose to a slightly cheaper rival farther away.
    What a lot is worth to a business (locValY, cents a year): the trips it saves its customers against the farthest lot from
    the town's occupied homes, at its trade's yearly sales per business: walk × TRIP_K × sales × (S.mdMax − S.md[lot]), where
-   S.md is a lot's mean distance to every occupied home (locDay, once a day). It picks land, a building to lease or one to
+   S.md is a lot's mean trip to every occupied home (locDay, once a day). It picks land, a building to lease or one to
    buy on its cost less that a month (siteLot, spaceOptions, tenantAlt); an empty lot is worth at least what the trade
    that values it most would pay for it, that value capitalised at the required yield (lotValues). */
 const TRIP_K = 0.01, WALK = { farm: 0.8, health: 0.6, transit: 0.3, rest: 1, mfg: 0.5, edu: 0.6, ent: 1 };
 const walkOf = g => WALK[IND[g].id] || 0;
-const lotGap = (a, b) => Math.hypot(a % MAP_W - b % MAP_W, (Math.floor(a / MAP_W) - Math.floor(b / MAP_W)) * 1.5);
+// Trips go by the streets (Nathan, 2026-12-11: "fold it into traffic"): a trip's length is its time off-peak, by car at
+// the speed limits (worn roads slower), counted in lots at side-street speed (so a lot of side street is 1, as before).
+const lotGap = (a, b) => { if (a === b) return 0; const T = stTables(), A = lotNode(a), Bn = lotNode(b); return A.d + Bn.d + V_SIDE * T.free[A.n * T.N + Bn.n]; };
 function locDay() {
   if (S.locD === S.day && S.md) return;
   S.locD = S.day;
   const hl = liveHouses().filter(h => h.occ >= 0).map(h => h.lot);
-  S.md = S.lots.map((L, i) => hl.length ? hl.reduce((a, j) => a + lotGap(i, j), 0) / hl.length : 0);
+  // (each lot's mean trip to the homes, by the streets: its own way to its corner plus its corner's mean, worked out per corner)
+  const T = stTables(), M = new Float64Array(T.N); for (const j of hl) { const B = lotNode(j); for (let n = 0; n < T.N; n++) M[n] += B.d + V_SIDE * T.free[n * T.N + B.n]; }
+  S.md = S.lots.map((L, i) => { if (!hl.length) return 0; const A = lotNode(i); return A.d + M[A.n] / hl.length; });
   S.mdMax = Math.max(0, ...S.md);
   const sy = IND.map(() => [0, 0]); for (const f of openFirms()) { sy[f.g][0] += (f.revY || 0) * 365; sy[f.g][1]++; }
   S.salesY = sy.map(([a, n]) => n ? a / n : 0);                        // yearly sales per open business, by trade (cents)
@@ -3456,12 +3459,12 @@ const roadCondF = s => 0.5 + 0.5 * s.cond / 100;                            // a
 const segFree = s => s.len / (s.v * roadCondF(s));
 // Cheapest route from node o for someone whose minute costs vm cents: Dijkstra on yesterday's minutes (s.tt) plus
 // tolls. Returns { cost, prev } (prev[n]: [seg, dir, from]).
-function stRoutes(o, vm, useTt = true) {
+function stRoutes(o, vm, useTt = true, tollW = 1) {
   const N = S.st.adj.length, cost = new Array(N).fill(Infinity), prev = new Array(N).fill(null), done = new Uint8Array(N);
   cost[o] = 0; const H = [[0, o]];
   while (H.length) {
     const [bu, u] = heapPop(H); if (done[u]) continue; done[u] = 1;
-    for (const [sid, w, d] of S.st.adj[u]) { const s = S.st.seg[sid], c = bu + (useTt ? s.tt[d] : segFree(s)) * vm + s.toll; if (c < cost[w]) { cost[w] = c; prev[w] = [sid, d, u]; heapPush(H, [c, w]); } }
+    for (const [sid, w, d] of S.st.adj[u]) { const s = S.st.seg[sid], c = bu + (useTt ? s.tt[d] : segFree(s)) * vm + tollW * s.toll; if (c < cost[w]) { cost[w] = c; prev[w] = [sid, d, u]; heapPush(H, [c, w]); } }
   }
   return { cost, prev };
 }
@@ -3501,7 +3504,7 @@ function stDrive(trips) {
    minutes, in the same traffic as the cars (yesterday's minutes on each segment, plus TR_DWELL at each stop). Its
    owner is the one Transit business; a ride is one unit of its output, at its price (it prices like any business). A
    rider walks to the nearest stop, waits half a headway, rides, and walks on. When the day's rides are sold out, the
-   rest walk (each counts as a ride it turned away). */
+   rest walk (each counts as a ride it turned away). Nobody can open a second line. */
 const TR_LOOP = [[10, 10], [40, 10], [40, 25], [10, 25]], TR_H = 10, TR_DWELL = 0.5, TRN = 4;
 function trLoop() {
   if (S.st.loop) return S.st.loop;
@@ -3627,6 +3630,30 @@ function streetWeek() {
     s.toll = Math.max(0, s.toll + s.dir * Math.max(5, Math.round(s.toll * 0.1)));
     const o = S.cit[s.oc]; if (!o || o.dead) s.oc = heirOf(s.oc);
   }
+}
+// The day's trip tables (between street corners, N × N): free, off-peak minutes by car at the speed limits; and, for
+// commuting, the cheapest route at yesterday's peak minutes and today's tolls for a driver whose minute is worth the
+// town's typical worker's (VOT of the average hourly pay): its minutes (pk) and tolls (toll).
+function stTables() {
+  if (S.stT && S.stT.day === S.day && S.stT.S === S) return S.stT;
+  const N = S.st.adj.length, free = new Float64Array(N * N), pk = new Float64Array(N * N), toll = new Float64Array(N * N), len = new Float64Array(N * N);
+  const vm0 = Math.max(1, (avgHr() || 0) * VOT / 60);
+  for (let o = 0; o < N; o++) {
+    const F = stRoutes(o, 1, false, 0); for (let n = 0; n < N; n++) free[o * N + n] = F.cost[n];
+    const R = stRoutes(o, vm0);
+    for (let n = 0; n < N; n++) { let m = 0, tl = 0, ln = 0; for (let x = n; R.prev[x]; x = R.prev[x][2]) { const s = S.st.seg[R.prev[x][0]]; m += s.tt[R.prev[x][1]]; tl += s.toll; ln += s.len; } pk[o * N + n] = m; toll[o * N + n] = tl; len[o * N + n] = ln; }
+  }
+  return S.stT = { S, day: S.day, N, free, pk, toll, len };
+}
+// What getting to work from home lot hl to work lot wl costs c a month (cents): the cheapest of walking, the line and
+// (with a car of their own) driving, both ways, 21.7 working days, their time at VOT of their pay (as they choose each day).
+function commuteMonth(c, hl, wl) {
+  if (hl === wl) return 0;
+  const vm = votMin(c), walk = lotWalk(hl, wl) / V_WALK * vm; let best = walk;
+  const line = trLine(); if (line) { const a = trStop(hl), b = trStop(wl); if (a[0] !== b[0]) best = Math.min(best, ((a[1] + b[1]) / V_WALK + TR_H / 2 + trRide(a[0], b[0])) * vm + cents(line.price)); }
+  if (c.car) { const T = stTables(), A = lotNode(hl), Bn = lotNode(wl), k = A.n * T.N + Bn.n;
+    best = Math.min(best, ((A.d + Bn.d) / V_SIDE + T.pk[k]) * vm + T.toll[k] + carKm(A.d + Bn.d + T.len[k]) * kmCost()); }
+  return 2 * 21.7 * best;
 }
 // Who takes over a dead owner's street: the oldest adult they lived with, else the oldest living adult in town.
 function heirOf(ci) {
