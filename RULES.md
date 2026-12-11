@@ -16,6 +16,18 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   trade never closing (see Businesses).
 - **No momentum** (Nathan, 2026-12-06: "if the stock price is going up, that tells you nothing"). No agent bets on a
   past price trend: not share buyers, not home buyers (`homeGainExp` is gone), not builders (`m.risk = 0`).
+- **Every choice has some randomness** (Nathan, 2026-12-11: "every single decision from every single person should have
+  an element of randomness, sometimes smaller sometimes bigger"; people and businesses, lasting quirks and day-to-day
+  noise, mostly small and now and then big, always on). Where an agent weighs options, each option's worth or cost to
+  it is multiplied by `feel`: its lasting quirk for that kind of choice (most within ~8% of 1, one in ten ~25%) times
+  the day's noise for that option (most within ~4%, one in twenty ~30%). Choices that are costly to undo use a lasting
+  `liking` for the particular option instead of the day's mood (which home someone likes). Applied to: which shop
+  (price plus trip), what a unit of a good is worth to a shopper, which job to apply for and how ready they are to
+  leave, the spending plan, commuting by foot, line or car and whether a car would pay, homes' appeal, opening asks for
+  homes and rents (home and business), what a share is worth to a would-be buyer, whether founding pays, when to
+  retire (quirk only), a business's posted price and hiring, and a bank's target return on a loan. Drawn from a hash of
+  the seed, the chooser, the kind of choice, the day and the option (`nzHash`), not from a random stream, so the run
+  stays the same for the same seed and no other stream moves.
 - **Prices move only on real trades** (Nathan, 2026-12-06). A share price is the last sale; a home's value moves only
   when a comparable sells; nothing is repriced by an estimate or an unfilled order.
 - **Money is integer cents and adds up exactly; no money is created** (Nathan, 2026-12-02: no central bank, no bank
