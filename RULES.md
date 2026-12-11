@@ -20,7 +20,8 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   an element of randomness, sometimes smaller sometimes bigger"; people and businesses, lasting quirks and day-to-day
   noise, mostly small and now and then big, always on). Where an agent weighs options, each option's worth or cost to
   it is multiplied by `feel`: its lasting quirk for that kind of choice (most within ~8% of 1, one in ten ~25%) times
-  the day's noise for that option (most within ~4%, one in twenty ~30%). Choices that are costly to undo use a lasting
+  the day's noise for that option (most within ~4%, one in twenty ~30%); both average exactly 1, so no one leans to
+  paying or charging more. Choices that are costly to undo use a lasting
   `liking` for the particular option instead of the day's mood (which home someone likes). Applied to: which shop
   (price plus trip), what a unit of a good is worth to a shopper, which job to apply for and how ready they are to
   leave, the spending plan, commuting by foot, line or car and whether a car would pay, homes' appeal, opening asks for

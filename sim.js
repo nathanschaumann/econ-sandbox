@@ -5425,12 +5425,12 @@ function nzHash(a, b, c, d) {
 }
 function nzNorm(a, b, c, d) { return Math.sqrt(-2 * Math.log(nzHash(a, b, c, d))) * Math.cos(2 * Math.PI * nzHash(a + 7919, b, c, d)); }
 // The lasting quirk of chooser id for kind k (a multiplier near 1, fixed for life).
-function quirk(id, k) { const big = nzHash(id, 0x51, k, 1) < NZ_QUIRK_BIG_P; return Math.exp((big ? NZ_QUIRK_BIG : NZ_QUIRK) * nzNorm(id, 0x52, k, 2)); }
+function quirk(id, k) { const big = nzHash(id, 0x51, k, 1) < NZ_QUIRK_BIG_P, sd = big ? NZ_QUIRK_BIG : NZ_QUIRK; return Math.exp(sd * nzNorm(id, 0x52, k, 2) - sd * sd / 2); }   // (− sd²/2: it averages 1, no lean up or down)
 // The day's noise for chooser id, kind k, option x (another multiplier near 1, fresh each day).
-function noise(id, k, x = 0) { const big = nzHash(id, S.day, k * 131 + 3, x) < NZ_BIG_P; return Math.exp((big ? NZ_BIG : NZ_DAY) * nzNorm(id, S.day, k * 131 + 5, x)); }
+function noise(id, k, x = 0) { const big = nzHash(id, S.day, k * 131 + 3, x) < NZ_BIG_P, sd = big ? NZ_BIG : NZ_DAY; return Math.exp(sd * nzNorm(id, S.day, k * 131 + 5, x) - sd * sd / 2); }
 // A lasting liking of chooser id for one option x (a particular home, street...): fixed, so it doesn't churn choices that
 // are costly to undo (a move) the way a day's mood would.
-function liking(who, k, x) { const id = whoId(who), big = nzHash(id, 0x61, k, x) < NZ_QUIRK_BIG_P; return Math.exp((big ? NZ_QUIRK_BIG : NZ_QUIRK) * nzNorm(id, 0x62, k, x)); }
+function liking(who, k, x) { const id = whoId(who), big = nzHash(id, 0x61, k, x) < NZ_QUIRK_BIG_P, sd = big ? NZ_QUIRK_BIG : NZ_QUIRK; return Math.exp(sd * nzNorm(id, 0x62, k, x) - sd * sd / 2); }
 const whoId = who => who.shares !== undefined && who.g !== undefined ? NZ_FIRM + who.id : who.id;   // (a business has g and shares; a market maker's fund record is a citizen row)
 // How a chooser feels about an option's worth or cost today: quirk × noise. who: a citizen or a business.
 function feel(who, k, x = 0) { const id = whoId(who); return quirk(id, k) * noise(id, k, x); }
