@@ -1556,14 +1556,16 @@ function designSums(ahead, f = null) {
 }
 // The most profitable design on lot i: { apt, bed, q, n homes, U builder output, p profit (cents, today), V a home's price
 // after risk }. null: no builder (cu infinite). maxU: built output it must fit in (a builder placing what it has built).
-function bestDesign(i, cu = S.bcu, ahead = homesAhead(), lotCost = 0, A = designSums(ahead), maxU = Infinity) {
+// who: the builder choosing (its feel for what each design would sell for: Randomness in choices); none, the plain sums.
+function bestDesign(i, cu = S.bcu, ahead = homesAhead(), lotCost = 0, A = designSums(ahead), maxU = Infinity, who = null) {
   if (!(cu < Infinity)) return null;
-  const m = S.mkt, wf = Math.pow(S.lots[i].w, m.th[2]) * (1 - m.risk); let bp = -Infinity, bd = null, bn = 0, bV = 0;
-  for (const d of DESIGNS) {
-    const V = m.price * Math.exp(m.th[1] * Math.log(d.s) + m.th[4] * d.apt) * wf, n1 = d.apt ? 2 : 1, n2 = d.apt ? APT_MAX : 1;
+  const m = S.mkt, wf = Math.pow(S.lots[i].w, m.th[2]) * (1 - m.risk); let bp = -Infinity, bf = -Infinity, bd = null, bn = 0, bV = 0;
+  for (let di = 0; di < DESIGNS.length; di++) {
+    const d = DESIGNS[di], V = m.price * Math.exp(m.th[1] * Math.log(d.s) + m.th[4] * d.apt) * wf, n1 = d.apt ? 2 : 1, n2 = d.apt ? APT_MAX : 1;
     for (let n = n1; n <= n2; n++) {
       const U = n * d.s * aptF(n); if (U > maxU) break;
-      const p = V * A[n] - cu * U - lotCost; if (p > bp) { bp = p; bd = d; bn = n; bV = V; }
+      const p = V * A[n] - cu * U - lotCost, pf = who ? V * A[n] * feel(who, NZ.build, di * 16 + n) - cu * U - lotCost : p;
+      if (pf > bf) { bf = pf; bp = p; bd = d; bn = n; bV = V; }
     }
   }
   return bd ? { apt: bd.apt, bed: bd.bed, q: bd.q, n: bn, U: bn * bd.s * aptF(bn), p: bp, V: bV } : null;
@@ -1575,14 +1577,16 @@ function freeLots(skip = null) { const used = new Set(liveHouses().map(h => h.lo
 // builders never paid for every design's profit rises with the location weight (comparables: location^γ), so only the
 // best-located one (the worst if γ < 0) needs weighing. null: nowhere pays.
 function bestSite(cu, ahead, skip = null, free = freeLots(skip), maxU = Infinity, floor = 0, f = null) {
-  const A = designSums(ahead, f), g = S.mkt.th[2]; let top = -1, best = null;
+  const A = designSums(ahead, f), g = S.mkt.th[2]; let top = -1, topW = 0, best = null;
   for (const i of free) {
     if (skip && skip.has(i)) continue;
     const L = S.lots[i];
-    if (L.paid > 0) { const d = bestDesign(i, cu, ahead, L.paid, A, maxU); if (d && d.p >= floor && (!best || d.p > best.p)) { best = d; best.lot = i; } }
-    else if (top < 0 || (g >= 0 ? L.w > S.lots[top].w : L.w < S.lots[top].w)) top = i;
+    // (f: the builder's own feel for each lot, Randomness in choices; a plain valuation (no f) has none)
+    const fl = f ? feel(f, NZ.build, 1e5 + i) : 1;
+    if (L.paid > 0) { const d = bestDesign(i, cu, ahead, L.paid, A, maxU, f); if (d && d.p >= floor && (!best || d.p * fl > best.pf)) { best = d; best.lot = i; best.pf = d.p * fl; } }
+    else if (top < 0 || (g >= 0 ? L.w * fl > topW : L.w * fl < topW)) { top = i; topW = L.w * fl; }
   }
-  if (!best && top >= 0) { const d = bestDesign(top, cu, ahead, 0, A, maxU); if (d && d.p >= floor) { best = d; best.lot = top; } }
+  if (!best && top >= 0) { const d = bestDesign(top, cu, ahead, 0, A, maxU, f); if (d && d.p >= floor) { best = d; best.lot = top; } }
   return best;
 }
 // Empty lots, daily (S.lotV, cents): recent empty-lot sales (their prices, adjusted for location like homes) set the
@@ -2973,9 +2977,11 @@ function buyMachines() {
   const buyers = S.firms.filter(f => !f.closed && f.mBud > 0).map(f => [f, mPer(f, lab[f.id])]).sort((a, b) => a[1] - b[1] || a[0].id - b[0].id).map(x => x[0]);
   for (const f of buyers) {
     let want = Math.min(f.mBud, f.mDaily, Math.max(0, fLiq(f)));
-    for (const s of sellers) {
+    // It tries the makers it likes best for the price first (feel: Randomness in choices); none dearer than pTop.
+    const ord = sellers.length > 1 ? sellers.map(s => [s, s.price * feel(f, NZ.mach, s.id)]).sort((x, y) => x[1] - y[1] || x[0].id - y[0].id).map(x => x[0]) : sellers;
+    for (const s of ord) {
       if (want < 1) break;
-      const p = cents(s.price); if (p > pTop(f)) break;
+      const p = cents(s.price); if (p > pTop(f)) continue;
       const u = Math.min(room.get(s), want / p); if (u <= 0) continue;
       const amt = Math.min(want, Math.round(u * p)); if (amt <= 0) continue;
       room.set(s, room.get(s) - u); s.stock -= u; s.mSold = (s.mSold || 0) + u;   // (machines: the maker plans on the orders placed, machDemand, not on each day's deliveries)
@@ -3033,7 +3039,7 @@ function invest(f, cashMax) {
   const ry = ownReq(f), wc = capWant(f, ry, rev, bw);
   let land = 0;                                                        // somewhere to build (see bizRoom)
   if (wc[0] > 0) { const r = bizRoom(f, wc[0] / S.mkt.bld, rev, cashMax); land = r.land; if (!r.ok) wc[0] = 0; }
-  const pc = f.kpc = kPace(f, ry, wc), tc = wc[0] * pc[0] + wc[1] * pc[1];
+  const pc = f.kpc = kPace(f, ry, wc), tc = (wc[0] * pc[0] + wc[1] * pc[1]) * feel(f, NZ.mach);   // (feel: how keen its owners are to invest, and this payday's mood)
   const fromCash = Math.floor(Math.max(0, Math.min(tc, cashMax - land, fLiq(f) - f.pre - f.mBud)));
   if (fromCash > 0) { const kb = Math.floor(fromCash * wc[0] / (wc[0] + wc[1])); fPay(f, kb); orderBuildings(f, kb); budgetMachines(f, fromCash - kb); }
   // Borrow only what would still pay at the loan rate and the cash didn't cover.
@@ -3408,11 +3414,12 @@ const homeLotOf = c => { const h = dwelling(c); return h >= 0 && S.houses[h] && 
 const rivalF = g => { const n = Math.max(1, (S.nSell && S.nSell[g]) || 0); return 1 - 1 / (n + 1); };
 const locValY = (g, i) => { const w = walkOf(g); if (!w || i < 0) return 0; locDay(); return w * TRIP_K * rivalF(g) * (S.salesY[g] || 0) * Math.max(0, S.mdMax - S.md[i]); };
 // The free lot where its location is worth most to trade g over the lot's price (no in-person trade: the cheapest).
-function siteLot(g) {
+function siteLot(g, who = null) {
   if (!walkOf(g)) return cheapLot();
   const used = new Set(liveHouses().map(h => h.lot)), ry = Math.max(0.01, reqYield()); let best = -1, bv = -Infinity;
   locDay(); const K = walkOf(g) * TRIP_K * rivalF(g) * (S.salesY[g] || 0), md = S.md, mx = S.mdMax, lv = S.lotV, lots = S.lots;   // (locValY, written out)
-  for (let i = 0; i < lots.length; i++) { const L = lots[i]; if (L.biz || L.own >= 0 || L.ord || L.held || used.has(i)) continue; const v = K * Math.max(0, mx - md[i]) / ry - lv[i]; if (v > bv) { bv = v; best = i; } }
+  // (the founder's or business's feel for each lot: Randomness in choices; who: the one choosing, if known)
+  for (let i = 0; i < lots.length; i++) { const L = lots[i]; if (L.biz || L.own >= 0 || L.ord || L.held || used.has(i)) continue; const v = K * Math.max(0, mx - md[i]) / ry * (who ? feel(who, NZ.site, i) : 1) - lv[i] * (who ? feel(who, NZ.site, 1e5 + i) : 1); if (v > bv) { bv = v; best = i; } }
   return best;
 }
 /* ---- Streets, traffic and getting to work (Nathan, 2026-12-11: "add cars, streets, intersections, traffic, actual
@@ -3787,7 +3794,7 @@ function bizRoom(f, gap, rev, cashMax) {
   if (gap < BIZ_ADD) return { ok: false, land: 0 };
   const v = leaseFor(f, rev, Math.min(cashMax, freeCash(f)));
   if (v >= 0) { leaseLot(f, v, S.lots[v].biz.rentAsk); return { ok: false, land: S.lots[v].biz.rent }; }
-  const lot = siteLot(f.g), price = lot >= 0 ? Math.round(lotValue(lot)) : 0;
+  const lot = siteLot(f.g, f), price = lot >= 0 ? Math.round(lotValue(lot)) : 0;
   return lot >= 0 && buyLot(f, lot, cashMax) ? { ok: true, land: price } : { ok: false, land: 0 };
 }
 // Where newly built units go: the lot it's building on, else its own lot with the most room; when they're all full, it
@@ -3797,7 +3804,7 @@ function placeLot(f) {
   if (f.bLot != null) { const P = S.lots[f.bLot].biz; if (P && P.of === f.id && P.occ === f.id && P.u < LOT_U) return f.bLot; }
   S.lots.forEach((L, i) => { if (L.biz && L.biz.of === f.id && L.biz.occ === f.id && LOT_U - L.biz.u > room) { room = LOT_U - L.biz.u; best = i; } });
   if (best >= 0 && room > 0) return best;
-  const lot = siteLot(f.g); if (buyLot(f, lot)) return lot;
+  const lot = siteLot(f.g, f); if (buyLot(f, lot)) return lot;
   return best;
 }
 // A business with no space at all (a new owner closed its building, it was evicted, or a fire took the one it leased):
@@ -3805,7 +3812,7 @@ function placeLot(f) {
 function findSpace(f) {
   const rev = f.revY * 365, v = leaseFor(f, rev);
   if (v >= 0) { leaseLot(f, v, S.lots[v].biz.rentAsk); return true; }
-  return buyLot(f, siteLot(f.g));
+  return buyLot(f, siteLot(f.g, f));
 }
 // A new business in industry g: where it would go. Options (each with its upfront cost beyond its machines, and its
 // monthly cost): lease the cheapest empty building (the rent: it needn't build); buy the cheapest one for sale; or buy the
@@ -3879,9 +3886,9 @@ function tenantAlt(f, i, cost) {
   const here = locValY(f.g, i) / 12; cost -= here;                   // (each place net of its location's worth a month: Location)
   for (const j of bizLotIdx()) {
     const Q = S.lots[j].biz; if (j === i || Q.occ >= 0 || Q.u < BIZ_EMPTY_U || Q.of === f.id || !(Q.rentAsk > 0) || Q.rentAsk > cash) continue;
-    const c = Q.rentAsk + loss(kb - P.u + Q.u) - locValY(f.g, j) / 12; if (c < cost) { cost = c; best = { j }; }
+    const c = Q.rentAsk * feel(f, NZ.move, j) + loss(kb - P.u + Q.u) - locValY(f.g, j) / 12; if (c < cost) { cost = c; best = { j }; }   // (feel: how it sees each place, Randomness in choices)
   }
-  const lot = siteLot(f.g);
+  const lot = siteLot(f.g, f);
   if (lot >= 0) { const land = Math.round(lotValue(lot)); if (land <= cash) { const c = land * bizRate(f.g) / 1200 + loss(kb - P.u) - locValY(f.g, lot) / 12; if (c < cost) { cost = c; best = { lot }; } } }
   return { cost: cost + here, best };
 }
@@ -3906,7 +3913,7 @@ function tenantMoveDay() {
     S.bizMoves = (S.bizMoves || 0) + 1;
     const Q = m.j != null ? S.lots[m.j].biz : null;
     if (Q && Q.occ < 0 && Q.u >= BIZ_EMPTY_U && Q.rentAsk <= freeCash(f)) leaseLot(f, m.j, Q.rentAsk);
-    else { const lot = m.lot != null ? siteLot(f.g) : -1; if (!(lot >= 0 && buyLot(f, lot)) && !hasSpace(f)) findSpace(f); }
+    else { const lot = m.lot != null ? siteLot(f.g, f) : -1; if (!(lot >= 0 && buyLot(f, lot)) && !hasSpace(f)) findSpace(f); }
     syncKb(f);
   }
 }
@@ -4411,7 +4418,7 @@ function rentStart(h) {
 }
 function rentCut(h) {                                                  // the landlord's cut speed for an empty home's asking rent
   const ref = letRef(h), rho = llRho(h);
-  return cutPlan(S.hz.R, Math.log(h.rentAsk / ref), ownLet(h), rho, 0, letPay(h, rho), Math.log(rentFloor() / ref), 0, 0, letJ(rho), Math.log(rentStart(h) / ref)).k;
+  return cutPlan(S.hz.R, Math.log(h.rentAsk / ref), ownLet(h), rho, 0, letPay(h, rho), Math.log(rentFloor() / ref), 0, 0, letJ(rho), Math.log(rentStart(h) / ref)).k * homeOwnerFeel(h, NZ.cut);   // (feel: some landlords cut faster, Randomness in choices)
 }
 // A home falls empty: its owner starts the asking rent high and picks how fast to cut it.
 function homeVacant(h) { h.vacantSince = S.day; h.rentAsk = h.ownerC >= 0 ? Math.max(1, Math.round(rentStart(h) * homeOwnerFeel(h, NZ.rent))) : 0; h.rent0 = h.rentAsk; h.rk = h.ownerC >= 0 ? rentCut(h) : 0; }
@@ -4470,7 +4477,7 @@ function forcedWorth(h, c) {
 function homeCut(h, ask = h.sale.ask) {
   const s = homeSeller(h), R = saleRef(h);
   const a = cutPlan(S.hz.S, Math.log(Math.max(1, ask) / R), 1, s.rho, s.c, z => R * Math.exp(z), HZ_LO, s.D, s.D > 0 ? forcedWorth(h, s.c) : 0);
-  return { k: a.k, w: a.w, s };
+  return { k: a.k * homeOwnerFeel(h, NZ.cut), w: a.w, s };   // (feel: some sellers cut faster, Randomness in choices)
 }
 // What keeping it is worth to an owner who isn't pressed: the rent it brings (or would: the rent they'd choose and the share
 // of the time it would be let at it; their own home, its market rent) less wear, for as long as they'd hold it, at their ρ.
@@ -5417,7 +5424,7 @@ function countAsked() {
    choices and no other random stream moves. Chooser ids: people their id, businesses NZ_FIRM + id. */
 const NZ_DAY = 0.04, NZ_BIG = 0.30, NZ_BIG_P = 0.05, NZ_QUIRK = 0.08, NZ_QUIRK_BIG = 0.25, NZ_QUIRK_BIG_P = 0.10, NZ_FIRM = 1e6;
 const NZ = { shop: 1, job: 2, home: 3, spend: 4, price: 5, hire: 6, commute: 7, bid: 8, ask: 9, rent: 10, stock: 11,
-  found: 12, retire: 13, car: 14, lend: 15, build: 16, move: 17, save: 18, quit: 19 };
+  found: 12, retire: 13, car: 14, lend: 15, build: 16, move: 17, save: 18, quit: 19, mach: 20, site: 21, cut: 22 };
 function nzHash(a, b, c, d) {
   let x = Math.imul((a * 2654435761) ^ (b * 40503) ^ (c * 0x9e3779b1) ^ (d * 0x85ebca6b) ^ ((S.seed || 1) * 0xc2b2ae35), 0x45d9f3b);
   x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 13), 0x27d4eb2d); x ^= x >>> 16;
