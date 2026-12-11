@@ -3355,11 +3355,9 @@ const lotGap = (a, b) => Math.hypot(a % MAP_W - b % MAP_W, (Math.floor(a / MAP_W
 function locDay() {
   if (S.locD === S.day && S.md) return;
   S.locD = S.day;
-  if (!S.md || S.day - (S.mdDay ?? -99) >= 7) {   // (where people live changes slowly: weekly)
-    const hl = liveHouses().filter(h => h.occ >= 0).map(h => h.lot);
-    S.md = S.lots.map((L, i) => hl.length ? hl.reduce((a, j) => a + lotGap(i, j), 0) / hl.length : 0);
-    S.mdMax = Math.max(0, ...S.md); S.mdDay = S.day;
-  }
+  const hl = liveHouses().filter(h => h.occ >= 0).map(h => h.lot);
+  S.md = S.lots.map((L, i) => hl.length ? hl.reduce((a, j) => a + lotGap(i, j), 0) / hl.length : 0);
+  S.mdMax = Math.max(0, ...S.md);
   const sy = IND.map(() => [0, 0]); for (const f of openFirms()) { sy[f.g][0] += (f.revY || 0) * 365; sy[f.g][1]++; }
   S.salesY = sy.map(([a, n]) => n ? a / n : 0);                        // yearly sales per open business, by trade (cents)
   S.nSell = sy.map(([, n]) => n);
