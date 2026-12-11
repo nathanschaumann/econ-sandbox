@@ -2615,7 +2615,7 @@ function depositsBacked(each = true) {
   return true;
 }
 function fileBankruptcy(c, essDay) {
-  for (const l of S.bl) if (!l.closed && l.ci === c.id - 1) bizDefault(l);   // a business loan is personally guaranteed: it goes in too
+  for (const l of blOf(c.id - 1).slice()) if (!l.closed && l.ci === c.id - 1) bizDefault(l);   // a business loan is personally guaranteed: it goes in too
   collect(c, c.cash + Math.min(c.dep, S.firms[c.bk].res) - BK_EXEMPT);
   if (owes(c) > 0 && stakesOf(c).length) collect(c, cashFromStakes(c, owes(c)));   // their stakes in funds, as far as the funds can pay today
   for (const st of c.hold.slice()) {                                   // shares are sold on the market (see forceSell)
@@ -2659,8 +2659,17 @@ function debtDay(essDay) {
    Three missed payments, or the business closing with money still owed, and the rest becomes their debt (c.debt), collected
    and wiped in bankruptcy like any other; that's a default. Savings = vault + mortgages + debt principal + business loans. */
 const annuity = (amt, ratePct, n) => { const r = ratePct / 1200; return r === 0 ? Math.ceil(amt / n) : Math.ceil(amt * r / (1 - Math.pow(1 + r, -n))); };
-const bizLoanOf = c => FRZ ? (frozenIx().bl.get(c.id - 1) || []).reduce((a, l) => a + l.bal, 0) : S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.bal : 0), 0);
-const bizPayOf = c => S.bl.reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0);
+// Business loans by borrower (index into S.cit), in S.bl's order: new loans are added as they appear; a loan changing
+// borrower (blMoved) rebuilds it. Closed loans stay listed and are skipped where read. (Speed only: the same sums.)
+const blMoved = () => { S.blIxV = (S.blIxV || 0) + 1; };
+function blOf(ci) {
+  let X = S.blIx;
+  if (!X || X.arr !== S.bl || X.v !== (S.blIxV || 0)) X = S.blIx = { arr: S.bl, v: S.blIxV || 0, n: 0, m: new Map() };
+  for (; X.n < S.bl.length; X.n++) { const l = S.bl[X.n], L = X.m.get(l.ci); if (L) L.push(l); else X.m.set(l.ci, [l]); }
+  return X.m.get(ci) || [];
+}
+const bizLoanOf = c => FRZ ? (frozenIx().bl.get(c.id - 1) || []).reduce((a, l) => a + l.bal, 0) : blOf(c.id - 1).reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.bal : 0), 0);
+const bizPayOf = c => blOf(c.id - 1).reduce((a, l) => a + (!l.closed && l.ci === c.id - 1 ? l.pay : 0), 0);
 // Expected defaults per loan-year (of an average borrower, see riskAt) in industry g, from the banks' own record of that
 // kind of loan: kind "b" = loans to founders and buyers of a business (S.bl, personally guaranteed), anything else =
 // loans to businesses in their own name (S.cl). The two are kept apart because they behave nothing alike (seeds 1-3,
@@ -2688,7 +2697,7 @@ const bizRate = (g, kind) => Math.round((S.rate + bizPremium(g, kind)) * 100) / 
 const STARTABLE = IND.map((g, k) => k).filter(k => k !== BANK);
 const bizRateAvg = () => STARTABLE.reduce((a, g) => a + bizRate(g), 0) / STARTABLE.length;
 function bizDefault(l) {
-  if (S.cit[l.ci].fund) l.ci = S.cit[l.ci].mgr;                        // a fund's loan: its market maker's debt
+  if (S.cit[l.ci].fund) { l.ci = S.cit[l.ci].mgr; blMoved(); }        // a fund's loan: its market maker's debt
   const c = S.cit[l.ci];
   if (l.bal > 0) { addDebt(c, l.bal, l.bk); c.debtBiz += l.bal; c.bizDefAmt += l.bal; if (!l.mm) { bizDefaultRate(l.g, "b"); S.bb.fdef[l.g]++; l.fd = decayW(); S.bizDefaults++; } S.bb.n++; l.defBal = l.bal; }   // (a market maker's loan: no industry record)
   endBizLoan(l);
@@ -5051,7 +5060,7 @@ function forceSell(c, f) {
    - Market makers are out of the workforce (not unemployed, not job hunting). */
 const MM_H0 = 0.02, MM_STEP = 0.005, MM_WIN = 30, MM_TRY = 60, MM_FEE0 = 0.01, MM_FEE_STEP = 0.0025, MM_FEE_WIN = 90, MM_REC = 180, MM_START = 2;
 const fundRows = () => (S.funds || []).map(i => S.cit[i]).filter(F => F.open);
-const fundLoans = F => S.bl.filter(l => !l.closed && l.ci === F.id - 1);
+const fundLoans = F => blOf(F.id - 1).filter(l => !l.closed && l.ci === F.id - 1);
 const fundMoney = F => F.cash + (F.dep || 0);                         // its money: savings (F.dep) and what came in today, not yet banked (F.cash)
 const fundLiq = F => F.cash + Math.min(F.dep || 0, Math.max(0, S.firms[F.bk].res));   // what it can pay out today (as far as its bank's vault can pay)
 function fundDraw(F, amt) { if (F.cash < amt) withdraw(F, Math.ceil(amt - F.cash)); }   // bring its cash up to amt from its savings
@@ -5373,6 +5382,7 @@ function closeFund(F) {
     G.cash += F.cash; F.cash = 0; depTo(F, G, F.dep || 0);
     for (const h of F.hold.slice()) moveShares(S.firms[h.f], fi, G.id - 1, h.shares);
     for (const l of fundLoans(F)) l.ci = G.id - 1;
+    blMoved();
     for (const p of holders) { const s = stakeIn(p, F), out = s.out, u = s.u * navF / navG; dropStake(p, s); if (!(u > 0)) continue; addUnits(p, G, u); if (out > 0) { const t = stakeIn(p, G); t.out = Math.max(t.out || 0, out); } }
     props(); F.U = 0; S.mmMerged = (S.mmMerged || 0) + 1;
     return;
@@ -5383,6 +5393,7 @@ function closeFund(F) {
   // were more than the fund had and its account went below zero for good.)
   const debt = bizLoanOf(F), claims = holders.map(p => [p, Math.max(0, stakeIn(p, F).u * navOf(F))]);
   for (const l of fundLoans(F)) l.ci = m.id - 1;
+  blMoved();
   if (debt > 0) claims.push([m, debt]);
   const tot = claims.reduce((a, c) => a + c[1], 0) || 1;
   const cash0 = F.cash, dep0 = F.dep || 0;
