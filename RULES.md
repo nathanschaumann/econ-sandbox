@@ -334,7 +334,9 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   heirs) in their own business and banks' owners ("founders keep their own shares, and sell directly to the market
   makers"); they sell into waiting bids when short of cash and, on their look days, what they hold beyond what they want
   (`wantStock`, `bestAsk`). The bidders are the funds and the retirement pool, so founders sell only to them.
-- **What a share is worth** (`fundPS`, Nathan, 2026-12-06: what the owner will actually get): cash per share + expected
+- **What a share is worth** (`fundPS`, Nathan, 2026-12-06: what the owner will actually get): cash per share (less the
+  wages its workers have earned since the last payday, `wagesOwed`: a debt that grows daily and payday clears, so paying
+  wages doesn't change the value; Nathan, 2026-12-11) + expected
   dividends ÷ its owners' required yield (`ownReq`); if closing is the owners' better choice, what closing pays
   (`closeValPS`, with its capital at `closeFetch`). A business under a year old is valued on `ownersEarnY` (its founder's forecast, its
   record taking over), not early payouts scaled up. Each person's value = fundamentals × market mood × their own view
