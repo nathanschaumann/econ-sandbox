@@ -535,7 +535,8 @@ money with a market maker", "market makers can compete for clients by charging l
   closes 14 days; a tenant looks for new space.
 
 ## Measures and charts
-- **CPI**: fixed basket from days 0-60, then frozen. **GDP**: expenditure side (household purchases, rent and imputed
+- **CPI**: fixed basket from days 0-60, then frozen; goods and rent. Its rent, and the rent chart, is the median current
+  rent at full condition, not the average (Nathan, 2026-12-11: with few homes let, one odd lease swung the average). **GDP**: expenditure side (household purchases, rent and imputed
   rent, new construction at what was paid, machines), yearly rate from the last 30 days, real = ÷ CPI.
 - **Hours to buy the basket** (Nathan's "Big Mac index"); saving rate and money velocity over whole pay periods.
 - **Charts** (Nathan, 2026-12-06): nine sections, five graphs a row, each price its own graph; every graph can be hidden

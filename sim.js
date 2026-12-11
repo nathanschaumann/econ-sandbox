@@ -7016,7 +7016,14 @@ function recordHistory() {
   const cc = S.cit.reduce((s, c) => s + (c.trust ? 0 : c.cash), 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);   // the retirement pool's cash is in its own chart
   h.citCash.push(cc); h.firmCash.push(fc);
   h.deps.push(S.cit.reduce((s, c) => s + c.dep, 0) + firmDeps()); h.vault.push(vaultTotal());
-  h.rent.push(S.mkt.rent / 100); h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
+  h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
+  // The rent chart and the CPI's rent: the median current rent (at full condition), and how many leases it's from (Nathan,
+  // 2026-12-11). With few homes let, one odd lease moved the average a lot. The town's market rent (S.mkt.rent, which
+  // people and landlords go by) is still the average. A day with no leases keeps the last figure.
+  { const a = liveHouses().filter(x => x.occ >= 0 && x.occ !== x.ownerC && x.rent > 0).map(x => x.rent / rentF(x)).sort((x, y) => x - y), n = a.length;
+    h.rent.push(n ? (n % 2 ? a[n >> 1] : (a[n / 2 - 1] + a[n / 2]) / 2) / 100 : h.rent.length ? h.rent[h.rent.length - 1] : S.mkt.rent / 100);
+    if (!h.rentN) h.rentN = Array(h.rent.length - 1).fill(null);
+    h.rentN.push(n); }
   // Homeowners: % of households (adults with a home of their own or none) living in a home they own. Homeless: people,
   // children included, whose household has no home.
   const heads = adults.filter(c => c.with < 0); h.heads.push(heads.length);
