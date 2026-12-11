@@ -293,3 +293,5 @@ header { position: sticky; top: 0; z-index: 50; background: var(--bg); margin: -
 #mid-card > .sec:not(.g-full) > .sec-h { cursor: grab; }
 body.g-dragging, body.g-dragging * { cursor: grabbing !important; user-select: none; }
 #mid-card > .sec.g-drag-ph { opacity: .45; outline: 2px dashed #5b7cff; outline-offset: -2px; border-radius: 6px; }
+/* Each graph's header keeps clear of its settings wheel (top right), so the legend never runs under it. */
+#mid-card > .sec > .sec-h { padding-right: 26px; }
