@@ -905,7 +905,7 @@ function entryViewNow(g, all, fs) {
   const empty = !fs.length, wq = fs.map(f => Math.max(evQ(f), 1e-9)), wt = wq.reduce((a, b) => a + b, 0), cP = fs.map(pubCost);
   const cw = fs.map((f, i) => isFinite(cP[i]) ? wq[i] : 0), cwt = cw.reduce((a, b) => a + b, 0);
   let mcE = empty || !(cwt > 0) ? null : fs.reduce((a, f, i) => a + (cw[i] ? cP[i] * cw[i] : 0), 0) / cwt;
-  const nW = S.cit.reduce((a, c) => a + (c.job >= 0 && fs.includes(S.firms[c.job])), 0), per = Q / Math.max(1, nW);
+  const fsId = new Set(fs.map(f => f.id)), nW = S.cit.reduce((a, c) => a + (c.job >= 0 && fsId.has(c.job)), 0), per = Q / Math.max(1, nW);
   // How much its customers respond to price: nobody outside sees a seller's own tests, but a seller pricing for the most
   // profit sets its margin over cost, (p − c) ÷ p, at 1 ÷ how much its sales fall for each 1% on its price; so the
   // sellers' posted prices over their costs (the sales-weighted average margin) read the trade's slope. No margin to
@@ -3394,7 +3394,8 @@ const locValY = (g, i) => { const w = walkOf(g); if (!w || i < 0) return 0; locD
 function siteLot(g) {
   if (!walkOf(g)) return cheapLot();
   const used = new Set(liveHouses().map(h => h.lot)), ry = Math.max(0.01, reqYield()); let best = -1, bv = -Infinity;
-  S.lots.forEach((L, i) => { if (L.biz || used.has(i) || L.own >= 0 || L.ord || L.held) return; const v = locValY(g, i) / ry - lotValue(i); if (v > bv) { bv = v; best = i; } });
+  locDay(); const K = walkOf(g) * TRIP_K * rivalF(g) * (S.salesY[g] || 0), md = S.md, mx = S.mdMax, lv = S.lotV, lots = S.lots;   // (locValY, written out)
+  for (let i = 0; i < lots.length; i++) { const L = lots[i]; if (L.biz || L.own >= 0 || L.ord || L.held || used.has(i)) continue; const v = K * Math.max(0, mx - md[i]) / ry - lv[i]; if (v > bv) { bv = v; best = i; } }
   return best;
 }
 // Pays a free lot's price to whoever holds it: the builder that bought it, else the builders' owners (the town's
