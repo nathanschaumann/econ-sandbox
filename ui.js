@@ -176,7 +176,7 @@ const PANELS = IND.map((_, g) => g).filter(g => g !== B && g !== BANK).map(g => 
   .concat([
     { id: "homePrice", label: "Home price", data: () => S.hist.price[B], base: () => S.hist.price[B][0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Market value of a home in full repair: a running average of recent sale prices." },
     { id: "bldPrice", label: "Construction price", data: () => S.hist.bld, base: () => S.hist.bld[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "The cheapest builder's quote for the building of a standard 2-bedroom home (what a business or an owner rebuilding pays). Builders price for profit, never below what their crew costs them." },
-    { id: "rent", label: "Rent per month", data: () => S.hist.rent, base: () => S.hist.rent[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Average monthly rent on current leases, for a home in full repair." },
+    { id: "rent", label: "Rent per month", data: () => S.hist.rent, base: () => S.hist.rent[0], fmt: v => fmtUSD(v, 0), axis: shortUSD, tip: "Median monthly rent on current leases, for a home in full repair (each rent scaled to that home's value).", extra: d => S.hist.rentN && S.hist.rentN[d] != null ? `${fmtNum(S.hist.rentN[d])} lease${S.hist.rentN[d] === 1 ? "" : "s"} that day` : "" },
     { id: "ratio", label: "Price ÷ yearly rent", data: () => S.hist.ratio, base: () => S.hist.ratio[0], fmt: v => v.toFixed(1) + " yrs", axis: t => String(t), tip: "Home price divided by a year's rent: how many years of rent it takes to buy. The US runs about 15-20." },
   ]);
 PANELS.forEach((P, g) => {
@@ -189,7 +189,7 @@ PANELS.forEach((P, g) => {
     const r = P.cv.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left - p.area.x0) / (p.area.x1 - p.area.x0)));
     const day = Math.round(p.i0 + f * (p.i1 - p.i0)); ui.hoverDay = day; ui.hoverPanel = P.id;   // (only this panel draws the line)
     const v = P.data()[day], ch = (v / P.base() - 1) * 100;
-    showChartTip(`<b>${esc(P.label)}</b> · day ${day}<br>${P.fmt(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>${P.tip ? `<br><span style="opacity:.7">${esc(P.tip)}</span>` : ""}`, e.clientX, e.clientY);
+    showChartTip(`<b>${esc(P.label)}</b> · day ${day}<br>${P.fmt(v)} <span style="opacity:.7">(${fmtPct(ch)} vs start)</span>${P.extra && P.extra(day) ? `<br>${P.extra(day)}` : ""}${P.tip ? `<br><span style="opacity:.7">${esc(P.tip)}</span>` : ""}`, e.clientX, e.clientY);
     drawPrices();
   });
   P.cv.addEventListener("mouseleave", () => { ui.hoverDay = null; hideChartTip(); drawPrices(); });

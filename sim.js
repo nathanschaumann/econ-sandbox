@@ -5110,6 +5110,13 @@ const assetVar = f => f.fv ?? RV0;
 // businesses' earnings values, S.vfv) to its market maker. Returns { k: what each business's share is multiplied by,
 // w: Map(f.id -> share before k), kAt(r): k at the extra money's rate r, kRaw(r): k from return and risk alone (what
 // borrowed money buys), C: the cash it keeps (cents) }.
+// Its dearest loan's yearly rate (0 with none), worked out once a day. While it owes, a dollar of cash it keeps could have
+// paid that loan down, so the cash costs it at least that rate less its savings rate (Nathan, 2026-12-11: the funds weigh
+// the cash they keep against what their loans cost), not only what shares would have earned.
+function fundLoanRate(F) {
+  if (F.lrDay !== S.day) { F.lrDay = S.day; F.lr = fundLoans(F).reduce((a, l) => Math.max(a, l.rate / 100), 0); }
+  return F.lr;
+}
 function fundPlan(F, fund, r, pxOf, fs) {
   const m = mgrOf(F), ra = riskAversion(m), rf = fundRf(F), w = new Map(); let S0 = 0, eX = 0, vX = 0;
   for (const f of fs) {
@@ -5118,7 +5125,7 @@ function fundPlan(F, fund, r, pxOf, fs) {
     if (x > 0) { w.set(f.id, x); S0 += x; eX += x * ret; vX += x * x * vr; }
   }
   if (!(S0 > 0)) return { k: 0, w, kAt: () => 0, kRaw: () => 0, C: 0 };
-  const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), E = Math.max(0, fundEq(F, fund)), C = Math.min(E, fundCashWant(F, e - rf, fund));
+  const e = eX / S0, v = vX / (S0 * S0) + mktVarY(), E = Math.max(0, fundEq(F, fund)), C = Math.min(E, fundCashWant(F, Math.max(e, fundLoanRate(F)) - rf, fund));
   const own = E > 0 ? 1 - C / E : 0, kRaw = r => Math.max(0, (e - r) / (ra * Math.max(1e-6, v))) / S0, kAt = r => Math.max(Math.min(own / S0, kRaw(rf)), kRaw(r));
   return { k: kAt(r), w, kAt, kRaw, C };
 }
@@ -7009,7 +7016,14 @@ function recordHistory() {
   const cc = S.cit.reduce((s, c) => s + (c.trust ? 0 : c.cash), 0), fc = S.firms.reduce((s, f) => s + f.cash, 0);   // the retirement pool's cash is in its own chart
   h.citCash.push(cc); h.firmCash.push(fc);
   h.deps.push(S.cit.reduce((s, c) => s + c.dep, 0) + firmDeps()); h.vault.push(vaultTotal());
-  h.rent.push(S.mkt.rent / 100); h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
+  h.ratio.push(S.mkt.price / (S.mkt.rent * 12));
+  // The rent chart and the CPI's rent: the median current rent (at full condition), and how many leases it's from (Nathan,
+  // 2026-12-11). With few homes let, one odd lease moved the average a lot. The town's market rent (S.mkt.rent, which
+  // people and landlords go by) is still the average. A day with no leases keeps the last figure.
+  { const a = liveHouses().filter(x => x.occ >= 0 && x.occ !== x.ownerC && x.rent > 0).map(x => x.rent / rentF(x)).sort((x, y) => x - y), n = a.length;
+    h.rent.push(n ? (n % 2 ? a[n >> 1] : (a[n / 2 - 1] + a[n / 2]) / 2) / 100 : h.rent.length ? h.rent[h.rent.length - 1] : S.mkt.rent / 100);
+    if (!h.rentN) h.rentN = Array(h.rent.length - 1).fill(null);
+    h.rentN.push(n); }
   // Homeowners: % of households (adults with a home of their own or none) living in a home they own. Homeless: people,
   // children included, whose household has no home.
   const heads = adults.filter(c => c.with < 0); h.heads.push(heads.length);
