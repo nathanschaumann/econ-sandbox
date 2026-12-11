@@ -533,6 +533,11 @@ money with a market maker", "market makers can compete for clients by charging l
   building or a lot pays better (`tenantMoves`). Empty buildings are listed after 60 days and sold to a builder after a
   year; for sale they use a single best ask (`sellerAsk`). Investors buy a listed business building when its rent yields
   at least their own required yield.
+- **Bare lots go back to free land**: a business lot with no building on it, empty a month, is sold to a builder at the
+  builders' bid; if no builder bids above zero it returns to the town's free land, still owed to its owner (`L.sell`):
+  whoever later buys it, or the builder who builds a home on it and sells it, pays that owner rather than the builders'
+  owners (`landToSeller`; an owner who died or closed: the builders' owners as before). Kept as a business lot, it was
+  land no one could use, and the town's free land shrank.
 - **Location** (Nathan, 2026-12-11: businesses value land by how close it is to occupied homes; edge lots are worth less;
   each trade cares a different amount): shoppers buy from the seller whose price plus trip is lowest, the trip being the
   trip from their home to its lot by the streets (`lotGap`: the off-peak drive, worn roads slower, in lots at side-street

@@ -3695,11 +3695,18 @@ function heirOf(ci) {
   return (hh[0] || S.live.filter(x => !isMinor(x)).sort((a, b) => a.born - b.born || a.id - b.id)[0] || { id: ci + 1 }).id - 1;
 }
 
+// A freed business lot's price goes to its owner (L.sell: a living citizen, or a business still open); true if paid.
+function landToSeller(L, x) {
+  const w = L.sell; if (!w) return false; L.sell = null;
+  if (w.of >= 0 && !S.firms[w.of].closed) { S.firms[w.of].cash += x; return true; }
+  if (w.oc >= 0 && !S.cit[w.oc].dead) { const c = S.cit[w.oc]; c.cash += x; addInc(c, x); if (owes(c) > 0) collect(c, x); return true; }
+  return false;
+}
 // Pays a free lot's price to whoever holds it: the builder that bought it, else the builders' owners (the town's
 // undeveloped land, as when a builder sells a home on it).
 function payForLand(lot, price) {
   const L = S.lots[lot], b = buildingSeller();
-  if (L.paid > 0) b.cash += price; else { payOwners(b, price); S.landDivs = (S.landDivs || 0) + price; }
+  if (L.paid > 0) b.cash += price; else if (!landToSeller(L, price)) { payOwners(b, price); S.landDivs = (S.landDivs || 0) + price; }
   L.paid = 0;
 }
 // f buys a free lot at the going empty-lot price (lotValue; out of at most `max` cents of its free cash). Returns true if bought.
@@ -3931,6 +3938,10 @@ function bizPropDay(essDay) {
       if (!P.sale && age >= BIZ_LIST) listProp(i);
       // Empty long enough (a bare lot: a month), the owner sells it to a builder at the builders' bid: homes pay more than nobody.
       if (age >= (P.u < BIZ_EMPTY_U ? 30 : BIZ_CONVERT) && convertLot(i)) continue;
+      // A bare lot no builder bids for goes back into the town's free land after a month, still its owner's to be paid
+      // for (L.sell): whoever later buys it or builds on it and sells the home pays them, not the builders' owners.
+      // (Kept as a business lot it was land nobody could use: the business lots ate the town's free land.)
+      if (P.u < BIZ_EMPTY_U && age >= 30) { S.lots[i].sell = { of: P.of, oc: P.oc }; S.lots[i].biz = null; S.bareFreed = (S.bareFreed || 0) + 1; continue; }
     }
     if (P.sale) hzSee(S.hz.P, Math.log(P.sale.ask / Math.max(1, propVal(i))));   // a day listed at this ask
     if (P.sale && S.day > P.sale.since && (S.day - P.sale.since) % 7 === 0) P.sale.ask = Math.max(Math.round(lotValue(i)), propAsk(i));   // weekly: what it would choose now
@@ -4002,7 +4013,7 @@ function transfer(h, buyerCi, price, loanAmt, moveIn, o) {   // o: the bank's of
     const cls = conLoans(f).filter(l => l.hs ? l.hs.includes(h.id) : l.h === h.id);
     if (cls.length) { f.cash += land; for (const l of cls) conRepay(l, f, !conHomes(l).some(x => x !== h)); land = Math.max(0, Math.min(land, Math.floor(f.cash - f.pre))); f.cash -= land; }   // its construction loan is paid first, the lot's part to its owners after
     // (A building's loan: what it can pay now; written off only with none of its apartments left to sell.)
-    if (land > 0) { payOwners(f, land); S.landDivs = (S.landDivs || 0) + land; }
+    if (land > 0 && !landToSeller(L, land)) { payOwners(f, land); S.landDivs = (S.landDivs || 0) + land; }
   }
   else {
     if (h.loan != null) {
