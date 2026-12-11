@@ -1516,10 +1516,10 @@ const buildMargin = (i, u, lotCost, cu = S.bcu, K = buildK()) => newHomePrice(i,
 const lotBid = (i, u = null, cu = S.bcu, K = buildK()) => u != null ? newHomePrice(i, u) * (1 - S.mkt.risk) / (1 + K) - cu * u : lotDiscount(i, bestDesign(i, cu)?.p ?? -Infinity);
 // When the builders would get to a lot. A design's sums assume building starts now and takes BUILD_T;
 // but the builders make what their crews make, the work
-// already queued comes first, and there are 74+ free lots. Whoever holds or buys an empty lot for building counts when it
-// would be built on: the queue, then the best design on every free lot that earns more than this one (they would be built
-// first), then its own, at what the builders' crews can make (~30-day average). Its bid is discounted at the builders' rate for the days
-// beyond BUILD_T. (S.lotWait: lotValues.)
+// already queued comes first. Whoever holds or buys an empty lot for building counts when it would be built on: the work
+// committed (backlogs and homes on order), then its own, at what the builders' crews make (~30-day average) or, with a long
+// queue, the queue over BUILD_T (crews grow to it). Its bid is discounted at the builders' rate for the days beyond BUILD_T.
+// (S.lotWait: lotValues.)
 const lotDiscount = (i, p) => { if (!(p > 0)) return p; const w = S.lotWait ? S.lotWait[i] : null; if (w == null) return p;
   return isFinite(w) ? p / Math.pow(1 + buildRate(), Math.max(0, w - BUILD_T) / 365) : 0; };
 /* What to build (Nathan, 2026-12-03: builders maximize profit; no rule matching the town's bedroom shortage or incomes).
@@ -1576,11 +1576,13 @@ function lotValues() {
   for (const c of S.live) if (c.job >= 0 && S.firms[c.job].g === B) made += eff(c, B) * outPer(S.firms[c.job]);
   S.bRateE = S.bRateE == null ? made : S.bRateE + (made - S.bRateE) / 30;
   const D = S.lots.map((L, i) => A ? bestDesign(i, S.bcu, 0, 0, A) : null), q0 = bs.reduce((a, f) => a + backlog(f), 0) + S.hq.reduce((a, o) => a + o.u, 0);
-  const free = freeLots().filter(i => D[i] && D[i].p > 0).sort((a, b) => D[b].p - D[a].p || a - b), cum = []; let u = q0;
-  for (const i of free) { u += D[i].U; cum.push([D[i].p, u]); }
-  S.lotWait = S.lots.map((L, i) => { const d = D[i]; if (!d || !(S.bRateE > 0)) return Infinity;
-    let k = 0; while (k < cum.length && cum[k][0] > d.p) k++;                          // free lots that earn more go first
-    return ((k ? cum[k - 1][1] : q0) + d.U) / S.bRateE; });
+  // The wait for a crew (Nathan, 2026-12-11): only work actually committed counts ahead of a lot (the builders' backlogs and
+  // homes on order, q0), not every more profitable empty lot nobody has ordered. And builders size their crews to finish
+  // their work in BUILD_T (buildPlans), so a long queue is built faster: the speed is today's (S.bRateE) or the queue
+  // over BUILD_T, whichever is more. (Counting uncommitted lots ahead, at today's crews, flipped the wait between about
+  // 30 and 3,000 days and lot values with it.)
+  const rate = Math.max(S.bRateE || 0, q0 / BUILD_T);
+  S.lotWait = S.lots.map((L, i) => { const d = D[i]; if (!d || !(rate > 0)) return Infinity; return (q0 + d.U) / rate; });
   S.lotV = S.lots.map((L, i) => { const bid = Math.max(0, D[i] ? lotDiscount(i, D[i].p) : 0); return W > 0 ? (W * Math.pow(L.w, m.th[2]) * Y / W + LOT_BID_W * bid) / (W + LOT_BID_W) : bid; });
 }
 const lotValue = i => S.lotV[i];
