@@ -1309,7 +1309,7 @@ function coldStart(seed) {
   // / relief per purchase, for everyone, children at CHILD_NEED) / output per worker. Every industry gets at least one.
   // Construction, Home repair and Banking get set numbers; shopped goods share the rest.
   const nHouse = Math.round(N_HOUSE / 100 * yrs.filter(y => y >= ADULT).length * 0.95);
-  const fixed = { [B]: 3, [REP]: Math.max(1, Math.round(nHouse * 12 / 365 / IND[REP].per / startEff(REP))), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
+  const fixed = { [B]: Math.max(1, Math.round(3 * N_CIT / 100)), [REP]: Math.max(1, Math.round(nHouse * 12 / 365 / IND[REP].per / startEff(REP))), [BANK]: 2 }, nFixed = Object.values(fixed).reduce((a, b) => a + b, 0);
   const sickWant = yrs.reduce((a, y) => a + sickChance(y, params.sick) * SICK_WANT, 0) / consumers;   // the town's sickness, from its own age mix
   const need = IND.map((g, k) => fixed[k] != null ? 0 : (g.rate + (k === H ? sickWant : 0)) / RELIEF * consumers / g.per / startEff(k));
   // Manufacturing also makes every business's machines, and they wear out (DEP_M a year): the town needs
@@ -1349,8 +1349,14 @@ function coldStart(seed) {
   S.hz = { R: hzNew(30), RE: hzNew(365, -1, -20, 5, "R"), B: hzNew(90), S: hzNew(180), P: hzNew(180) }; S.ten = { B: { x: 0, n: 0 } };   // letting and selling records (see hzFit)   // the day-0 quote (builders price for profit from then on)
   S.names = names;
   startFamilies(cit, rng);
-  // One founding business per industry (business i = industry i at the start).
+  // One founding business per industry (business i = industry i at the start), and in a bigger town about one more
+  // per 100 people (never more than its starting workers), so the town starts with businesses the size of a 100-person
+  // town's rather than one giant in each trade (Nathan, 2026-12-11, a town of 1,000). Their workers are dealt out in turn.
   IND.forEach((g, gi) => addFirm(newFirm(gi, `${g.ind} Co.`, g.price, null, 0)));
+  const firmsOf = IND.map((g, gi) => [gi]);
+  IND.forEach((g, gi) => { const K = gi === BANK ? 1 : Math.max(1, Math.min(slots[gi], Math.round(N_CIT / 100)));
+    for (let k = 1; k < K; k++) firmsOf[gi].push(addFirm(newFirm(gi, `${g.ind} Co. ${k + 1}`, g.price, null, 0))); });
+  { const dealt = IND.map(() => 0); for (const c of cit) if (c.job >= 0) { const L = firmsOf[c.job]; c.job = L[dealt[c.job]++ % L.length]; } }
   // Ownership: each founding business's SHARES shares go to a few random adults, in random
   // stakes (at least one share each). Everyone gets an equal stake when every adult owns.
   const aIdx = adults.map(c => c.id - 1), nOwn = Math.min(aIdx.length, params.owners);
@@ -1364,7 +1370,8 @@ function coldStart(seed) {
     for (const o of f.owners) cit[o.ci].hold.push({ f: fi, shares: o.shares });
   });
   // Opening share prices: what a year of the owners' cut of each business's expected sales is worth.
-  slots.forEach((n, g) => { S.firms[g].revEma = n * startEff(g) * IND[g].per * IND[g].price * 100; });
+  { const n = S.firms.map(() => 0); for (const c of cit) if (c.job >= 0) n[c.job]++;
+    for (const f of S.firms) f.revEma = n[f.id] * startEff(f.g) * IND[f.g].per * IND[f.g].price * 100; }
   seedCapital();
   placeBizDay0();                                                      // businesses on the central lots (the town grew around its shops)
   // Homes (about 1.04 per household): each goes to one random household head, the way business stakes do, so some own
@@ -1386,7 +1393,7 @@ function coldStart(seed) {
   }
   for (const h of S.houses) if (h.occ < 0) { h.rentAsk = Math.round(START_RENT * rentF(h)); h.vacantSince = 0; }
   tenureDay0(seed, heads);
-  slots.forEach((n, g) => { const f = S.firms[g]; f.sp = Math.max(1, Math.round(fundPS(f))); });   // opening share prices (the property they own counts)
+  for (const f of S.firms) f.sp = Math.max(1, Math.round(fundPS(f)));   // opening share prices (the property they own counts)
 }
 
 /* ---- Houses, rent, sales, mortgages and savings ---- */
