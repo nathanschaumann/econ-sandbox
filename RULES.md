@@ -26,7 +26,10 @@ those stay unless he reopens them. Names in `code` are in `sim.js` unless marked
   (price plus trip), what a unit of a good is worth to a shopper, which job to apply for and how ready they are to
   leave, the spending plan, commuting by foot, line or car and whether a car would pay, homes' appeal, opening asks for
   homes and rents (home and business), what a share is worth to a would-be buyer, whether founding pays, when to
-  retire (quirk only), a business's posted price and hiring, and a bank's target return on a loan. Drawn from a hash of
+  retire (quirk only), a business's posted price and hiring, how much it invests in buildings and machines and which
+  machine maker it buys from, where it sets up (`siteLot`) and whether it moves (`tenantAlt`), a builder's design and
+  lot (`bestDesign`, `bestSite`), how fast a seller or landlord cuts an ask (`homeCut`, `rentCut`), and a bank's target
+  return on a loan. Plain valuations (a lot's or a startup's estimate, no chooser) have none. Drawn from a hash of
   the seed, the chooser, the kind of choice, the day and the option (`nzHash`), not from a random stream, so the run
   stays the same for the same seed and no other stream moves.
 - **Prices move only on real trades** (Nathan, 2026-12-06). A share price is the last sale; a home's value moves only
